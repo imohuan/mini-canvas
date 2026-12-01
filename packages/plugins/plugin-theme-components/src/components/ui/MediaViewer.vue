@@ -248,6 +248,14 @@ const {
   z-index: var(--ui-layer-viewer, 100200);
   background: var(--ui-scrim, rgb(0 0 0 / 0.6));
   user-select: none;
+  /*
+   * 必须显式 auto：预览常叠在模态弹窗上（生成历史 / 资产 / 生成详情），
+   * reka 的 DialogContent 会把 **body 的 pointer-events 设为 none**，只给弹窗自己那层 auto。
+   * 预览被 Teleport 到 body 下，pointer-events 会继承 body 的 none —— 画面全屏铺着，
+   * 鼠标却一直落到下面的弹窗面板上（2026-12-01 用户实测：生成历史里点开图片，
+   * 拖动/缩放/关闭全都操作不了）。这里把预览这棵树拉回可交互。
+   */
+  pointer-events: auto;
 }
 /* 右上角悬浮按钮组：只管摆放，按钮外观交给 Button 组件本身 */
 .mv-actions {
