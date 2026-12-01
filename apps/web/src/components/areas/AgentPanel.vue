@@ -79,7 +79,6 @@ async function copySessionJsonPath(): Promise<void> {
     jsonCopied.value = true
     if (jsonCopiedTimer) clearTimeout(jsonCopiedTimer)
     jsonCopiedTimer = setTimeout(() => { jsonCopied.value = false }, 1400)
-    ui.showToast('已复制对话 JSON 地址')
   } catch (err) {
     ui.showToast('复制失败：' + (err instanceof Error ? err.message : String(err)))
   }

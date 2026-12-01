@@ -19,7 +19,7 @@ const SelectTrigger = useUiComponent('SelectTrigger')
 const SelectValue = useUiComponent('SelectValue')
 const Switch = useUiComponent('Switch')
 
-const { ui, s, agent, SUBMIT_KEY_MODE_OPTIONS, sendKeyLabel, agentBudgetOnChange } = useDirectorSettings()
+const { s, agent, SUBMIT_KEY_MODE_OPTIONS, sendKeyLabel, agentBudgetOnChange } = useDirectorSettings()
 </script>
 
 <template>
@@ -137,7 +137,7 @@ const { ui, s, agent, SUBMIT_KEY_MODE_OPTIONS, sendKeyLabel, agentBudgetOnChange
     </div>
     </ScrollArea>
     <div class="flex flex-none justify-end border-t border-line p-3">
-      <Button variant="outline" size="sm" type="button" @click="s.directorOpen = false; ui.showToast('设置已保存')">完成</Button>
+      <Button variant="outline" size="sm" type="button" @click="s.directorOpen = false">完成</Button>
     </div>
   </AppDialog>
 </template>

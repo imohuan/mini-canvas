@@ -399,11 +399,9 @@ export function createCreateNodeScope(
       })
       if (typeof id === 'string') selectNewNode(id)
       // 升版本了要说一声：用户得知道"这是 v2、原来那个没动"
-      showToast(
-        result.action === 'bump'
-          ? '已导入（本机有同名脚本，整套升到 ' + VERSION_SEP + result.version + '）'
-          : '已导入：' + result.title,
-      )
+      if (result.action === 'bump') {
+        showToast('已导入（本机有同名脚本，整套升到 ' + VERSION_SEP + result.version + '）')
+      }
       return true
     } catch (err) {
       showToast('导入失败：' + (err instanceof Error ? err.message : String(err)))
@@ -444,11 +442,9 @@ export function createCreateNodeScope(
         if (atFlow) selectNewNode(id)
         else focusNewNode(id)
       }
-      showToast(
-        result.action === 'bump'
-          ? '已从资源库导入（本机有同名脚本，整套升到 ' + VERSION_SEP + result.version + '）'
-          : '已从资源库导入：' + (name || result.title),
-      )
+      if (result.action === 'bump') {
+        showToast('已从资源库导入（本机有同名脚本，整套升到 ' + VERSION_SEP + result.version + '）')
+      }
       return true
     } catch (err) {
       showToast('导入失败：' + (err instanceof Error ? err.message : String(err)))
@@ -627,7 +623,6 @@ export function createCreateNodeScope(
     if (!atFlow) {
       void nextTick(() => hostCtx()?.get<{ runCommand(id: string): unknown }>('canvas')?.runCommand('auto-layout:focus-selected'))
     }
-    showToast('已从资源库添加节点组：' + pack.name)
     return plan.rootId
   }
 

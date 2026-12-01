@@ -6,7 +6,7 @@ import type { SettingsStore } from '@plume-canvas/kernel'
  * 主题：写 <html class="dark"> + 订阅 settings.themeMode 镜像。
  */
 export function createThemeScope(state: UiState, host: UiHostScope) {
-  const { hostCtx, writeSetting, showToast } = host
+  const { hostCtx, writeSetting } = host
 
   // ===== 主题 =====
   /**
@@ -49,7 +49,6 @@ export function createThemeScope(state: UiState, host: UiHostScope) {
     // 此时下面的 applyTheme 兜底，保证按钮永远点得动。
     writeSetting('themeMode', next)
     applyTheme(next)
-    showToast(next === 'dark' ? '已切换暗色主题' : '已切换亮色主题')
   }
   return { applyTheme, bindThemeMode, unbindThemeMode, toggleTheme }
 }

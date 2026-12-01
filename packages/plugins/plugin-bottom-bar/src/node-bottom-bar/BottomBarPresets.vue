@@ -462,7 +462,6 @@ function saveDraft(): void {
       if (!ok) return
       creating.value = false
       editingId.value = ''
-      notify?.success('预设已更新', { description: draftName.value || '未命名预设' })
     })
     return
   }
@@ -481,7 +480,6 @@ function saveDraft(): void {
     if (preset.actionId || preset.values) emit('applyPreset', preset)
     else emit('apply', preset.content, preset.applyMode ?? 'append')
     open.value = false
-    notify?.success('已使用新预设', { description: preset.name })
   })
 }
 

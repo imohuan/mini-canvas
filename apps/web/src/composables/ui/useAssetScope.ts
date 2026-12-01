@@ -27,7 +27,7 @@ import type { UiHostScope } from './useUiHost'
  * 仍留在 useCreateNodeScope（它依赖这里的 assetItems）。
  */
 export function createAssetScope(state: UiState, host: UiHostScope) {
-  const { hostCtx, showToast } = host
+  const { hostCtx } = host
 
 
   // ===== 资产：所有**生成了产物**的历史记录（图片 / 视频 / 音频）=====
@@ -133,7 +133,7 @@ export function createAssetScope(state: UiState, host: UiHostScope) {
       assetItems.value = assetItems.value.filter((a) => a.id !== id)
     } catch (err) {
       // 删失败不能悄悄吞掉（用户 2026-10-13 报「点了删除没效果、刷新数据还在」）。
-      // showToast 在成品壳里是空实现，所以这里只留下 console.warn —— 真正的兜底是下面那句
+      // 这里只留下 console.warn —— 真正的兜底是下面那句
       // loadAssets：它把画面收敛回服务器真值，删没删掉一眼看得出来。
       console.warn('[ui] 资产删除失败: ' + id, err)
     }
@@ -213,9 +213,6 @@ export function createAssetScope(state: UiState, host: UiHostScope) {
   /**
    * 批量移动（「移动到」= 真挪；「添加到」= 也落归属，后台同一字段）。
    *
-   * 成功给一句 toast（用户报过「移动到没生效」：其实挪成了，但列表里没明显变化、
-   * 也没有任何反馈，看着像没反应）。loadAssets 之后 assetFolderTree 的 count 也会跟着重算。
-   *
    * 传进来的 id 一律是**资产 id**（勾文件夹只会把它里面的文件放进已选，见 assetSelection
    * 的文件头说明），所以这里不需要分辨文件夹。
    */
@@ -225,8 +222,6 @@ export function createAssetScope(state: UiState, host: UiHostScope) {
     try {
       await apiMoveAssets(ids, folderId)
       await loadAssets()
-      const target = folderId ? assetFolders.value.find((f) => f.id === folderId)?.name : ''
-      showToast('已移动 ' + ids.length + ' 项到「' + (target || '个人资产库') + '」')
     } catch (err) {
       console.warn('[ui] 批量移动失败', err)
     }

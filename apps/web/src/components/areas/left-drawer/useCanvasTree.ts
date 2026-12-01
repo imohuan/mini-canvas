@@ -18,12 +18,10 @@ export function useCanvasTree() {
   function expandAll(): void {
     const walk = (list: TreeNode[]): void => { for (const n of list) { if (n.children) { ui.collapsed[n.id] = false; walk(n.children) } } }
     walk(ui.tree)
-    ui.showToast('已展开全部分组')
   }
   function collapseAll(): void {
     const walk = (list: TreeNode[]): void => { for (const n of list) { if (n.children) { ui.collapsed[n.id] = true; walk(n.children) } } }
     walk(ui.tree)
-    ui.showToast('已收起全部分组')
   }
   /** 搜索过滤后的树：computed 必须放在顶层，模板才会自动解包 .value（ui.filteredTree 嵌在普通对象里不会解包） */
   const visibleTree = computed<TreeNode[]>(() => {

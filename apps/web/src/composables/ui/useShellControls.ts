@@ -1,7 +1,6 @@
 import { reactive } from 'vue'
 import { DRAWER_TAB_ASSETS } from '../drawerTabs'
 import type { UiState } from './createUiState'
-import type { UiHostScope } from './useUiHost'
 import type { AssetScope } from './useAssetScope'
 import type { HistoryScope } from './useHistoryScope'
 import type { ShortcutsScope } from './useShortcutsScope'
@@ -11,12 +10,10 @@ import type { ShortcutsScope } from './useShortcutsScope'
  */
 export function createShellScope(
   state: UiState,
-  host: UiHostScope,
   assets: AssetScope,
   history: HistoryScope,
   shortcuts: ShortcutsScope,
 ) {
-  const { showToast } = host
   const { loadAssets, loadAssetFolders } = assets
 
   function openDrawer(which: 'left'): void {
@@ -72,10 +69,8 @@ export function createShellScope(
     state.leftCollapsed = !state.leftCollapsed
     if (state.leftCollapsed) {
       state.drawer = null
-      showToast('已收起节点侧栏')
     } else {
       state.drawer = 'left'
-      showToast('已展开节点侧栏')
     }
   }
 

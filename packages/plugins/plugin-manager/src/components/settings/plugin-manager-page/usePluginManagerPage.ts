@@ -670,9 +670,6 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         // 本地已知最新:把报告里的更新项摘掉,否则「已更新」徽章旁边还挂着更新按钮
         // (报告是定时快照,刷新前仍带旧数据 —— 用户实测 2026-11-23)。
         delete npmUpdates.value[pkg]
-        notify?.success('「' + pkg + '」已更新到 v' + (r.to ?? ''))
-      } else {
-        notify?.info('「' + pkg + '」已是最新版本')
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -701,7 +698,6 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       npmInstalled.value = await svc.listNpmInstalled()
       clearMarketCache()
       await loadMarket(true)
-      notify?.success('已卸载「' + pkg + '」')
     } catch (err) {
       npmError.value = err instanceof Error ? err.message : String(err)
       logError(pkg, err)

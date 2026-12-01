@@ -171,11 +171,11 @@ export function useAssetTreeActions() {
     void ui.tagsForAsset(payload.row.id, payload.tags)
   }
   function onTreeDownload(row: AssetTreeRow): void {
-    if (row.kind === 'folder') folderDownload(row.id, row.name)
+    if (row.kind === 'folder') folderDownload(row.id)
     else downloadAsset(row.url ?? '', row.name)
   }
   function onTreeRemove(row: AssetTreeRow): void {
-    if (row.kind === 'folder') void folderRemove(row.id, row.name)
+    if (row.kind === 'folder') void folderRemove(row.id)
     else void ui.deleteAssetById(row.id)
   }
 
@@ -264,19 +264,17 @@ export function useAssetTreeActions() {
     await ui.moveAssetFolderTo(id, target)
   }
   /** 下载：文件夹内所有资产逐个下载 */
-  function folderDownload(id: string, name: string): void {
+  function folderDownload(id: string): void {
     for (const a of assetsIn(id)) {
       const link = document.createElement('a')
       link.href = a.url
       link.download = a.name
       link.click()
     }
-    ui.showToast('已下载文件夹：' + name)
   }
   /** 删除 */
-  async function folderRemove(id: string, name: string): Promise<void> {
+  async function folderRemove(id: string): Promise<void> {
     await ui.removeAssetFolder(id)
-    ui.showToast('已删除文件夹：' + name)
   }
 
   /**

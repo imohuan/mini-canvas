@@ -187,12 +187,12 @@ function onUploadPick(e: Event): void {
             <DropdownMenuContent arrow side="top" align="center" :side-offset="12" :style="{ minWidth: '200px' }">
               <!-- 两个工具用普通菜单项（不再用单选组）：当前项仍在行尾用勾表示，不叠整行主题色底（问题 03）。
                    pr-8 是给行尾勾留位，与单选项的间距一致。 -->
-              <DropdownMenuItem @select="pickCanvasMode('move'); s.moveMenuOpen = false; ui.showToast('已切换到移动工具')">
+              <DropdownMenuItem @select="pickCanvasMode('move'); s.moveMenuOpen = false">
                 <Move :size="15" /> 移动
                 <span class="ml-auto text-[10px] text-ink-dim">V</span>
                 <Check v-if="s.canvasMode === 'move'" :size="14" class="size-3.5! text-ink" />
               </DropdownMenuItem>
-              <DropdownMenuItem @select="pickCanvasMode('hand'); s.moveMenuOpen = false; ui.showToast('已切换到抓手工具')">
+              <DropdownMenuItem @select="pickCanvasMode('hand'); s.moveMenuOpen = false">
                 <Hand :size="15" /> 抓手工具
                 <span class="ml-auto text-[10px] text-ink-dim">H</span>
                 <Check v-if="s.canvasMode === 'hand'" :size="14" class="size-3.5! text-ink" />

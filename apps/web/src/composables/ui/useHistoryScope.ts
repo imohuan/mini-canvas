@@ -610,8 +610,7 @@ export function createHistoryScope(state: UiState, host: UiHostScope, canvasList
     const ids = [...state.histSelectedIds]
     if (ids.length === 0) return
     try {
-      const r = await histReq<{ removed: number }>('/api/history/batch-delete', { ids })
-      showToast('已删除 ' + r.removed + ' 条')
+      await histReq<{ removed: number }>('/api/history/batch-delete', { ids })
       state.histSelectedIds = []
       state.histPage = 1
       await loadHistory()
@@ -625,8 +624,7 @@ export function createHistoryScope(state: UiState, host: UiHostScope, canvasList
     const ids = [...state.histSelectedIds]
     if (ids.length === 0) return
     try {
-      const r = await histReq<{ updated: number }>('/api/history/batch-rating', { ids, rating })
-      showToast('已更新 ' + r.updated + ' 条评级')
+      await histReq<{ updated: number }>('/api/history/batch-rating', { ids, rating })
       state.histSelectedIds = []
       state.histPage = 1
       await loadHistory()

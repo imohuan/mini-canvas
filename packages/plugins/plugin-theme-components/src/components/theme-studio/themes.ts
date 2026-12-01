@@ -104,7 +104,6 @@ export function useThemeStudioThemes(
     activeId.value = theme.id
     applyTheme(theme)
     persist()
-    showToast('已换成「' + theme.name + '」')
   }
 
   function duplicateTheme(): void {
@@ -116,7 +115,6 @@ export function useThemeStudioThemes(
     activeId.value = theme.id
     applyTheme(theme)
     persist()
-    showToast('已新建「' + name + '」')
   }
 
   /**
@@ -136,7 +134,6 @@ export function useThemeStudioThemes(
       activeId.value = CUSTOM_THEME_ID
     }
     persist()
-    showToast('已删除「' + theme.name + '」')
   }
 
   function resetTheme(): void {
@@ -155,13 +152,11 @@ export function useThemeStudioThemes(
     if (isPresetTheme(theme)) {
       applyTheme(theme)
       persist()
-      showToast('已恢复「' + theme.name + '」的原始配色')
       return
     }
     theme.overrides = {}
     applyTheme(theme)
     persist()
-    showToast('已恢复主题默认色')
   }
 
   function setValue(entry: ThemeLabColorEntry, next: string): void {

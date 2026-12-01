@@ -83,10 +83,7 @@ export function useAssetCanvasDrop() {
     void ui.dropAssetToCanvas(
       { name: asset.name, url: asset.url, assetKind: asset.assetKind },
       { x: e.clientX, y: e.clientY },
-    ).then((created) => {
-      // 节点组自己会报“已添加节点组”，这里只给单个媒体节点补一句
-      if (created && asset.assetKind !== 'node-group') ui.showToast('已添加节点：' + asset.name)
-    })
+    )
     draggingAssetId = null
   }
 

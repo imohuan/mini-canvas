@@ -115,7 +115,7 @@ const ASSET_KIND_LABELS = ASSET_KIND_FILTERS.map((f) => f.label)
           @update:menu-open="s.canvasMenuOpen = $event" @new-canvas="ui.newCanvas()"
           @pick-canvas="ui.openCanvas($event)" @open-canvas-window="ui.openCanvasInNewWindow($event)"
           @rename-canvas-item="ui.renameCanvasById($event)" @duplicate-canvas="ui.duplicateCanvas($event)"
-          @delete-canvas="ui.deleteCanvas($event)" @open-menu="ui.showToast('项目菜单')"
+          @delete-canvas="ui.deleteCanvas($event)" @open-menu="ui.openDrawer('left')"
           @rename-canvas="ui.renameCanvas($event)" />
       </div>
       <!-- 标签栏 -->

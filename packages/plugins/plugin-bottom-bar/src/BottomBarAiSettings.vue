@@ -281,7 +281,6 @@ async function save(): Promise<void> {
       models: JSON.parse(JSON.stringify(modelsDraft.value)) as AiModelConfig,
       ...(baseUrl() ? { baseUrl: baseUrl() } : {}),
     })
-    ctx.tryGet<{ success(message: string): unknown }>('notify')?.success('底栏 AI 工具设置已保存')
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
