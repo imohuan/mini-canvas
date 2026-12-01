@@ -547,11 +547,56 @@
 .ac-tool-card [data-slot='card-content'] {
   padding: 0;
 }
+
+/* 分组展开后的子工具列表（用户口径 2026-12-01）：每一条子工具之间要有明显间距，
+   对齐参考 UI 的行距。间距只放在容器上；子项自己的 margin 归零，避免叠加出大小不一。 */
+.ac-tool-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/*
+ * 组内子工具的层级（用户口径 2026-12-01，照 Chain of Thought 文档）：
+ * 组标题在一级，子工具整体缩进一级；子工具自己的展开区再缩进一级。
+ * 缩进值沿用 TraceCollapsibleContent 的 `pl-4`（16px），保证「父 → 子 → 子内容」逐级对齐。
+ */
+.ac-tool-group-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* 只做一级缩进；竖线沿用 TraceCollapsibleContent 自带的那条，避免出现两条平行线。 */
+  padding-left: 8px;
+}
+
+/* 组内卡片（画布 / 结果卡）也跟子工具同一缩进，整组左边缘一致 */
+.ac-tool-group-list > .ac-tool-card {
+  margin-left: 8px;
+}
+
+/* 组内卡片同样不走各自的 margin（间距由上面的容器统一给）。 */
+.ac-tool-group-list > .ac-tool-card {
+  margin: 0;
+}
 /* 审批确认条住在 AgentConfirmation.vue 里（挂在对应工具行下面），
    样式跟着组件走，这里不再重复定义。 */
 
 .ac-spin {
   animation: ac-rotate 0.9s linear infinite;
+}
+
+/*
+ * 工具行 / 分组标题行的状态图标必须是**线条图标**（用户报的红色实心圆块，
+ * 用户口径 2026-12-01）。
+ *
+ * 原因：这些图标是 lucide 的 SVG，正常情况下靠 stroke 画线、fill 为 none。
+ * 一旦主题 / 全局样式给 svg 设了 `fill: currentColor`（有些图标库的默认值），
+ * 圆形的「加载 / 完成」图标就会被填成一块实心色 —— 截图里那块红色就是它。
+ * 这里只把 Trace 状态图标内的 svg 强制回「只描边、不填充」，不动文字与其它图标。
+ */
+.ac-bubble [data-slot='trace-icon'] svg {
+  fill: none;
+  stroke: currentColor;
 }
 
 .ac-onboard {
@@ -763,6 +808,12 @@
   transform: translateX(-50%);
   bottom: 12px;
   z-index: 5;
+  /* 「回到底部」也做成圆形按钮（用户口径 2026-12-01）：和队列「⋯」同宽同高，
+     图标居中；宽高写死并加 !important 是因为组件库的 icon-sm 会把它撑成 32px 方形。 */
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px;
+  padding: 0;
   border: 1px solid var(--ui-line, #363636);
   border-radius: 999px;
   background: var(--ui-overlay-solid, #212121);
@@ -774,6 +825,12 @@
 .ac-to-bottom:hover {
   color: var(--ui-ink, #f7f7f7);
   transform: translateX(-50%) translateY(-1px);
+}
+
+/* 圆形按钮里图标居中；组件库给 svg 的 size 已够，这里只做兜底 */
+.ac-to-bottom[data-slot='button'] {
+  justify-content: center;
+  border-radius: 999px;
 }
 
 @media (prefers-reduced-motion: reduce) {

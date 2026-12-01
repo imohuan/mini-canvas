@@ -223,39 +223,9 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                     </TraceCollapsible>
                   </Trace>
 
-                  <!-- 单工具：**只有带自定义卡片的画布 MCP 工具**才直接展示卡片；
-                   其余全部走默认折叠行（用户口径 2026-10-10：审批有自己的卡片 UI，
-                   不该给底层工具再打「卡片」标记把它顶成常驻展开 —— exec_command 这类
-                   要恢复成折叠行，对齐 docs/tmp/tool-card-demo-v3.html 的做法）。 -->
-                  <template v-else-if="row.type === 'tools' && row.tools.length === 1 && hasCardView(row.tools[0])">
-                    <!-- 自定义卡片（画布 MCP 工具）：shadcn Card 外壳（自带轮廓 / 圆角 / 底色）。
-                         标题行与折叠开关由 ToolViewBody 自己出（它已经有人话标题 + 徽章），
-                         折叠箭头在标题左侧。用户口径 2026-11-05。 -->
-                    <Card size="sm" class="ac-tool-card">
-                      <CardContent>
-                        <ToolViewBody :view="viewOf(row.tools[0])" :args="row.tools[0].arguments"
-                          :output="row.tools[0].output" :name="row.tools[0].name" @preview="previewToolMedia" />
-                      </CardContent>
-                    </Card>
-                    <AgentConfirmation v-if="approvalFor(row.tools[0].id)" :approval="approvalFor(row.tools[0].id)!"
-                      @decide="(d) => agent.decide(approvalFor(row.tools[0].id)!.id, d)" />
-                  </template>
-                  <!-- 命令执行类工具：AI Elements Terminal（Running → Ran / exited with code N，
-                       输出在 Code Block 里，失败标红）。与 Tool 文档的分流一致。 -->
-                  <template v-else-if="row.type === 'tools' && row.tools.length === 1 && isTerminal(row.tools[0])">
-                    <AgentTerminal :name="row.tools[0].name" :args="row.tools[0].arguments"
-                      :output="row.tools[0].output" :settled="row.tools[0].settled">
-                      <ToolViewBody :view="viewOf(row.tools[0])" :args="row.tools[0].arguments"
-                        :output="row.tools[0].output" :name="row.tools[0].name" @preview="previewToolMedia" />
-                    </AgentTerminal>
-                    <!-- 命令失败：Stack Trace 紧跟终端行（错误摘要 + 帧） -->
-                    <AgentStackTrace v-if="failureOf(row.tools[0]).failed" :failure="failureOf(row.tools[0])"
-                      :detail="row.tools[0].output" class="mt-2" />
-                    <AgentConfirmation v-if="approvalFor(row.tools[0].id)" :approval="approvalFor(row.tools[0].id)!"
-                      @decide="(d) => agent.decide(approvalFor(row.tools[0].id)!.id, d)" />
-                  </template>
-                  <!-- 默认工具（通用）：AI Elements Trace 折叠行 —— 收起 = 图标 + 工具名 + 摘要；
-                       展开区 = ToolViewBody（输入 / 输出），右侧摘要用 TraceDescription 语义。 -->
+                  <!-- 单工具：**一律是折叠行**（用户口径 2026-12-01 纠正：左侧折叠箭头、右侧名字，
+                       展开区里才显示卡片）。卡片只在展开后出现，不再把整块卡片常驻平铺。
+                       命令类仍然用 Terminal 外壳（它本身就是一条折叠行，失败时标红）。 -->
                   <Trace v-else-if="row.type === 'tools' && row.tools.length === 1">
                     <TraceCollapsible>
                       <TraceCollapsibleTrigger>
@@ -270,7 +240,16 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                         </TraceLine>
                       </TraceCollapsibleTrigger>
                       <TraceCollapsibleContent>
-                        <ToolViewBody :view="viewOf(row.tools[0])" :args="row.tools[0].arguments"
+                        <!-- 展开区：做了卡片的工具 → 卡片（卡片头只留徽章与「查看完整输入输出」）；
+                             没做卡片的工具 → 原来的输入 / 输出原文。 -->
+                        <Card v-if="hasCardView(row.tools[0])" size="sm" class="ac-tool-card">
+                          <CardContent>
+                            <ToolViewBody :view="viewOf(row.tools[0])" :args="row.tools[0].arguments"
+                              :output="row.tools[0].output" :name="row.tools[0].name" compact-head
+                              @preview="previewToolMedia" />
+                          </CardContent>
+                        </Card>
+                        <ToolViewBody v-else :view="viewOf(row.tools[0])" :args="row.tools[0].arguments"
                           :output="row.tools[0].output" :name="row.tools[0].name" @preview="previewToolMedia" />
                         <!-- 工具失败：AI Elements Stack Trace（「Failed: <错误>」+ 帧） -->
                         <AgentStackTrace v-if="failureOf(row.tools[0]).failed" :failure="failureOf(row.tools[0])"
@@ -320,25 +299,15 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                         </TraceLine>
                       </TraceCollapsibleTrigger>
                       <TraceCollapsibleContent>
+                        <!-- 子工具列表：纵向排列 + 统一行间距（用户口径 2026-12-01：展开后工具列表之间
+                             的间隔太小，要参考左侧 UI 的行间距）。间距统一放在容器上，
+                             避免有的项自带 margin、有的没有而对不齐。 -->
+                        <div class="ac-tool-group-list">
                         <template v-for="tool in row.tools" :key="tool.id">
-                          <!-- 有卡片（画布 MCP）→ shadcn Card 外壳；其余（含要审批的默认工具）→ Trace 折叠行 -->
-                          <Card v-if="hasCardView(tool)" size="sm" class="ac-tool-card">
-                            <CardContent>
-                              <ToolViewBody :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
-                                :name="tool.name" @preview="previewToolMedia" />
-                            </CardContent>
-                          </Card>
-                          <!-- 分组里的命令执行同样用 Terminal；失败再跟一条 Stack Trace -->
-                          <template v-else-if="isTerminal(tool)">
-                            <AgentTerminal :name="tool.name" :args="tool.arguments"
-                              :output="tool.output" :settled="tool.settled">
-                              <ToolViewBody :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
-                                :name="tool.name" @preview="previewToolMedia" />
-                            </AgentTerminal>
-                            <AgentStackTrace v-if="failureOf(tool).failed" :failure="failureOf(tool)"
-                              :detail="tool.output" class="mt-2" />
-                          </template>
-                          <TraceCollapsible v-else>
+                          <!-- 组内每个工具同样是**折叠行**（用户口径 2026-12-01：左侧折叠箭头、右侧名字），
+                               展开区里才显示卡片 / 输入输出。外包 ac-tool-group-item 做一级缩进。 -->
+                          <div class="ac-tool-group-item">
+                          <TraceCollapsible>
                             <TraceCollapsibleTrigger>
                               <TraceLine>
                           <TraceIcon>
@@ -349,13 +318,27 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                               </TraceLine>
                             </TraceCollapsibleTrigger>
                             <TraceCollapsibleContent>
-                              <ToolViewBody :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
+                              <!-- 展开区：卡片 / 终端 / 输入输出原文 -->
+                              <Card v-if="hasCardView(tool)" size="sm" class="ac-tool-card">
+                                <CardContent>
+                                  <ToolViewBody :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
+                                    :name="tool.name" compact-head @preview="previewToolMedia" />
+                                </CardContent>
+                              </Card>
+                              <AgentTerminal v-else-if="isTerminal(tool)" :name="tool.name" :args="tool.arguments"
+                                :output="tool.output" :settled="tool.settled">
+                                <ToolViewBody :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
+                                  :name="tool.name" @preview="previewToolMedia" />
+                              </AgentTerminal>
+                              <ToolViewBody v-else :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
                                 :name="tool.name" @preview="previewToolMedia" />
                               <AgentStackTrace v-if="failureOf(tool).failed" :failure="failureOf(tool)"
                                 :detail="tool.output" class="mt-2" />
                             </TraceCollapsibleContent>
                           </TraceCollapsible>
+                          </div>
                         </template>
+                        </div>
                       </TraceCollapsibleContent>
                     </TraceCollapsible>
                     <!-- 等授权的确认条：**排在折叠容器外面**（用户口径 2026-11-17 方案 B）。

@@ -15,6 +15,7 @@ import { renderToString } from 'vue/server-renderer'
 import { RENDER_CONTEXT_KEY, type CanvasRenderContext } from '@plume-canvas/canvas-render'
 import { RegistryImpl } from '@plume-canvas/kernel'
 import UiContent from '../UiContent.vue'
+import { buildSrcdoc } from '../uiData'
 
 const CANVAS = '90da8d5cbf06424d'
 const NAME = 'c4d62955120799cc.png'
@@ -53,7 +54,17 @@ async function renderNode(data: Record<string, unknown>): Promise<string> {
 
 describe('★ 上游素材注入（2026-11-25 无上游图片）', () => {
   it('注入的三个全局变量都在 iframe 文档里', async () => {
-    const html = await renderNode({ uiHtml: '<div id="paint">hi</div>' })
+    /*
+     * iframe 改由脚本在挂载后创建（2026-11-28），SSR 字符串里不再有 srcdoc。
+     * 注入的真实实现是 buildSrcdoc，直接测它才是对的。
+     */
+    const html = buildSrcdoc('<div id="paint">hi</div>', {}, [], {
+      theme: 'dark',
+      nodeId: '6',
+      baseUrl: 'http://127.0.0.1:8865',
+      canvasId: CANVAS,
+      allowNetwork: true,
+    })
     expect(html).toContain('__CANVAS_UPSTREAM__')
     expect(html).toContain('__CANVAS_INPUTS__')
     expect(html).toContain('__CANVAS_UI__')
@@ -61,7 +72,15 @@ describe('★ 上游素材注入（2026-11-25 无上游图片）', () => {
   })
 
   it('★ 上游只有 resourceId 时，注入里也要有可用地址（界面才不会显示「无上游图片」）', async () => {
-    const html = await renderNode({ uiHtml: '<div id="paint">hi</div>' })
+    const html = buildSrcdoc('<div id="paint">hi</div>', {}, [
+      { refName: '图片 1', kind: 'image', url: '/api/canvases/' + CANVAS + '/resources/' + NAME, resourceId: CANVAS + '/' + NAME },
+    ], {
+      theme: 'dark',
+      nodeId: '6',
+      baseUrl: 'http://127.0.0.1:8865',
+      canvasId: CANVAS,
+      allowNetwork: true,
+    })
     // srcdoc 里的 JSON 是转义过的，检查路径片段即可
     expect(html).toContain('/api/canvases/' + CANVAS + '/resources/' + NAME)
     expect(html).toContain(CANVAS + '/' + NAME)

@@ -12,6 +12,7 @@ import {
   buildSdkScriptBody,
   appendSdkScript,
 } from '../debugSession'
+import { isSessionGone, sessionLostOf } from '../debugSession'
 
 describe('调试连接 · 纯逻辑（邀请 / 凭据 / SDK 脚本）', () => {
   it('readInvite：认得合法邀请，形状不对一律 undefined（不猜）', () => {
@@ -69,6 +70,9 @@ describe('调试连接 · 纯逻辑（邀请 / 凭据 / SDK 脚本）', () => {
     expect(body).not.toContain('/api/node-ui/debug-poll')
     expect(body).not.toContain('/api/node-ui/debug-result')
     expect(body).toContain('"s1"')
+    // 会话失效（后台重启 / 会话被顶掉）必须停下来，不能每秒刷一条 404
+    expect(body).toContain('会话已失效')
+    expect(body.replace(/\s+/g, '')).toContain('__uiDebugEvt:{kind:"disconnected"}')
     // 语法合法（Function 构造器会抛 SyntaxError 如果不是）
     expect(() => new Function(body)).not.toThrow()
   })
@@ -87,5 +91,27 @@ describe('调试连接 · 纯逻辑（邀请 / 凭据 / SDK 脚本）', () => {
     // 防提前闭合：脚本里的 </ 序列必须被转义
     const evil = appendSdkScript(doc, 'var s = "</div>";')
     expect(evil).toContain('<\\/div>')
+  })
+})
+
+describe('调试连接 · 会话失效识别', () => {
+  it('isSessionGone：只认「后台已经不认这个会话」（404 / 未知调试会话），别的错误照旧抛', () => {
+    // 后台 debug-poll / debug-events 拒收的原文
+    expect(isSessionGone('调试下行失败（404）：未知调试会话')).toBe(true)
+    expect(isSessionGone('未知调试会话')).toBe(true)
+    // 后台重启 / 会话被顶掉时最差也能靠状态码认出来
+    expect(isSessionGone('调试下行失败（404）')).toBe(true)
+    // 网络断、403、500 都不是「会话没了」：应该照旧报错给人看
+    expect(isSessionGone('调试下行失败（500）：后台炸了')).toBe(false)
+    expect(isSessionGone('后台拒绝（403）：请先登录')).toBe(false)
+    expect(isSessionGone('Failed to fetch')).toBe(false)
+    expect(isSessionGone('')).toBe(false)
+  })
+  it('sessionLostOf：从宿主回包的错误里认出失效会话', () => {
+    expect(sessionLostOf({ ok: false, error: '调试下行失败（404）：未知调试会话' })).toBe(true)
+    expect(sessionLostOf({ ok: false, error: 'Failed to fetch' })).toBe(false)
+    expect(sessionLostOf({ ok: true, evals: [] })).toBe(false)
+    expect(sessionLostOf(undefined)).toBe(false)
+    expect(sessionLostOf('未知调试会话')).toBe(false) // 只认回包对象，不猜裸字符串
   })
 })

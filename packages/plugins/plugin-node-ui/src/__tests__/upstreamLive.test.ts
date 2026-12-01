@@ -18,6 +18,7 @@ import { renderToString } from 'vue/server-renderer'
 import { RENDER_CONTEXT_KEY, type CanvasRenderContext } from '@plume-canvas/canvas-render'
 import { RegistryImpl } from '@plume-canvas/kernel'
 import UiContent from '../UiContent.vue'
+import { buildSrcdoc } from '../uiData'
 
 /** 最小渲染上下文：doc 可以带 subscribe（真宿主的 doc 有） */
 function ctxOf(doc: Record<string, unknown>): CanvasRenderContext {
@@ -63,7 +64,10 @@ describe('★ 上游只认连线（2026-11-26「没有连线却显示上游图�
       getEdges: () => [{ source: '4', target: '6' }],
       subscribe: () => () => {},
     }
-    const html = await render({ uiHtml: '<div>x</div>' }, doc)
+    // 注入的真实实现是 buildSrcdoc（iframe 由脚本在挂载后创建，SSR 里没有 srcdoc）
+    const html = buildSrcdoc('<div>x</div>', {}, [{ refName: '图片 1', kind: 'image', resourceId: 'c/new.png' }], {
+      theme: 'dark', nodeId: '6', baseUrl: 'http://127.0.0.1:8865', canvasId: 'c', allowNetwork: true,
+    })
     expect(html).toContain('图片 1')
   })
 })

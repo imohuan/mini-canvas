@@ -97,6 +97,23 @@ describe('调试连接 · 后台半（邀请标记 + 回执路由）', () => {
     expect(r2.status).toBe(409)
   })
 
+  it('debug-accept：同一次会话重复回执要幂等（手快点两次「同意调试」不该冒 409）', async () => {
+    const s = fakeCtx({ nodes: [uiNode] })
+    apply(s.ctx)
+    const res = (await s.tools.get('canvas_ui_connect')!.handler({ nodeId: '7' })) as { session: string }
+    uiNode.data[UI_DEBUG_INVITE_KEY] = { session: res.session, at: Date.now() }
+    const route = s.routes.get('/api/node-ui/debug-accept')!
+    const first = await callRoute(route, { session: res.session, nodeId: '7', canvasId: 'default' })
+    expect(first.status).toBe(200)
+    // 第一下已经把邀请清了；第二下必须还是 200，不能 409
+    const second = await callRoute(route, { session: res.session, nodeId: '7', canvasId: 'default' })
+    expect(second.status).toBe(200)
+    expect(((await second.json()) as { ok: boolean }).ok).toBe(true)
+    // 换了会话（旧回执 / 别的标签页）仍然要拒
+    const stale = await callRoute(route, { session: 'old-session', nodeId: '7', canvasId: 'default' })
+    expect(stale.status).toBe(409)
+  })
+
   it('eval 全链路：工具投挂起队列 → SDK 轮询取走 → 回包 → MCP 调用拿到结果；disconnect 后报错', async () => {
     const s = fakeCtx({ nodes: [uiNode] })
     apply(s.ctx)

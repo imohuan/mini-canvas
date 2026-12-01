@@ -229,4 +229,26 @@ describe('旧的同源调试文件通道', () => {
     expect(res.status).toBe(404)
     expect(((await res.json()) as { error: string }).error).toContain('独立')
   })
+
+  /**
+   * 用户 2026-11-28：调试窗口永远是浅色，和画布（深色）对不上。
+   * 后台以前把 theme 写死成 'light'；现在要用调用方带来的画布主题。
+   */
+  it('★ 调试页跟随画布主题（不再写死浅色）', async () => {
+    const s = fakeCtx({ debugUrl: 'http://127.0.0.1:9123' })
+    apply(s.ctx)
+    const route = s.routes.get('POST /api/canvases/:canvasId/debug-docs')!
+
+    await post(route, { canvasId: 'c1' }, { nodeId: '7', html: '<div>x</div>', theme: 'dark' })
+    let html = await fs.readFile(path.join(debugDir('c1'), 'debug-7.html'), 'utf8')
+    let context = await fs.readFile(path.join(debugDir('c1'), 'context-7.js'), 'utf8')
+    expect(html).toContain('data-theme="dark"')
+    expect(context).toContain('"theme":"dark"')
+
+    await post(route, { canvasId: 'c1' }, { nodeId: '7', html: '<div>x</div>', theme: 'light' })
+    html = await fs.readFile(path.join(debugDir('c1'), 'debug-7.html'), 'utf8')
+    context = await fs.readFile(path.join(debugDir('c1'), 'context-7.js'), 'utf8')
+    expect(html).toContain('data-theme="light"')
+    expect(context).toContain('"theme":"light"')
+  })
 })

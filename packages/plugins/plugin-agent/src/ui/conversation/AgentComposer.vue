@@ -169,14 +169,21 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                       <MoreHorizontal :size="12" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent arrow align="end" side="top" :side-offset="8" class="ac-ddmenu" :style="{ minWidth: '180px' }">
-                    <DropdownMenuItem @select="beginEditQueue(row.id); rowMenuId = null">
-                      编辑消息
-                      <span class="ac-menu-hint">改完发送，位置不变</span>
+                  <!-- 两行排布（用户口径 2026-12-01）：第一行动作名、第二行灰色说明，
+                       和「创作模式」下拉同一个 ac-mode-item 结构、同一个宽度。
+                       以前说明和标题挤在一行、被 180px 宽度截成省略号。 -->
+                  <DropdownMenuContent arrow align="end" side="top" :side-offset="8" class="ac-ddmenu" :style="{ minWidth: '240px' }">
+                    <DropdownMenuItem class="ac-mode-item" @select="beginEditQueue(row.id); rowMenuId = null">
+                      <span class="ac-mode-title">
+                        <span class="ac-mode-name">编辑消息</span>
+                      </span>
+                      <span class="ac-mode-desc">改完发送，位置不变</span>
                     </DropdownMenuItem>
-                    <DropdownMenuItem @select="closeItem(row.id); rowMenuId = null">
-                      关闭排队
-                      <span class="ac-menu-hint">内容回到输入框，不再自动发</span>
+                    <DropdownMenuItem class="ac-mode-item" @select="closeItem(row.id); rowMenuId = null">
+                      <span class="ac-mode-title">
+                        <span class="ac-mode-name">关闭排队</span>
+                      </span>
+                      <span class="ac-mode-desc">内容回到输入框，不再自动发</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

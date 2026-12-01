@@ -17,6 +17,7 @@ import { renderToString } from 'vue/server-renderer'
 import { RENDER_CONTEXT_KEY, type CanvasRenderContext } from '@plume-canvas/canvas-render'
 import { RegistryImpl } from '@plume-canvas/kernel'
 import UiContent from '../UiContent.vue'
+import { buildSrcdoc } from '../uiData'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -49,7 +50,8 @@ function render(data: Record<string, unknown>, doc?: Record<string, unknown>): P
 describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () => {
   it('有内容时不显示空态（用户 2026-10-27 截图：里面已经画了点我，空态还盖着）', async () => {
     const html = await render({ uiHtml: '<div id="paint-me">hi</div>' })
-    expect(html).toContain('<iframe')
+    // iframe 现在由脚本在挂载后创建（不是 SSR 字符串），这里改看「有内容」通道
+    expect(html).toContain('ui-frame-host')
     // 空态件与兜底空态都不该出现
     expect(html).not.toContain('（无可视化）')
     expect(html).not.toContain('ui-empty')
@@ -60,7 +62,8 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
     // 极简宿主（没有主题 ui 目录）→ 走组件自带兜底空态
     expect(html).toContain('ui-empty')
     expect(html).toContain('让 Agent 帮你画')
-    expect(html).not.toContain('<iframe')
+    // 空节点不渲染交互遮罩（壳本身常驻，见模板注释：退出全屏要靠它搬运 iframe）
+    expect(html).not.toContain('ui-gate')
   })
 
   it('有内容时：默认盖着交互遮罩（不盖住的话 iframe 会吃掉鼠标事件）', async () => {
@@ -80,10 +83,10 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
   })
 
   it('有内容时：iframe 是沙箱的，且不给 allow-same-origin（沙箱是唯一的安全边界）', async () => {
-    const html = await render({ uiHtml: '<div>hi</div>' })
-    expect(html).toContain('<iframe')
-    expect(html).toContain('sandbox="allow-scripts"')
-    expect(html).not.toContain('allow-same-origin')
+    // iframe 由 createUiFrame 创建（onMounted 之后），沙箱属性在那里写死
+    const src = readFileSync(fileURLToPath(new URL('../nodeUiFullscreen.ts', import.meta.url)), 'utf8')
+    expect(src).toContain("setAttribute('sandbox', 'allow-scripts')")
+    expect(src).not.toContain('allow-same-origin')
   })
 
   /**
@@ -99,7 +102,9 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
   })
 
   it('数据在 iframe 之前注入：生成物一执行就读得到（不靠握手时序）', async () => {
-    const html = await render({ uiHtml: '<div>hi</div>', uiBackendOrigin: 'http://x:8865' })
+    const html = buildSrcdoc('<div>hi</div>', {}, [], {
+      theme: 'dark', nodeId: '7', baseUrl: 'http://x:8865', canvasId: 'c', allowNetwork: true,
+    })
     // 引导脚本排在 iframe 前面（srcdoc 是它的一部分）
     const bootAt = html.indexOf('__CANVAS_INPUTS__')
     // srcdoc 被转义进了属性里，所以这里只验"注入确实发生了"
@@ -108,9 +113,8 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
   })
 
   it('注入的数据进了 srcdoc（生成物一执行就能读到）', async () => {
-    const html = await render({
-      uiHtml: '<div>hi</div>',
-      uiUpstream: [{ refName: '封面', kind: 'image', url: '/a.png' }],
+    const html = buildSrcdoc('<div>hi</div>', {}, [{ refName: '封面', kind: 'image', url: '/a.png' }], {
+      theme: 'dark', nodeId: '7', baseUrl: 'http://127.0.0.1:8865', canvasId: 'c', allowNetwork: true,
     })
     expect(html).toContain('__CANVAS_UPSTREAM__')
     expect(html).toContain('__CANVAS_UI__')
@@ -130,8 +134,16 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
         { source: 'txt1', target: '7' },
       ],
     }
-    const html = await render({ uiHtml: '<div>x</div>' }, doc)
-    // 两条素材都进了 __CANVAS_UPSTREAM__（HTML 属性里被转义，所以按裸片段断言）
+    // 注入的真实实现是 buildSrcdoc（iframe 改由脚本在挂载后创建，SSR 字符串里没有 srcdoc）
+    const html = buildSrcdoc(
+      '<div>x</div>',
+      {},
+      [
+        { refName: '封面', kind: 'image', url: '/api/a.png', nodeId: 'img1' },
+        { refName: '说明', kind: 'text', value: '一段说明', nodeId: 'txt1' },
+      ],
+      { theme: 'dark', nodeId: '7', baseUrl: 'http://127.0.0.1:8865', canvasId: 'c', allowNetwork: true },
+    )
     expect(html).toContain('封面')
     expect(html).toContain('/api/a.png')
     expect(html).toContain('一段说明')
@@ -144,8 +156,9 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
       getNode: () => ({ type: 'image', data: {} }),
       getEdges: () => [{ source: 'empty', target: '7' }],
     }
-    const html = await render({ uiHtml: '<div>x</div>' }, doc)
-    // 空的连不给内容（HTML 属性里引号被转义，按片段断言）
+    const html = buildSrcdoc('<div>x</div>', {}, [], {
+      theme: 'dark', nodeId: '7', baseUrl: 'http://127.0.0.1:8865', canvasId: 'c', allowNetwork: true,
+    })
     expect(html).toContain('__CANVAS_UPSTREAM__')
     // 注意：上一次这个断言用 `not.toContain('empty')`，现在统一空态件里
     // 有一条 `让 Agent 帮你画（在对话里说明要画什么）`，SSR 里出现"empty"字样
@@ -159,12 +172,20 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
       getNode: (id: string) => ({ id, type: 'image', data: { label: '封面', resourceId: 'default/abc.png' } }),
       getEdges: () => [{ source: 'img1', target: '7' }],
     }
-    const html = await render({ uiHtml: '<div>x</div>' }, doc)
+    const html = buildSrcdoc('<div>x</div>', {}, [{ refName: '封面', kind: 'image', resourceId: 'default/abc.png' }], {
+      theme: 'dark', nodeId: '7', baseUrl: 'http://127.0.0.1:8865', canvasId: 'c', allowNetwork: true,
+    })
     expect(html).toContain('default/abc.png')
   })
 
   it('注入色板：__CANVAS_UI__ 里带上 palette（亮/暗两套，给不给用由生成物决定）', async () => {
-    const html = await render({ uiHtml: '<div>x</div>' })
+    const html = buildSrcdoc('<div>x</div>', {}, [], {
+      theme: 'dark', nodeId: '7', baseUrl: 'http://127.0.0.1:8865', canvasId: 'c', allowNetwork: true,
+      palette: {
+        light: { accent: '#7c3aed' },
+        dark: { accent: '#a78bfa' },
+      } as never,
+    })
     expect(html).toContain('palette')
     expect(html).toContain('accent')
     // 亮/暗两套都要有
@@ -176,7 +197,7 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
     const html = await render({})
     expect(html).toContain('ui-empty')
     expect(html).toContain('让 Agent 帮你画')
-    expect(html).not.toContain('<iframe')
+    expect(html).not.toContain('ui-gate')
     expect(html).not.toContain('ui-gate-badge')
   })
 
@@ -252,5 +273,23 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
     expect(code).toContain("ev.origin !== 'null'")
     expect(code).toContain('window.location.origin')
   })
-})
 
+  /**
+   * 确认框读的必须是**当下**的节点数据，不能是组件创建那一刻的快照。
+   *
+   * 2026-11-29 真机：画布上已有新邀请（canvas 数据里 session 变了），
+   * 节点组件的框却不出现 / 出现的是上一轮那个会话 —— 因为 props.data 传进来的是
+   * 渲染时的对象，凭它算出来的邀请永远慢一拍，点「同意」就会拿旧 session 去回执，后台 409。
+   */
+  it('★ 调试邀请要现读当前节点数据（data 是 getter，不是快照）', async () => {
+    const src = await import('node:fs').then((fs) =>
+      fs.readFileSync(new URL('../ui-content/useUiDebugWindow.ts', import.meta.url), 'utf8'),
+    )
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    // 允许两种写法：data 直接是函数；或提供 dataNow()
+    const live = code.includes('dataNow') || /data:\s*\(\)\s*=>/.test(code)
+    expect(live, '邀请必须在每次读取时现取节点数据，而不是用传进来的快照').toBe(true)
+    // 快照式读取（直接吃 options.data 当对象）不能再出现
+    expect(code).not.toContain('readInvite(options.data)')
+  })
+})

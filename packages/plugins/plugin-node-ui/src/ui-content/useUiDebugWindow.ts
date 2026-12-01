@@ -24,7 +24,14 @@ export interface DebugWindow {
 export interface UseUiDebugWindowOptions {
   ctx: { tryGet<T = unknown>(name: string): T | undefined }
   nodeId: string
-  data: Record<string, unknown>
+  /**
+   * 节点的**当下**数据（每次调用现取，不是渲染那一刻的快照）。
+   *
+   * 2026-11-29 真机：邀请是后台写进画布数据的，NodeView 手里的 props.data 更新时机
+   * 比画布数据慢一拍。按快照算「有没有邀请」会出现：数据里有、框不弹；或者框还挂着
+   * 上一轮的 session，点同意后回执对不上 → 409。所以这里统一走 getter。
+   */
+  data: () => Record<string, unknown>
   canvasId: string
   baseUrl(): string
   hasHtml(): boolean
@@ -65,7 +72,28 @@ export function useUiDebugWindow(options: UseUiDebugWindowOptions) {
   let debugTimer: ReturnType<typeof setTimeout> | null = null
   let lastDebugSig = ''
 
-  const pendingInvite = computed(() => readInvite(options.data))
+  /**
+   * 邀请一变就要**重新求值**（真因，2026-11-29）。
+   *
+   * computed 只依赖这次调用读到的那个对象；节点数据在 store 里被换成新对象时，
+   * 它没有任何响应式依赖，永远不会重算 —— 表现就是「后台明明写了邀请，确认框不出现」，
+   * 或者框里还是上一轮的 session（点同意 → 409）。所以订阅一次文档变更，用版本号顶它一下。
+   */
+  const dataVersion = ref(0)
+  const offDoc = (() => {
+    try {
+      const doc = options.ctx.tryGet<{ subscribe?(cb: (change: unknown) => void): () => void }>('doc')
+      return typeof doc?.subscribe === 'function' ? doc.subscribe(() => { dataVersion.value += 1 }) : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  onBeforeUnmount(() => offDoc?.())
+
+  const pendingInvite = computed(() => {
+    void dataVersion.value // 订阅来的变更要真的顶它重算
+    return readInvite(options.data())
+  })
 
   /** 是否该弹确认框：有邀请、且本标签页还不是那个被选中的（凭据对不上这个邀请） */
   const showDebugPrompt = computed(() => {
@@ -81,7 +109,7 @@ export function useUiDebugWindow(options: UseUiDebugWindowOptions) {
     void options.debugSession.value
     const cred = loadCred()
     if (!cred || cred.nodeId !== options.nodeId || cred.canvasId !== options.canvasId) return false
-    const inv = readInvite(options.data)
+    const inv = readInvite(options.data())
     if (inv) return cred.session === inv.session
     return options.debugSession.value === cred.session
   })
@@ -102,11 +130,40 @@ export function useUiDebugWindow(options: UseUiDebugWindowOptions) {
   }
 
   watch(pendingInvite, (inv, old) => {
-    if (inv && !old) {
-      console.log('[ui-debug] 邀请出现，聚焦节点 ' + options.nodeId)
-      focusThisNode()
+    if (!inv || old) return
+    console.log('[ui-debug] 邀请出现，聚焦节点 ' + options.nodeId)
+    focusThisNode()
+    /**
+     * 本标签页已经握着**同一次会话**的凭据 = 我之前就同意过，只是后台把会话丢了
+     * （2026-11-29 用户截图：右侧每秒一条 404「未知调试会话」）。
+     *
+     * 丢会话的常见原因：改了后台代码，dev:server 重启 → 内存里的会话表清空。
+     * 这时再弹一次框让用户点「同意」很别扭 —— 用户什么都没改，是后台自己忘了。
+     * 所以自动补一次回执（幂等：后台认这次 session 就直接成功），用户无感。
+     */
+    const cred = loadCred()
+    if (cred && cred.session === inv.session && cred.nodeId === options.nodeId && cred.canvasId === options.canvasId) {
+      console.log('[ui-debug] 已是本人会话，后台丢了会话 → 自动补注册 session=' + inv.session)
+      void postAccept(inv.session)
     }
   })
+
+  /** 把「本标签页同意了这个邀请」报给后台；返回后台是否收下 */
+  async function postAccept(session: string): Promise<boolean> {
+    try {
+      const res = await fetch(options.baseUrl() + '/api/node-ui/debug-accept', {
+        method: 'POST',
+        headers: withAdminToken({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ session, nodeId: options.nodeId, canvasId: options.canvasId }),
+        credentials: 'include',
+      })
+      console.log('[ui-debug] 回执后台: status=' + res.status, 'baseUrl=' + options.baseUrl())
+      return res.ok
+    } catch (err) {
+      console.log('[ui-debug] 回执后台失败:', (err as Error)?.message ?? err, 'baseUrl=' + options.baseUrl())
+      return false
+    }
+  }
 
   async function acceptDebugInvite(): Promise<void> {
     const inv = pendingInvite.value
@@ -123,17 +180,9 @@ export function useUiDebugWindow(options: UseUiDebugWindowOptions) {
     options.debugSession.value = inv.session
     emitUiDebugEvent({ nodeId: options.nodeId, kind: 'connected' })
     console.log('[ui-debug] debugSession set to ' + options.debugSession.value)
-    try {
-      const res = await fetch(options.baseUrl() + '/api/node-ui/debug-accept', {
-        method: 'POST',
-        headers: withAdminToken({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ session: inv.session, nodeId: options.nodeId, canvasId: options.canvasId }),
-        credentials: 'include',
-      })
-      console.log('[ui-debug] 回执后台: status=' + res.status, 'baseUrl=' + options.baseUrl())
-    } catch (err) {
-      console.log('[ui-debug] 回执后台失败:', (err as Error)?.message ?? err, 'baseUrl=' + options.baseUrl())
-    }
+    // 回执失败不该拦着清标记：连接靠 SDK 轮询，回执挂了只是后台没记会话，
+    // 下一次邀请进来时上面的自动补注册会再试一次。
+    await postAccept(inv.session)
     try {
       const doc = options.ctx.tryGet<{
         updateNodeRuntime(id: string, patch: { data: Record<string, unknown> }): void
@@ -168,9 +217,17 @@ export function useUiDebugWindow(options: UseUiDebugWindowOptions) {
     }))
   })
 
-  // 调试态切换（首次同意 / 换会话）也要重挂：只改 srcdoc 属性浏览器**不会重跑脚本**，
-  // 表现就是「点了同意调试，SDK 还是连不上」。
-  watch(frameDoc, () => { gen.value += 1 })
+  /**
+   * 调试态切换（首次同意 / 换会话）要重挂：只改 srcdoc 属性浏览器**不会重跑脚本**，
+   * 表现就是「点了同意调试，SDK 还是连不上」。
+   *
+   * ★ 但只认**调试态真的变了**（2026-11-28 真机）：`frameDoc` 还会因为别的原因重算，
+   * 一重算就 `gen += 1` 会让 iframe 重建、文档重载 —— 用户看到的就是
+   * 「切一次全屏，节点内容被刷新了」。所以用 prev 对比「是否处于调试态」。
+   */
+  watch(activeDebug, (now, before) => {
+    if (now !== before) gen.value += 1
+  })
 
   function onDebugBeforeUnload(e: BeforeUnloadEvent): void {
     if (!activeDebug.value) return
@@ -198,6 +255,11 @@ export function useUiDebugWindow(options: UseUiDebugWindowOptions) {
       html: options.html(),
       inputs: options.inputValues(),
       upstream: options.upstream.value,
+      /**
+       * 画布当前深浅色（用户 2026-11-28：调试页永远是浅色，和画布对不上）。
+       * 宿主用 `html.dark` 表达主题，这里现读一次；读不到按 dark（宿主默认深色）。
+       */
+      theme: typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light',
     }
     const sig = JSON.stringify(payload)
     if (!force && sig === lastDebugSig) return { ok: false, error: '', skip: true }
@@ -332,7 +394,7 @@ export function useUiDebugWindow(options: UseUiDebugWindowOptions) {
       if (m.type === 'state') {
         const st = ev.data as { state?: unknown }
         const patch = st.state && typeof st.state === 'object' ? (st.state as Record<string, unknown>) : { value: st.state }
-        const prev = (options.data?.uiInputs ?? {}) as Record<string, unknown>
+        const prev = (options.data()?.uiInputs ?? {}) as Record<string, unknown>
         options.updateNodeForDebug(prev, patch)
       }
     } catch {

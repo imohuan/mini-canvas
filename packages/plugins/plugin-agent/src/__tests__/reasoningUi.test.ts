@@ -36,7 +36,9 @@ describe('思考行：照官方 Demo 的 Trace 结构', () => {
 
   it('思考行不再挂图标（Demo 只写文字）', () => {
     const at = list.indexOf('row.type === \'thinking\'')
-    const branch = list.slice(at, at + 1400)
+    // 只截到这一块自己的 </Trace> 收尾：固定长度窗口会把后面的工具行一起算进来
+    const end = list.indexOf('</Trace>', at)
+    const branch = at < 0 ? '' : list.slice(at, end > at ? end : at + 400)
     expect(branch).not.toContain('LoaderCircle')
     expect(branch).not.toContain('CircleCheck')
   })

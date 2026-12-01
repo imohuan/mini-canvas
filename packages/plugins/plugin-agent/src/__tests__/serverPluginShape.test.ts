@@ -46,6 +46,10 @@ describe('plugin-agent 的后台半是插件', () => {
       plume?: { server?: { entry?: string }; web?: { entry?: string } }
     }
     expect(pkg.plume?.server?.entry).toBe('dist/server.js')
-    expect(pkg.plume?.web?.entry).toBe('dist/web.js')
+    // 前端入口按**真实产物名**声明（vite lib 输出 dist/plugin-agent.js）。
+    // 写死 dist/web.js 会让发布包指向不存在的文件（2026-11-25 实测安装端 404）。
+    const webEntry = pkg.plume?.web?.entry
+    expect(typeof webEntry).toBe('string')
+    expect(existsSync(path.join(PKG, webEntry!)), 'plume.web.entry 指向的文件不存在：' + webEntry).toBe(true)
   })
 })

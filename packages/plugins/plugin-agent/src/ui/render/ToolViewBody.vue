@@ -122,6 +122,9 @@ function visibleRows<T>(items: T[]): T[] {
 <template>
   <!-- fallback（不认识的工具）：直接输入 / 输出两块 -->
   <div v-if="isFallback" class="tvb">
+    <!-- 整块只有一个滚动层：两段 pre 不再各自滚动（用户口径 2026-12-01：
+         截图里同一张卡出现两三条滚动条）。 -->
+    <div class="tvb-scroll">
     <div class="tvb-io">
       <span class="tvb-io-label">输入</span>
       <pre class="tvb-pre">{{ args || '（无输入）' }}</pre>
@@ -129,6 +132,7 @@ function visibleRows<T>(items: T[]): T[] {
     <div class="tvb-io">
       <span class="tvb-io-label">输出</span>
       <pre class="tvb-pre">{{ view.raw || output || '（无输出）' }}</pre>
+    </div>
     </div>
   </div>
 
@@ -151,8 +155,10 @@ function visibleRows<T>(items: T[]): T[] {
       </Button>
     </div>
 
-    <!-- 内容区：一行内容为主（用户口径 2026-10-08：卡片别太高）；
-         超过 200px 时才滚动（改版后基本到不了） -->
+    <!-- 内容区：一行内容为主（用户口径 2026-10-08：卡片别太高）。
+         2026-12-01：内容区自身**不再滚动** —— 滚动统一交给外层 .tvc-scroll，
+         否则展开详情后同一张卡会出现两三条滚动条。 -->
+    <div class="tvc-scroll">
     <div class="tvc-body">
     <template v-for="(b, bi) in blocks" :key="bi">
       <!-- 胶囊组 -->
@@ -254,7 +260,8 @@ function visibleRows<T>(items: T[]): T[] {
     </div>
 
     <!-- 卡内「详情」：折叠开关已移到标题行左侧（用户口径 2026-11-05）；
-         展开后仍是 工具名称 / 输入 / 输出 三块，内容不省略。 -->
+         展开后仍是 工具名称 / 输入 / 输出 三块，内容不省略。
+         2026-12-01：这里也不再单独滚动，交给外层「内容 + 详情」一起滚。 -->
     <div v-if="showDetails" class="tvc-details">
       <div class="tvc-details-row">
         <span class="tvc-details-label">工具名称</span>
@@ -269,20 +276,33 @@ function visibleRows<T>(items: T[]): T[] {
         <pre class="tvc-pre">{{ output || '（无输出）' }}</pre>
       </div>
     </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 /* —— fallback（输入 / 输出）：直接给内容 —— */
 .tvb { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* fallback 的唯一滚动层：输入 + 输出一起滚，两段 pre 自身不再滚
+   （用户口径 2026-12-01：截图里两三条滚动条并排出现）。 */
+.tvb-scroll { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-height: var(--ac-expand-max-height, min(360px, 50vh)); overflow: auto; }
 .tvb-io { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tvb-io-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--ui-ink-dim, #919191); }
-.tvc-pre, .tvb-pre { margin: 0; max-width: 100%; max-height: 320px; overflow: auto; padding: 8px; border-radius: 8px; background: var(--ui-code-bg, rgb(0 0 0 / 0.25)); font-size: 12px; line-height: 18px; white-space: pre-wrap; word-break: break-all; color: var(--ui-ink-dim, #919191); font-family: ui-monospace, Menlo, Consolas, monospace; }
+/* 原文块只排版、不滚动：滚动由外层 .tvb-scroll / .tvc-scroll 统一负责。 */
+.tvc-pre, .tvb-pre { margin: 0; max-width: 100%; padding: 8px; border-radius: 8px; background: var(--ui-code-bg, rgb(0 0 0 / 0.25)); font-size: 12px; line-height: 18px; white-space: pre-wrap; word-break: break-all; color: var(--ui-ink-dim, #919191); font-family: ui-monospace, Menlo, Consolas, monospace; }
 
 /* —— 自定义卡片（紧凑两行，用户口径 2026-10-08 定稿）—— */
 /* 卡片本体（设计稿 .b-card）：紧凑两行，行间 6px */
 .tvc { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
- .tvc-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-height: 200px; overflow: auto; }
+/**
+ * 整张卡**只有一层滚动**（用户口径 2026-12-01 截图：同一张卡里出现 3 条滚动条）。
+ *
+ * 结构：.tvc-head（固定）+ .tvc-scroll（内容 + 详情，唯一滚动区）。
+ * 以前 .tvc-body、.tvc-text、.tvc-details、.tvc-pre 各自 overflow:auto，
+ * 一展开详情就叠出好几条独立的滚动条，鼠标滚轮落在哪一层完全看运气。
+ */
+.tvc-scroll { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-height: var(--ac-expand-max-height, min(360px, 50vh)); overflow-y: auto; overflow-x: hidden; }
+.tvc-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* 头行（设计稿 .b-head）：12px、标题 600 字重、图标与标题间 6px */
 .tvc-head {
   display: flex;
@@ -363,7 +383,8 @@ function visibleRows<T>(items: T[]): T[] {
 /* 命令结果表（两列小表）：左名称右数值，等宽数字；行多时在块内滚动，不撑高卡片 */
 .tvc-table-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tvc-table-caption { font-size: 11px; color: var(--ui-ink-dim, #919191); }
-.tvc-table { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-height: 180px; overflow: auto; }
+/* 结果表自身不滚：行数由外层 .tvc-scroll 统一管（避免表内再出现一条竖向滚动条）。 */
+.tvc-table { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tvc-table-row {
   display: grid;
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
@@ -384,8 +405,6 @@ function visibleRows<T>(items: T[]): T[] {
 .tvc-text-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tvc-text {
   margin: 0;
-  max-height: 240px;
-  overflow: auto;
   padding: 8px;
   border-radius: 8px;
   background: var(--ui-code-bg, rgb(0 0 0 / 0.25));
@@ -428,11 +447,8 @@ function visibleRows<T>(items: T[]): T[] {
 /* 详情展开后的整体高度上限（用户口径 2026-10-25）：工具名 + 输入 + 输出三块
    合计限高，超出在块内滚动。变量由 AgentConversation 的 .ac-root 提供；
    独立使用本组件时退回同一数值。 */
-.tvc-details { display: flex; flex-direction: column; gap: 8px; max-height: var(--ac-expand-max-height, min(360px, 50vh)); overflow-y: auto; }
-/* 外层详情已经限高并在滚动：里面的两段 pre 只跟随外层滚动。
-   不能把 max-height 直接设 none —— 外层一旦被放到普通块（不是 flex 容器）里，
-   内容仍会撑开它；这里只放开内层滚动，外层仍有 360px 上下的硬上限。 */
-.tvc-details .tvc-pre { max-height: max(240px, calc(var(--ac-expand-max-height, min(360px, 50vh)) - 60px)); }
+/* 详情不再自己滚：和内容区共用外层 .tvc-scroll 这一条滚动条。 */
+.tvc-details { display: flex; flex-direction: column; gap: 8px; }
 .tvc-details-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tvc-details-block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tvc-details-label { flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--ui-ink-dim, #919191); }

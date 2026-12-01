@@ -198,10 +198,23 @@ export function buildSdkScriptBody(opts: SdkScriptOptions): string {
     '        }',
     '      })',
     '      .catch(function(err){',
-    '        log("poll 失败: " + ((err && err.message) || err));',
-    '        try { document.title = "POLL-ERR:" + ((err && err.message) || err); } catch (e2) {}',
+    '        var msg = (err && err.message) || String(err);',
+    '        if (isGone(msg)) { lost(msg); return; }',
+    '        log("poll 失败: " + msg);',
+    '        try { document.title = "POLL-ERR:" + msg; } catch (e2) {}',
     '      })',
     '      .then(function(){ polling = false; });',
+    '  }',
+    '  /* 会话失效：停下轮询、告诉宿主把凭据放下。不再每秒刷一条 404。 */',
+    '  var gone = false;',
+    '  function isGone(msg){',
+    '    return typeof msg === "string" && (msg.indexOf("未知调试会话") >= 0 || msg.indexOf("404") >= 0);',
+    '  }',
+    '  function lost(msg){',
+    '    if (gone) return;',
+    '    gone = true; stopped = true;',
+    '    log("调试会话已失效，停止重连: " + msg);',
+    '    try { parent.postMessage({ __uiDebugEvt: { kind: "disconnected", detail: msg } }, "*"); } catch (e9) {}',
     '  }',
     '  function handle(m){',
     '    if (m.type === "stop") {',
@@ -240,6 +253,38 @@ export function appendSdkScript(docHtml: string, scriptBody: string): string {
   const closeAt = docHtml.lastIndexOf('</body>')
   if (closeAt >= 0) return docHtml.slice(0, closeAt) + tag + docHtml.slice(closeAt)
   return docHtml + tag
+}
+
+/**
+ * 这条错误是不是「后台已经不认这个会话」。
+ *
+ * 为什么需要认这个（2026-11-29 用户截图：右侧一屏 409 / 404）：
+ *   · 后台重启（改后台代码必重启）后内存里的会话表清空，前端凭据还留在 sessionStorage；
+ *   · Agent 重新 connect 会顶掉旧会话（同一张画布只留一个）。
+ * 两种情况下 SDK 每秒轮询都会拿到 404「未知调试会话」，日志一屏一屏地涨，
+ * 而用户什么也得不到 —— 所以要停下来，并把身份放下（清凭据），
+ * 让状态回到「平时」，下次 Agent 发邀请能重新弹框。
+ *
+ * 只认 404 / 这句原文：网络断开、403、500 都照旧报错给人看
+ * （那些是真故障，停下来只会把问题藏起来）。
+ */
+export function isSessionGone(message: string): boolean {
+  if (!message) return false
+  return message.includes('未知调试会话') || /（404）/.test(message) || /\b404\b/.test(message)
+}
+
+/** 宿主代发回包的形状（SDK 侧只关心 ok / error） */
+export interface DebugReplyLike {
+  ok?: unknown
+  error?: unknown
+}
+
+/** 从宿主回包里认出失效会话；不是回包对象、或不是失效错误一律 false */
+export function sessionLostOf(reply: unknown): boolean {
+  if (!reply || typeof reply !== 'object') return false
+  const r = reply as DebugReplyLike
+  if (r.ok !== false) return false
+  return typeof r.error === 'string' && isSessionGone(r.error)
 }
 
 

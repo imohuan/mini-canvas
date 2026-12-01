@@ -105,6 +105,21 @@ export function applyDebug(ctx: ServerCtx): void {
       return c.json({ ok: false, error: '缺少 session / nodeId / canvasId' }, 400)
     }
     dlog('accept 收到回执：', JSON.stringify(accept))
+    /**
+     * 同一次会话**再来一次**回执 = 重复点「同意调试」（2026-11-29 用户截图：右侧两条 409）。
+     *
+     * 为什么会重复：点下去要清邀请标记、要等画布数据同步回本标签页（props.data 更新前
+     * 确认框还在），手快点两下就是两次回执。第一下已经把邀请清了，第二下必然
+     * 「回执与当前邀请不匹配」→ 409 红字，看着像功能坏了，其实连接早就建好了。
+     *
+     * 所以：旧会话（不是这次的 session）还是拒；**就是这次的 session** 按成功返回，
+     * 幂等。判据用后台自己的会话表，不看邀请标记 —— 标记被清掉正是我们要放过的情况。
+     */
+    const live = debugSessions.get(accept.canvasId)
+    if (live && live.session === accept.session && live.nodeId === accept.nodeId) {
+      dlog('accept 幂等：同一会话重复回执，直接返回成功 session=' + accept.session)
+      return c.json({ ok: true, wsPath: '/api/node-ui/debug-events', session: accept.session })
+    }
     // 回执必须配得上当前邀请：邀请没了（前端已清）或对不上号都拒绝。
     // 为什么查节点 data 而不是内存 Map：Map 只在**这个**后台进程里，而邀请标记在
     // 画布数据里（后台重启也能恢复判断）—— 用同一份事实，别养两套。
@@ -356,6 +371,8 @@ export function applyDebug(ctx: ServerCtx): void {
       html,
       inputs: (body.inputs && typeof body.inputs === 'object' ? body.inputs : {}) as Record<string, unknown>,
       upstream: body.upstream,
+      // 前端带来的画布主题（缺省按深色，宿主页面默认就是深色）
+      theme: body.theme === 'light' ? 'light' : 'dark',
       version,
       withPaths: false,
       hint: '把这个 URL 开在独立窗口里调试；改了参数后本组件会重发一次，页面 5 秒内跟上。',

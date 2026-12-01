@@ -87,6 +87,16 @@ export interface AgentTurnView {
   error?: string
   /** 这一轮被用户按了终止（界面在消息尾部画「已停止」小标，用户口径 2026-10-16） */
   aborted?: boolean
+  /**
+   * 这一轮的 run 已经结束（收到 done）。
+   *
+   * 为什么要单独记一位（用户口径 2026-12-01）：分组标题行要判断「这一组自己的工具
+   * 是不是全都结束了」。而 `settled` 在**任意一条**工具出结果时就会被置 true，
+   * 光看它会让「组里还有工具在跑、外层却已打勾」这种情况反复出现。
+   * 工具结果自己带 stop_reason，界面上更可靠的做法是：先把工具结果按**到达顺序**配对，
+   * 再让分组只看「这一组最后一条有没有结果」。这一位用来兜住整轮收尾的边界。
+   */
+  runDone?: boolean
   streaming: boolean
   /** 审批卡片（kind='approval' 时一定有） */
   approval?: ApprovalCard
@@ -250,7 +260,15 @@ export class ChatModel {
     }
   }
 
-  apply(ev: ChatEvent): void {
+  /**
+   * @param ctx.running 这条会话此刻是否**还在跑**（后端 run_state 的实时值）。
+   *
+   * 为什么 done 要看它（用户口径 2026-12-01）：一轮还在跑的时候，插队引导 / 队列消息的
+   * HTTP 流会很快收尾并推一条 done —— 那条 done 只表示「这次请求的流结束了」，
+   * 不是「这一轮结束了」。以前无条件把全部工具标成 settled，界面上就出现
+   * 「组里工具还在转、外层图标却已经打勾」。还在跑时只关加载指示，不动工具状态。
+   */
+  apply(ev: ChatEvent, ctx: { running?: boolean } = {}): void {
     switch (ev.type) {
       case 'text': {
         const turn = this.lastAssistant()
@@ -375,6 +393,9 @@ export class ChatModel {
       case 'done': {
         for (const t of this.turns) {
           if (t.kind === 'assistant') t.streaming = false
+          // 还在跑：这条 done 只是「本次请求的流结束」，工具状态交给真实的 tool_output / 轮末
+          if (ctx.running) continue
+          t.runDone = true
           // 整轮结束：还没标完成的工具一律收尾，别让转圈一直转下去
           for (const tool of t.tools) tool.settled = true
         }

@@ -181,27 +181,40 @@ export class AgentConfigService extends AgentConfigBase {
    * 为什么把登记交给 config 而不是直接调 SDK：本项目所有模型写入都收在这一层
    * （密钥不回传、base_url 校验那两条口径都在这里），散出去必然漂移。
    */
-  async ensureTestModel(input: { provider: string; modelId: string; baseUrl: string; apiKey: string }): Promise<void> {
+  async ensureTestModel(input: { provider: string; modelId: string | string[]; baseUrl: string; apiKey: string }): Promise<void> {
     await this.withConfigLock(() => this.writeEnsureTestModel(input))
   }
 
   /** ensureTestModel 的实现（调用方已持配置写锁） */
-  private async writeEnsureTestModel(input: { provider: string; modelId: string; baseUrl: string; apiKey: string }): Promise<void> {
+  private async writeEnsureTestModel(input: {
+    provider: string
+    /** 一个或多个模型 id：路由模型 + 每个场景模型（用户口径 2026-12-01） */
+    modelId: string | string[]
+    baseUrl: string
+    apiKey: string
+  }): Promise<void> {
     const provider = input.provider.trim()
-    const modelId = input.modelId.trim()
+    const modelIds = (Array.isArray(input.modelId) ? input.modelId : [input.modelId])
+      .map((m) => m.trim())
+      .filter(Boolean)
     const baseUrl = assertHttpUrl(input.baseUrl)
+    if (!modelIds.length) return
     const cfg = await loadProjectConfig(this.sdkRoot, AGENT_PROJECT_ID)
-    const existing = cfg.models.find((m) => m.provider === provider && m.model_id === modelId)
-    if (existing && existing.base_url === baseUrl && !!existing.api_key) return
-    await addModel(this.sdkRoot, AGENT_PROJECT_ID, {
-      provider,
-      model_id: modelId,
-      api_key: input.apiKey,
-      base_url: baseUrl,
-      client_type: 'openai-chat',
-      context_window: 200000,
-      vision: true,
-    })
+    // 幂等：只给「不存在 / base_url 变了 / 没密钥」的那几条重写；已就绪的一个字节都不动。
+    // 场景模型会随版本增删，缺的补上即可，不删除用户自己配的其它模型。
+    for (const modelId of modelIds) {
+      const existing = cfg.models.find((m) => m.provider === provider && m.model_id === modelId)
+      if (existing && existing.base_url === baseUrl && !!existing.api_key) continue
+      await addModel(this.sdkRoot, AGENT_PROJECT_ID, {
+        provider,
+        model_id: modelId,
+        api_key: input.apiKey,
+        base_url: baseUrl,
+        client_type: 'openai-chat',
+        context_window: 200000,
+        vision: true,
+      })
+    }
   }
 
   /**

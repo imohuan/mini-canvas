@@ -96,7 +96,20 @@ function assistantRows(t: AgentTurnView): TurnRow[] {
   if (t.kind !== 'assistant') return []
   const steps = t.steps ?? []
   if (!steps.length) return t.text ? [{ type: 'text', key: 'fallback', text: t.text }] : []
-  return groupTurnBlocks(steps, t.tools ?? [])
+  /**
+   * 兜底（真机 2026-12-01）：`steps` 里有条目、却一行都排不出来时，直接按 text / tools
+   * 各补一行。
+   *
+   * 为什么需要：模板只渲染 `assistantRows()` 的结果；一旦它在某一帧返回空数组，
+   * 整条助手消息就变成 0 高 —— 用户看到的是「回答突然消失」（刷新后才恢复）。
+   * 数据的真相是 `text` 与 `tools`，所以这里做一次显式兜底，宁可多画一行也不要空白。
+   */
+  const rows = groupTurnBlocks(steps, t.tools ?? [])
+  if (rows.length) return rows
+  const fallback: TurnRow[] = []
+  if (t.text) fallback.push({ type: 'text', key: 'fallback-text', text: t.text })
+  if (t.tools?.length) fallback.push({ type: 'tools', key: 'fallback-tools', tools: [...t.tools] })
+  return fallback
 }
 
 /** 工具组（一组多个工具）的展开态，key 用块的 key */
@@ -130,7 +143,13 @@ function toolLineTitle(tool: ToolCard): string {
   return lineTitleOf(tool.name, tool.arguments)
 }
 
-/** 这组工具里是否还有没跑完的（决定组标题行的图标是转圈还是对勾） */
+/**
+ * 这组工具里是否还有没跑完的（决定组标题行的图标是转圈还是对勾）。
+ *
+ * 用户口径（2026-12-01）：「连续执行的工具放在一个折叠块里；内部还有未执行完成的工具时，
+ * 外部图标必须是加载图标，不能提前显示完成」。所以判定只认「这一组自己的工具」的
+ * settled —— 任何整轮收尾（done）都不会写进组内每一条工具的状态，这里看到的就是真相。
+ */
 function anyToolRunning(tools: ToolCard[]): boolean {
   return tools.some((x) => !x.settled)
 }

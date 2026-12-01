@@ -6,6 +6,10 @@
  *
  * 契约：所有可展开的内容块都带一个有限 max-height，超出部分在块内滚动。
  * 早先只有内部 <pre> 各自限高；外层容器仍是自然高度，两层 pre 叠起来照样很长。
+ *
+ * 2026-12-01 修订：卡片改成一个滚动层（.tvc-scroll 包住「内容 + 详情」）。
+ * 高度上限因此挂在 .tvc-scroll 上，.tvc-details 只负责排版、不再自己滚 ——
+ * 否则展开详情后同一张卡里会并排出现好几条滚动条。
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -42,11 +46,15 @@ describe('Agent 对话：展开内容不会无限长高', () => {
     expect(conversation).not.toContain('max-h-[min(360px,50vh)]')
   })
 
-  it('工具卡片详情：工具名 + 输入 + 输出合计高度受限', () => {
-    expectBounded('.tvc-details', toolBody)
+  it('工具卡片：内容 + 详情合计高度受限（只有一个滚动层）', () => {
+    expectBounded('.tvc-scroll', toolBody)
+    // 详情自己不再限高 / 滚动：否则会和外层叠出第二条滚动条
+    expect(rule(toolBody, '.tvc-details')).not.toContain('overflow-y: auto')
   })
 
-  it('工具卡片详情的高度上限仍然走统一变量', () => {
-    expect(rule(toolBody, '.tvc-details')).toContain('var(--ac-expand-max-height')
+  it('工具卡片的高度上限仍然走统一变量', () => {
+    expect(rule(toolBody, '.tvc-scroll')).toContain('var(--ac-expand-max-height')
+    // fallback（不认识的工具）同样只留一层滚动
+    expect(rule(toolBody, '.tvb-scroll')).toContain('var(--ac-expand-max-height')
   })
 })

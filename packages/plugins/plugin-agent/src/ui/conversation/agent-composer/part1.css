@@ -410,12 +410,29 @@
   gap: 5px;
   border: 1px solid var(--ui-line, #363636);
   border-radius: 999px;
-  background: var(--ui-overlay-solid, #212121);
+  /**
+   * 必须是不透明的浮层底，并且**亮色下不能再用 --ui-overlay-solid**
+   * （用户口径 2026-12-01 截图：暂停胶囊看着是透明的，队列行直接透出来）。
+   *
+   * 原因：--ui-overlay-solid 在亮色主题里就是 #ffffff，而胶囊压在**同样是白卡**的
+   * 队列容器与输入框接缝上 —— 白底叠白底，除了 1px 描边什么都看不见。
+   * 所以亮色改用比白卡片深一档的 --ui-thumb（浅灰），并把底色写成 !important，
+   * 压过组件库 ghost 按钮自带的透明底。
+   */
+  background: var(--ui-thumb, #eef0f4) !important;
   color: var(--ui-ink-dim, #919191);
   font-size: 11px;
   font-weight: 600;
-  box-shadow: var(--ui-shadow-md, 0 18px 44px rgb(0 0 0 / 0.16));
+  /* 阴影 + 1px 描边一起给，保证它从队列行上「浮」起来 */
+  box-shadow: var(--ui-shadow-md, 0 18px 44px rgb(0 0 0 / 0.16)),
+              0 0 0 1px var(--ui-line, #363636) inset;
   transition: color 0.15s ease, border-color 0.15s ease, filter 0.15s ease;
+}
+
+/* 暗色主题：浮层底本来就是深灰，直接用它（和面板同色，但有描边与阴影）。
+   必须排除暂停态：琥珀实心底不能被这条 !important 覆盖成灰色。 */
+html.dark .ac-queue-pause:not(.is-paused) {
+  background: var(--ui-overlay-solid, #212121) !important;
 }
 
 /* 悬停反馈要能一眼看出来（用户口径 2026-12-01 截图 2：之前只加 1px 内描边，
@@ -425,10 +442,17 @@
   color: var(--ui-ink, #f7f7f7);
   border-color: var(--ui-ink-dim, #919191);
   /* 用不透明底色，别写渐变：渐变里叠两层半透明时，某些主题下会算出接近全透明，
-     暂停胶囊压在队列行上看起来就是「透明/重影」（用户口径 2026-12-01 报的现象）。 */
-  background: var(--ui-overlay-solid, #212121);
+     暂停胶囊压在队列行上看起来就是「透明/重影」（用户口径 2026-12-01 报的现象）。
+     底色必须和常态同源，否则悬停时又退回「白底压白卡」看不见。 */
+  background: var(--ui-thumb, #eef0f4) !important;
   box-shadow: var(--ui-shadow-md, 0 18px 44px rgb(0 0 0 / 0.16));
   filter: brightness(1.04);
+}
+
+/* 暗色下悬停仍用面板底的浮层色（常态那条已经在暗色里覆盖为 overlay-solid）。 */
+html.dark .ac-queue-pause:not(.is-paused):hover,
+html.dark .ac-queue-pause:not(.is-paused):focus-visible {
+  background: var(--ui-overlay-solid, #212121) !important;
 }
 
 /* 暂停态是琥珀实心底：上面那套「border-color + brightness」会把琥珀冲淡，
@@ -436,7 +460,7 @@
 .ac-queue-pause.is-paused:hover,
 .ac-queue-pause.is-paused:focus-visible {
   border-color: transparent;
-  background: var(--ui-warn, #e3a25f);
+  background: var(--ui-warn, #e3a25f) !important;
   box-shadow: var(--ui-shadow-md, 0 18px 44px rgb(0 0 0 / 0.16)),
               0 0 0 2px rgb(255 255 255 / 0.35) inset;
   filter: brightness(1.08);
@@ -446,7 +470,7 @@
 
 .ac-queue-pause.is-paused {
   border-color: transparent;
-  background: var(--ui-warn, #e3a25f);
+  background: var(--ui-warn, #e3a25f) !important;
   /* 主题色白名单: 同上（琥珀实心底上的白字） */
   color: #fff;
 }

@@ -14,8 +14,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const host = readFileSync(path.resolve(HERE, '../ui-content/useUiDebugWindow.ts'), 'utf8')
 
 describe('调试态切换必须重挂 iframe', () => {
-  it('frameDoc 变化 → gen+1（重挂），与 html 变化同款', () => {
-    expect(host).toMatch(/watch\(frameDoc, \(\) => \{ gen\.value \+= 1 \}\)/)
+  it('调试态真的翻转 → gen+1（重挂）', () => {
+    /*
+     * 2026-11-28 调整：原来盯 `watch(frameDoc)`，但 frameDoc 还会因为别的原因重算，
+     * 一重算就重挂 → 用户看到「切一次全屏，节点内容被刷新」。现在只认 activeDebug 变化。
+     */
+    expect(host).toMatch(/watch\(activeDebug, \(now, before\) => \{/)
+    expect(host).toMatch(/gen\.value \+= 1/)
     // 且重挂注释说明根因（防止未来被当冗余删掉）
     expect(host).toContain('浏览器**不会重跑脚本**')
   })

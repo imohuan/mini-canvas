@@ -37,6 +37,10 @@ export function createUiFrameStyle(n: number): UiFrameStyle | undefined {
 export interface UseUiFrameOptions {
   ctx: CanvasRenderContext['ctx']
   flow: CanvasRenderContext['flow'] | undefined
+  /** 是否处于页面全屏（全屏时强制 1 倍渲染） */
+  fullscreen?: Ref<boolean>
+  /** 外部提供的 iframe 引用（组件自己创建 iframe 时传进来，避免两处各有一份 ref） */
+  frame?: Ref<HTMLIFrameElement | null>
 }
 
 export interface UseUiFrameResult {
@@ -70,8 +74,14 @@ export function useUiFrame(options: UseUiFrameOptions): UseUiFrameResult {
   const canvasMinZoom = computed(() => settingsSvc?.get('minZoom'))
   const rasterTier = computed(() => resolveRasterTier(zoom.value, rasterCfg.value, canvasMinZoom.value))
   const rasterScale = computed(() => rasterScaleFor(rasterTier.value, rasterCfg.value))
-  const frameStyle = computed(() => createUiFrameStyle(rasterScale.value))
-  const iframeEl = ref<HTMLIFrameElement | null>(null)
+  /**
+   * iframe 的样式。
+   *
+   * 全屏（`fullscreen` 为真）时**不带清晰度倍数**：那套「放大 N 倍再 scale(1/N)」是按画布缩放的，
+   * 全屏时画布缩放没变，里面的页面会以为自己有 N 倍宽 → 布局与预览完全不同（用户 2026-11-28）。
+   */
+  const frameStyle = computed(() => (options.fullscreen?.value ? undefined : createUiFrameStyle(rasterScale.value)))
+  const iframeEl = options.frame ?? ref<HTMLIFrameElement | null>(null)
 
   return { iframeEl, rasterScale, frameStyle }
 }

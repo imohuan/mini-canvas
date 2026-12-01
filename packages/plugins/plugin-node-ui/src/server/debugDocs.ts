@@ -63,6 +63,8 @@ export async function buildDebugDocs(
   const resBase = debugOrigin.url.replace(/\/+$/, '') + '/' + encodeURIComponent(input.canvasId) + '/'
   const urls = { html: resBase + names.html, context: resBase + names.context, sdk: resBase + names.sdk }
   const upstream = normalizeUpstreamShared(input.upstream)
+  // 画布是什么主题，调试页就什么主题（用户 2026-11-28：调试页永远是浅色，跟画布对不上）
+  const theme: 'light' | 'dark' = input.theme === 'light' ? 'light' : 'dark'
   // 短令牌：只允许写「本画布本节点」的槽位，10 分钟后失效。签不出来就留空（sdk 会给人话错误）。
   let token = ''
   try {
@@ -73,7 +75,7 @@ export async function buildDebugDocs(
   }
   if (!token) warnings.push('没签出调试写入令牌：这个页面里 CanvasUI.save 会报错（其它调试照常）')
   const uiPayload = {
-    theme: 'light',
+    theme,
     baseUrl: backend,
     canvasId: input.canvasId,
     nodeId: input.nodeId,
@@ -97,7 +99,7 @@ export async function buildDebugDocs(
       names.html,
       buildDebugHtml({
         html: input.html,
-        theme: 'light',
+        theme,
         baseUrl: backend,
         sdkFileUrl: urls.sdk,
         contextFileUrl: urls.context,

@@ -187,6 +187,25 @@ describe('工具与审批', () => {
     m.apply({ type: 'error', message: '网络断了' })
     expect(t.error).toBe('网络断了')
   })
+
+  it('done 只收尾最后一条助手消息：上一轮的迟到 done 不能把新一轮的工具标成完成', () => {
+    // 真机场景（用户口径 2026-12-01）：一轮跑完、用户插队引导开下一轮，
+    // 上一轮那条迟到的 done 到达时，新一轮的工具正在跑 —— 它必须保持未完成。
+    const m = new ChatModel()
+    m.send('第一轮')
+    m.apply({ type: 'tool_call', id: 'old', name: 'read_file', arguments: '{}' })
+    const second = m.send('第二轮')
+    m.apply({ type: 'tool_call', id: 'fresh', name: 'read_file', arguments: '{}' })
+    // 上一轮那条请求流的 done 此刻才到，而后端 run_state 仍是 running
+    m.apply({ type: 'done' }, { running: true })
+    const turn = m.turns.find((t) => t.id === second)!
+    expect(turn.tools.find((x) => x.id === 'fresh')?.settled).toBeFalsy()
+    expect(turn.runDone).toBeFalsy()
+    // 真正结束后再来的 done 才收尾
+    m.apply({ type: 'done' }, { running: false })
+    expect(turn.tools.find((x) => x.id === 'fresh')?.settled).toBe(true)
+    expect(turn.runDone).toBe(true)
+  })
 })
 
 describe('历史回放', () => {

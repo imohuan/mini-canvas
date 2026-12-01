@@ -96,6 +96,11 @@ export interface BuildDebugDocsInput {
   nodeId: string
   html: string
   inputs: Record<string, unknown>
+  /**
+   * 画布当前的深浅色（2026-11-28 用户实测：独立调试页永远是浅色，跟画布对不上）。
+   * 缺省 / 认不出来按 'dark' —— 宿主页面默认就是深色，回落亮色会闪一屏白。
+   */
+  theme?: 'light' | 'dark'
   /** 上游素材（未规整；builder 内部按同一套规则归一） */
   upstream?: unknown
   version?: string
