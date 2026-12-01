@@ -23,7 +23,6 @@ import {
 import PluginManagerNav from './components/settings/PluginManagerNav.vue'
 import PluginManagerPage from './components/settings/PluginManagerPage.vue'
 import ProviderManagerPage from './components/settings/ProviderManagerPage.vue'
-import { startUpdateNotifier } from './updateNotifier'
 import { registerEventName } from '@plume-canvas/plugin-sdk'
 
 export const name = 'plugin-manager'
@@ -80,9 +79,9 @@ export function apply(
   const appManager = ctx.tryGet<HostPluginManager>('appPluginManager')
   if (appManager) void service.bindManager(appManager)
 
-  // 应用级更新通知（用户口径 2026-11-23）：轮询报告，合并弹一条，带去更新 / 已读。
-  startUpdateNotifier(ctx, service)
-
+  // 更新提示只留在「插件」页里（卡片上的「可更新」标记）。
+  // 不再在画布上常驻一条「N 个插件有新版本」的角标通知：
+  // 它和设置页里的信息重复，还一直挂在界面上，属于噪音（用户 2026-12-01 口径）。
   // 菜单：进「集成 → 插件」。引用默认树的 nav id，注册自己的整页。
   ctx.settingsMenu.nav({
     id: 'nav/integration/plugins',
