@@ -561,9 +561,15 @@ export function agentSessionRoutes(
     }
     const afterText = typeof body.afterText === 'string' ? body.afterText : ''
     if (!afterText.trim()) return c.json({ ok: false, error: '需要 afterText（被编辑的那条消息文本）' }, 400)
+    /**
+     * 被编辑那条用户消息的时间戳（可选）。同一句话在会话里出现两次时，
+     * 光靠 afterText 只能定位到最后一条 —— 用户 2026-12-01 报的就是这个：
+     * 两个对话都发过「123」，编辑第 1 个却被做成了第 2 个的分支。
+     */
+    const afterTs = typeof body.afterTs === 'number' && Number.isFinite(body.afterTs) ? body.afterTs : undefined
     if (!branches) return c.json({ ok: false, error: '分支功能未启用' }, 503)
     try {
-      const fork = await store.forkFrom(p.canvasId, p.sessionId!, afterText)
+      const fork = await store.forkFrom(p.canvasId, p.sessionId!, afterText, afterTs)
       // SDK 的 resume 读的是它自己的 Trace（不是上面的转录）：不种文件，下一句必抛
       // 「Session does not exist」。种失败要回滚转录，别留下「看得见却续不上」的半截分支。
       let parentRecord: Awaited<ReturnType<typeof store.get>> | undefined

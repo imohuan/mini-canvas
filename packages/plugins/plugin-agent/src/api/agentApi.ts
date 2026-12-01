@@ -536,11 +536,21 @@ export class AgentApi {
     return this.json(this.sessionsPath(canvasId), { method: 'POST', body: JSON.stringify(body) })
   }
 
-  /** 分支（fork）：编辑某条旧消息重发 → 以它上面的内容为历史开新会话 */
-  forkSession(canvasId: string, sessionId: string, afterText: string): Promise<{ sessionId: string; parentId: string; copied: number; title?: string }> {
+  /**
+   * 分支（fork）：编辑某条旧消息重发 → 以它上面的内容为历史开新会话。
+   *
+   * afterTs = 被编辑那条用户消息的时间戳。同一句话说过两次时，只有它能把
+   * 「编辑第一条」和「编辑第二条」区分开（只按文本会一直命中最后一条）。
+   */
+  forkSession(
+    canvasId: string,
+    sessionId: string,
+    afterText: string,
+    afterTs?: number,
+  ): Promise<{ sessionId: string; parentId: string; copied: number; title?: string }> {
     return this.json(this.sessionPath(canvasId, sessionId) + '/fork', {
       method: 'POST',
-      body: JSON.stringify({ afterText }),
+      body: JSON.stringify({ afterText, ...(typeof afterTs === 'number' ? { afterTs } : {}) }),
     })
   }
 

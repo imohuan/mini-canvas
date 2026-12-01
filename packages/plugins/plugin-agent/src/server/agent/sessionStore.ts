@@ -418,15 +418,39 @@ export class AgentSessionStore {
     canvasId: string,
     parentSessionId: string,
     userText: string,
+    /** 被编辑那条用户消息的时间戳：同一句话说过两次时用它精确定位（见下） */
+    atTs?: number,
   ): Promise<{ sessionId: string; parentId: string; copied: number; point: string }> {
     const parent = await this.get(canvasId, parentSessionId)
     if (!parent) throw new Error('会话不存在: ' + parentSessionId)
-    // 找**最后一条**匹配的用户消息（同名消息可能多条，编辑最晚那条最符合直觉）
-    let at = -1
-    for (let i = parent.turns.length - 1; i >= 0; i--) {
+    /**
+     * 定位被编辑的那条用户消息。
+     *
+     * 只按文本找「最后一条」是错的（用户 2026-12-01 截图：会话里有两条「123」，
+     * 编辑第一条却分叉在第 2 条之前，成了第二句的分支）。所以先筛出「文本相同的
+     * 那些用户消息」，再按 ts 取**时间最接近的那一条**。
+     *
+     * 为什么是「最接近」而不是「相等」：用户当场发的消息，前端记的 ts 与后端落盘的
+     * ts 隔一次网络往返，通常差几毫秒到几百毫秒；要求严格相等会永远命中不了，
+     * 又退回「最后一条」的老毛病。同文本的两条消息现实中相隔至少几秒，取最近的不会错。
+     */
+    const candidates: number[] = []
+    for (let i = 0; i < parent.turns.length; i++) {
       const t = parent.turns[i]
-      if (t.role === 'user' && t.text === userText) { at = i; break }
+      if (t.role === 'user' && t.text === userText) candidates.push(i)
     }
+    let at = -1
+    if (candidates.length && typeof atTs === 'number' && Number.isFinite(atTs)) {
+      let best = Infinity
+      for (const i of candidates) {
+        const ts = parent.turns[i].ts
+        if (typeof ts !== 'number' || !Number.isFinite(ts)) continue
+        const d = Math.abs(ts - atTs)
+        if (d < best) { best = d; at = i }
+      }
+    }
+    // 兜底：没有 ts（老数据）/ 调用方没传 ts ⇒ 保持旧行为「最后一条匹配」，老会话照样能分支
+    if (at === -1 && candidates.length) at = candidates[candidates.length - 1]
     if (at === -1) throw new Error('会话里没有这条消息: ' + userText.slice(0, 40))
     // 分支点 = 这条消息在父转录中的下标；拷贝它**之前**的回合
     const copied = parent.turns.slice(0, at).map((t) => structuredClone(t))

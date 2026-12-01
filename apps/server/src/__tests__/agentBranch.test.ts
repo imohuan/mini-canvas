@@ -58,6 +58,48 @@ describe('AgentSessionStore.forkFrom', () => {
     await store.ensure('c1', { id: 's1', title: 't', createdAt: 1, provider: 'p', modelId: 'm' })
     await expect(store.forkFrom('c1', 's1', '不存在')).rejects.toThrow('不存在')
   })
+
+  /**
+   * 同一句话说了两遍时，编辑**第一条**必须分叉在第一条之前（用户 2026-12-01 截图：
+   * 编辑第 1 个「123」，却挂在第 2 个「123」上，成了第二个消息的分支）。
+   * 只按文本找「最后一条」匹配必然分错，所以要带时间戳精确定位。
+   */
+  it('同一文本出现两次：按 afterTs 定位到被编辑的那一条（第一条）', async () => {
+    const store = new AgentSessionStore(dir)
+    await store.ensure('c1', { id: 's1', title: 't', createdAt: 1, provider: 'p', modelId: 'm' })
+    await store.appendTurn('c1', 's1', { role: 'user', text: '123', ts: 100 })
+    await store.appendTurn('c1', 's1', { role: 'assistant', text: '答一', ts: 200 })
+    await store.appendTurn('c1', 's1', { role: 'user', text: '123', ts: 300 })
+    await store.appendTurn('c1', 's1', { role: 'assistant', text: '答二', ts: 400 })
+
+    const first = await store.forkFrom('c1', 's1', '123', 100)
+    expect(first.point).toBe('turn:0')
+    expect((await store.get('c1', first.sessionId))?.turns).toEqual([])
+
+    const second = await store.forkFrom('c1', 's1', '123', 300)
+    expect(second.point).toBe('turn:2')
+    expect((await store.get('c1', second.sessionId))?.turns.map((t) => t.text)).toEqual(['123', '答一'])
+  })
+
+  it('afterTs 有几毫秒偏差（前端 ts 与落盘 ts 不一致）也能命中正确那条', async () => {
+    const store = new AgentSessionStore(dir)
+    await store.ensure('c1', { id: 's3', title: 't', createdAt: 1, provider: 'p', modelId: 'm' })
+    await store.appendTurn('c1', 's3', { role: 'user', text: '123', ts: 100000 })
+    await store.appendTurn('c1', 's3', { role: 'assistant', text: '答一', ts: 100100 })
+    await store.appendTurn('c1', 's3', { role: 'user', text: '123', ts: 105000 })
+    const fork = await store.forkFrom('c1', 's3', '123', 100040)
+    expect(fork.point).toBe('turn:0')
+  })
+
+  it('不给 afterTs 时保持旧行为（最后一条匹配），老数据仍能分支', async () => {
+    const store = new AgentSessionStore(dir)
+    await store.ensure('c1', { id: 's2', title: 't', createdAt: 1, provider: 'p', modelId: 'm' })
+    await store.appendTurn('c1', 's2', { role: 'user', text: '123', ts: 100 })
+    await store.appendTurn('c1', 's2', { role: 'assistant', text: '答一', ts: 200 })
+    await store.appendTurn('c1', 's2', { role: 'user', text: '123', ts: 300 })
+    const fork = await store.forkFrom('c1', 's2', '123')
+    expect(fork.point).toBe('turn:2')
+  })
 })
 
 describe('分支注册表', () => {
@@ -83,7 +125,48 @@ describe('分支注册表', () => {
     expect(typeof r.json.sessionId).toBe('string')
     // 新会话转录 = 空回合（消息本身之前的部分）+ 注册表里有兄弟
     const rec = await st.get('default', r.json.sessionId)
-    expect(rec?.turns ?? []).toEqual([])
+    expect(rec?.turns.map((t) => t.text) ?? []).toEqual([])
+  })
+
+  /**
+   * HTTP 层必须把 afterTs 透传给 store（用户 2026-12-01 截图：编辑第 1 个「123」
+   * 却成了第 2 个的分支）。只测 store 不够 —— 路由忘了转交参数，界面照样分错。
+   */
+  it('POST fork 带 afterTs：同一文本两条消息时，分叉点是第 1 条（turn:0）', async () => {
+    /**
+     * 直接用 Hono 路由 + 同一个 store，避免"测试自建 store"与"服务端 store"
+     * 用不同数据根导致断言看到的是另一份文件。
+     */
+    const { Hono } = await import('hono')
+    const { agentSessionRoutes } = await import('@plume-canvas/plugin-agent/server/routes/agentSessions.js')
+    const { AgentSessionStore: S } = await import('@plume-canvas/plugin-agent/server/agent/sessionStore.js')
+    const root = path.join(dir, 'fork-ts')
+    const st = new S(root)
+    await st.ensure('c1', { id: 'sd', title: '父', createdAt: 1, provider: 'p', modelId: 'm' })
+    await st.appendTurn('c1', 'sd', { role: 'user', text: '123', ts: 1000 })
+    await st.appendTurn('c1', 'sd', { role: 'assistant', text: '答一', ts: 2000 })
+    await st.appendTurn('c1', 'sd', { role: 'user', text: '123', ts: 3000 })
+    const app = new Hono()
+    app.route('/', agentSessionRoutes(
+      st,
+      { isRunning: () => false, isCompactActive: () => false } as never,
+      { dataDir: root } as never,
+      branchStore(root),
+      undefined, undefined, undefined, undefined,
+    ))
+    const res = await app.request('/api/agent/canvases/c1/sessions/sd/fork', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ afterText: '123', afterTs: 1000 }),
+    })
+    expect(res.status).toBe(200)
+    const created = await st.get('c1', (await res.json()).sessionId)
+    expect(created?.turns ?? []).toEqual([])
+    const info = await app.request('/api/agent/canvases/c1/sessions/sd/branch-info')
+    const points = (await info.json()).points
+    expect(points).toHaveLength(1)
+    expect(points[0].point).toBe('turn:0')
+    expect(points[0].userOrdinal).toBe(0)
   })
 
   it('GET branch-info → 返回分支点 + 全画布分叉点全表', async () => {

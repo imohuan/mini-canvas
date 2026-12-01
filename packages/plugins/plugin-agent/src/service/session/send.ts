@@ -92,7 +92,8 @@ export function createSendDomain(ctx: AgentServiceContext, deps: AgentServiceDep
       const editingTurn = state.turns.find((t) => t.id === state.editingId)
       if (editingTurn?.text) {
         try {
-          const fork = await api.forkSession(canvasId(), id, editingTurn.text)
+          // 带上这条消息的 ts：同一句话说过两次时，后端靠它定位「编辑的是哪一条」
+          const fork = await api.forkSession(canvasId(), id, editingTurn.text, editingTurn.ts)
           // 直接按 openSession 装载新会话：转录（只剩被编辑消息**之前**的历史）、
           // id、后端标题（唯一真相）、兄弟分支信息一次到位 —— 视图与转录不再脱节
           // （否则界面还挂着父会话的完整消息流，刷新后突然变短）。

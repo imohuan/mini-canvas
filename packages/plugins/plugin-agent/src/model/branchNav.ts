@@ -376,22 +376,23 @@ export function pagerAnchors<T extends { id: string; kind: string }>(turns: T[],
   turns.forEach((t, i) => { if (t.kind === 'user') userIdx.push(i) })
   for (const p of pagers) {
     /**
-     * k = 「分叉点之前已经聊过几轮」（服务端按父转录数出来的用户消息条数）。
+     * k = 「被编辑的是第几条用户消息」（0 基；服务端按父转录数出来的用户消息条数）。
      *
-     * 早年这里把 k 当成「第几条用户消息的下标」，于是锚点整体往后错一轮：
-     * 在 branch1 继续聊到第二轮之后，分页器还赖在列表最底下，看起来像"分支挂在最后一轮"。
-     * 用户 2026-11-14 明确口径：第一轮有分支、第二轮没有 → 分页器应停在第一轮的回复下面。
-     *   ① k === 0：分叉点在**第一条用户消息之前**（编辑第一句）→ 挂在**第一轮回复之后**。
-     *      不能挂列表最上面（用户 2026-11-14 截图：分页跑到了用户消息上方，像与对话无关）；
-     *      分页器永远属于「某一轮 AI 回复」，第一轮的分支就画在第一轮回复下面。
-     *   ② 0 < k < 用户消息数：挂在「第 k 条用户消息」之前 = 第 k 轮回复块的末尾；
-     *   ③ k === 用户消息数：分叉点在末尾（切模型/末尾开分支）→ 挂在列表末尾；
+     * 分叉意味着「从第 k 条用户消息开始内容分开了」，所以分页器属于**第 k 轮的回复块**：
+     * 插在第 k 条用户消息的回复之后、第 k+1 条用户消息之前。
+     *
+     * 这里曾经写成 userIdx[k] - 1（= 第 k-1 轮回复之后），整体往前错一轮 ——
+     * 用户 2026-12-01 截图：第 2 条消息的分支「3/3」挤到第 1 轮回复下面，
+     * 和第一轮那组「1/2」叠在同一块儿。
+     *   ① k + 1 < 用户消息数：挂在第 k 轮回复块的末尾（= 第 k+1 条用户消息之前）；
+     *   ② k + 1 === 用户消息数：第 k 轮就是最后一轮 → 挂列表末尾；
+     *   ③ k === 用户消息数：切模型的末尾分叉 → 挂列表末尾；
      *   ④ k > 用户消息数：数据错位，丢弃（宁可不画，不画错位置）。
      */
     const k = p.userOrdinal
     let endIdx: number
-    if (k === 0) endIdx = userIdx.length > 1 ? userIdx[1] - 1 : turns.length - 1
-    else if (k < userIdx.length) endIdx = userIdx[k] - 1
+    if (k + 1 < userIdx.length) endIdx = userIdx[k + 1] - 1
+    else if (k + 1 === userIdx.length) endIdx = turns.length - 1
     else if (k === userIdx.length) endIdx = turns.length - 1
     else continue
     const anchor = turns[endIdx]?.id
