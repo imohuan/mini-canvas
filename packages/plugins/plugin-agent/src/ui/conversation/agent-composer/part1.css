@@ -344,22 +344,56 @@
 .ac-queue-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: none;
 }
 
 .ac-queue-btn {
   flex: none;
+  /* 三个按钮统一成圆形（用户口径 2026-12-01）：与「⋯」同宽同高、同一种圆形 hover 底。 */
+  justify-content: center;
   color: var(--ui-ink-dim, #919191);
+  background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.ac-queue-btn:hover {
-  background: var(--ui-hover-strong, rgb(255 255 255 / 0.14));
+/*
+ * 重复类名把权重提到 0,2,0，压过组件库 Button 的 `size-8`（icon-sm）与 `rounded-4xl`。
+ * 只写一次 .ac-queue-btn 不够：那些是工具类，同权重但加载更晚。
+ */
+.ac-queue-btn.ac-queue-btn {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  /* 圆角单独 !important：压缩产物会把 border-radius 并进 border 简写，
+     那样就盖不住组件库的 rounded-4xl（前两个按钮会退回方形）。 */
+  border-radius: 999px !important;
+  /* 组件库 Button 默认 `border: 1px solid transparent`；留着会让 24px 里再扣掉 2px */
+  border: 0;
+}
+
+/* 图标再小一点：组件库会给按钮里的 svg 统一设 size-4（16px），
+   在 24px 的圆里几乎贴边（用户口径 2026-12-01 截图）。这里固定 13px，
+   权重也要压过 `[&_svg:not([class*=size-])]:size-4`，所以带上按钮类名。 */
+.ac-queue-btn svg,
+.ac-queue-btn.ac-queue-btn svg {
+  width: 13px !important;
+  height: 13px !important;
+}
+
+.ac-queue-btn:hover,
+.ac-queue-btn:focus-visible,
+.ac-queue-btn[aria-expanded='true'] {
+  /* 主题色白名单：hover 底用主题变量（亮暗各一档），不写死色值 */
+  background: var(--ui-hover-strong, rgb(255 255 255 / 0.14)) !important;
   color: var(--ui-ink, #f7f7f7);
 }
 
-.ac-queue-btn.is-danger:hover {
-  background: var(--ui-danger-veil, rgb(239 68 68 / 0.1));
+.ac-queue-btn.is-danger:hover,
+.ac-queue-btn.is-danger:focus-visible {
+  background: var(--ui-danger-veil, rgb(239 68 68 / 0.1)) !important;
   color: var(--ui-danger, #ef4444);
 }
 
@@ -381,12 +415,31 @@
   font-size: 11px;
   font-weight: 600;
   box-shadow: var(--ui-shadow-md, 0 18px 44px rgb(0 0 0 / 0.16));
-  transition: color 0.15s ease;
+  transition: color 0.15s ease, border-color 0.15s ease, filter 0.15s ease;
 }
 
-.ac-queue-pause:hover {
+/* 悬停反馈要能一眼看出来（用户口径 2026-12-01 截图 2：之前只加 1px 内描边，
+   亮色主题下几乎和常态一个样）。改成「描边变亮 + 文字变亮 + 整块提亮」一起做。 */
+.ac-queue-pause:hover,
+.ac-queue-pause:focus-visible {
   color: var(--ui-ink, #f7f7f7);
-  background: linear-gradient(var(--ui-hover-strong, rgb(255 255 255 / 0.15)), var(--ui-hover-strong, rgb(255 255 255 / 0.15))), var(--ui-overlay-solid, #212121);
+  border-color: var(--ui-ink-dim, #919191);
+  /* 用不透明底色，别写渐变：渐变里叠两层半透明时，某些主题下会算出接近全透明，
+     暂停胶囊压在队列行上看起来就是「透明/重影」（用户口径 2026-12-01 报的现象）。 */
+  background: var(--ui-overlay-solid, #212121);
+  box-shadow: var(--ui-shadow-md, 0 18px 44px rgb(0 0 0 / 0.16));
+  filter: brightness(1.04);
+}
+
+/* 暂停态是琥珀实心底：上面那套「border-color + brightness」会把琥珀冲淡，
+   单独给它一条更稳的反馈（提亮 + 白描边）。 */
+.ac-queue-pause.is-paused:hover,
+.ac-queue-pause.is-paused:focus-visible {
+  border-color: transparent;
+  background: var(--ui-warn, #e3a25f);
+  box-shadow: var(--ui-shadow-md, 0 18px 44px rgb(0 0 0 / 0.16)),
+              0 0 0 2px rgb(255 255 255 / 0.35) inset;
+  filter: brightness(1.08);
 }
 
 /* 主题色白名单: 暂停态是琥珀实心底，字必须是白 —— 与发送键红色实心底同款口径 */

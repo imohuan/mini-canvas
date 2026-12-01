@@ -109,7 +109,9 @@ export function createSessionDomain(ctx: AgentServiceContext, deps: AgentService
      * 所以压缩进行中一律丢掉 text / thinking；end 一到（compacting=false）恢复正常。
      */
     if (state.compacting && (ev.type === 'text' || ev.type === 'thinking')) return
-    model.apply(ev)
+    // done 只在「这一轮真的结束」时才收尾工具：还在跑时它只是某条请求流的结束
+    // （插队引导 / 队列消息都会这样收尾），不能把正在跑的工具标成完成。
+    model.apply(ev, { running: state.running })
     /**
      * 出错的**副本**留在 state 上：界面据此画一条常驻错误条。
      *
@@ -384,6 +386,15 @@ export function createSessionDomain(ctx: AgentServiceContext, deps: AgentService
     state.turnsTotal = 0
     state.turnsHaveBefore = false
     state.turnsLoaded = 0
+    /**
+     * 帧级水位必须归零（真机 2026-12-01：新建对话后整轮回答不显示，刷新才出来）。
+     *
+     * 原因：SSE 的 seq 是**每个会话各自从 1 开始**的。这里清了 sessionId，水位却停在上一条
+     * 会话的几百，于是下一轮每条事件都被 acceptSeq 判成"已应用过"直接丢掉 ——
+     * 界面上助手消息始终 0 高。openSession 早有同一处重置，新建这条路径漏了。
+     */
+    lastAppliedSeq.value = 0
+    streamSince = 0
     await listSessions()
   }
 

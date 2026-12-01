@@ -17,6 +17,7 @@
  *
  * 数据源是工具输出的 JSON 文本（cloud-server 的 MCP 工具全部 `toText({...})` 返回 JSON）。
  */
+import { toolSources, sourceLabel } from './webSources.js'
 
 /** 卡片里一行的图标语义（组件映射到具体图标组件） */
 export type CardIcon = 'canvas' | 'node' | 'image' | 'video' | 'audio' | 'text' | 'group' | 'job' | 'action' | 'file'
@@ -41,6 +42,25 @@ export type CardBlock =
   | { kind: 'progress'; value: number; text?: string }
   /** 提示行（成功 / 失败 / 说明） */
   | { kind: 'note'; text: string; tone: 'ok' | 'error' | 'info' }
+  /**
+   * 命令结果表（用户口径 2026-12-01）：左侧名称、右侧数值，等宽小字。
+   *
+   * 只用于**已经解析成键值行**的输出（`install 41s` 这种）；解析不了就退回 `text`。
+   */
+  | { kind: 'table'; rows: Array<{ label: string; value: string }>; caption?: string }
+  /**
+   * 纯文本结果（命令日志、文件内容）：等宽、可换行、限高滚动。
+   * 与 `table` 的区别是「没有可对齐的列」，直接给原文。
+   */
+  | { kind: 'text'; text: string; caption?: string; mono?: boolean }
+
+/** 默认工具的结果卡族（命令 / 搜索抓取）：toolFamily 返回 fallback 时再按名字判一次 */
+function resultCardFamily(name: string): string {
+  const bare = name.replace(/^mcp__[a-zA-Z0-9_-]+__/, '')
+  if (bare === 'exec_command' || bare === 'input_command' || bare === 'shell' || bare === 'run_command') return 'command'
+  if (bare === 'web_search' || bare === 'search' || bare === 'fetch' || bare === 'browse' || bare === 'scrape') return 'web'
+  return ''
+}
 
 /** 一个工具的视图：family 决定用哪套 UI；画布族给 card，fallback 给 raw */
 export interface ToolView {
@@ -57,6 +77,15 @@ export interface ToolView {
   summary?: string
   /** fallback：解析不了的原始文本，原样展示 */
   raw?: string
+  /**
+   * 这张卡就是「默认工具」的输出结果卡（用户口径 2026-12-01）：
+   *   · true  = 展开区只放结果；完整输入输出收在右上角按钮里
+   *   · false / 未给 = 还原来的样子（fallback 直接给输入 + 输出）
+   *
+   * 为什么用这个标记而不按 family 猜：`file` 族里图片卡片与文本卡片的行为不同 ——
+   * 图片卡片本来就只有结果，文本卡片才需要「结果 + 完整原文」。
+   */
+  resultOnly?: boolean
 }
 
 /** 工具名 → 视图族。MCP 工具名形如 `mcp__canvas__canvas_get`（SDK 的 MCP_TOOL_PREFIX 前缀） */
@@ -187,6 +216,26 @@ function fileUrlFromPath(p: string, canvasId: unknown): string | null {
     const hash = segs[segs.length - 1]
     return hash ? '/api/canvases/' + canvas + '/resources/' + hash : null
   }
+  /**
+   * 其它本机绝对路径（会话草稿目录里的截图等）→ 交给后台的受限取图路由。
+   *
+   * 用户口径（2026-12-01）：read_file 读到图片后要能直接看到缩略图。
+   * 浏览器能取的地址只有「资产 / 画布资源」两条，草稿目录的图不在里面 ——
+   * 所以补一条 `/api/agent/file?path=…`：服务端只放行 **Agent 数据目录下、图片扩展名**
+   * 的文件（见 routes/agent.ts 的注释），路径不在白名单里会返回 400，卡片退化成占位。
+   * 传绝对路径是因为前端拿不到数据根；路径本身不泄露任何内容，服务端照样校验。
+   */
+  /**
+   * 只认 **Agent 数据根**里的图片（`…/agent/<project>/agents/<agent>/…`）。
+   *
+   * 为什么收这么窄：这条路径会被拼成 `/api/agent/file?path=…`，而那条路由同样只放行
+   * Agent 数据根 —— 前端给出别的路径，浏览器拿到的只会是 400；不如直接回退折叠行。
+   * 磁盘别处的图（项目源码、node_modules 里的 png）继续不给卡片，避免凭空多出裂图。
+   */
+  const isAgentPath = /\/agent\/[^/]+\/agents\/[^/]+\//i.test(norm)
+  if (isAgentPath && /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(norm)) {
+    return '/api/agent/file?path=' + encodeURIComponent(p)
+  }
   return null
 }
 
@@ -298,12 +347,41 @@ function card(heading: string, blocks: CardBlock[], extra: Partial<ToolView> = {
   return { family: '', heading, blocks, ...extra }
 }
 
+// ============================================================ 默认工具的「输出结果卡」
+
+/** 命令结果里「名称  数值」这种行：允许空格 / 制表符 / 冒号分隔 */
+const KV_LINE = /^\s*([^\s:：]{1,40})\s*(?:[:：]\s*|\t+| {2,})\s*(\S.*?)\s*$/
+
+/**
+ * 命令输出 → 键值行（用户口径 2026-12-01：命令结果做成两列小表）。
+ *
+ * 只在**每一行**都对得上时才当表；有一行对不上就整体当普通日志，
+ * 保证 `install 41s / compile 38s / images 3m 52s` 成表，而一段代码不会。
+ */
+export function commandTableRows(output: string | undefined): Array<{ label: string; value: string }> {
+  const lines = String(output ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  if (lines.length < 2) return []
+  const rows: Array<{ label: string; value: string }> = []
+  for (const line of lines) {
+    const m = KV_LINE.exec(line)
+    if (!m) return []
+    rows.push({ label: m[1], value: m[2] })
+  }
+  return rows
+}
+
+/** 路径 → 显示用的短名（只留最后一段） */
+function baseNameOf(p: string): string {
+  return String(p ?? '').split(/[\\/]/).filter(Boolean).pop() ?? String(p ?? '')
+}
+
 /**
  * 工具的卡片视图。argsText 是工具**入参** JSON，outputText 是**输出** JSON 文本。
  * 认不出的工具 / 提炼不出内容 → fallback（raw 原文，由组件直出输入 / 输出）。
  */
 export function toolView(name: string, argsText: string | undefined, outputText: string | undefined): ToolView {
-  const family = toolFamily(name)
+  // 命令 / 搜索抓取默认是 fallback，但要给它们出「只显示结果」的卡片 —— 这里先换成结果卡族
+  const family = toolFamily(name) === 'fallback' ? (resultCardFamily(name) || 'fallback') : toolFamily(name)
   const bare = name.replace(/^mcp__[a-zA-Z0-9_-]+__/, '')
   const data = safeJson(outputText)
   const args = safeJson(argsText) ?? {}
@@ -534,9 +612,85 @@ export function toolView(name: string, argsText: string | undefined, outputText:
         family,
         heading: '文件预览',
         icon: m.kind,
-        ...(size ? { badge: size } : {}),
+        /**
+         * 不再给头部徽章（用户口径 2026-12-01）：体积已经写在内容行的副标题里
+         * （`image · 34.0 kB`），头部再挂一个「34.0 kB」就是同一信息出现两次。
+         * 保持这个位置留给「查看完整输入输出」按钮。
+         */
         blocks: [block],
         summary: m.name,
+      }
+    }
+    /**
+     * 读到**文本**文件（用户口径 2026-12-01）：也给一张「文件内容」结果卡 ——
+     * 只显示格式化过的内容，完整原文收在右上角按钮里。
+     * 图片 / 视频 / 音频已被上面的媒体分支接走；路径都认不出来的（不是文件）仍走 fallback。
+     */
+    /**
+     * 只给**文本类**文件出内容卡（用户口径 2026-12-01）。
+     * 图片 / 视频 / 音频映射失败时仍回退折叠行 —— 避免拿一堆二进制乱码当「文件内容」；
+     * 压缩包 / 可执行文件同理。
+     */
+    const textLike = /\.(txt|md|markdown|ts|tsx|js|jsx|mjs|cjs|json|jsonc|yaml|yml|toml|ini|cfg|conf|css|scss|less|html|htm|vue|py|go|rs|java|kt|c|h|cpp|hpp|cs|rb|php|sh|ps1|bat|cmd|sql|xml|csv|log|env|gitignore)$/i
+    if (p && bare === 'read_file' && (textLike.test(p) || !/\.[A-Za-z0-9]+$/.test(p))) {
+      const text = String(outputText ?? '')
+      // 失败的文件读取（路径不存在 / 权限）不造「文件内容」卡：错误信息要在原文里看得见
+      if (/^\s*(Error|错误|失败|ENOENT|EACCES)\b/m.test(text) || /not exist|cannot find|no such file/i.test(text)) {
+        return { family: 'fallback', heading: bare || name, blocks: [], raw: text.slice(0, 2000) }
+      }
+      return {
+        family,
+        heading: '文件内容',
+        icon: 'file',
+        badge: baseNameOf(p),
+        blocks: [{ kind: 'text', text: text || '（空文件）', mono: true }],
+        summary: baseNameOf(p),
+        resultOnly: true,
+      }
+    }
+  }
+
+  /**
+   * 命令执行（用户口径 2026-12-01）：只显示输出结果 ——
+   * 能解析成「名称  数值」就给两列小表，否则给等宽日志；完整命令与原文收在右上角。
+   * 失败时（退出码非 0 / 报错）不造结果卡，仍走 fallback，免得把错误藏在精简版里。
+   */
+  if (family === 'command') {
+    const out = String(outputText ?? '')
+    const rows = commandTableRows(out)
+    const failed = /exited with code [1-9]/i.test(out) || /^\s*(Error|错误|失败)\b/m.test(out)
+    if (!failed && out.trim()) {
+      return {
+        family,
+        heading: '命令结果',
+        icon: 'text',
+        blocks: rows.length
+          ? [{ kind: 'table', rows }]
+          : [{ kind: 'text', text: out, mono: true }],
+        summary: rows.length ? rows.length + ' 行结果' : out.split(/\r?\n/).filter(Boolean)[0]?.slice(0, 60),
+        resultOnly: true,
+      }
+    }
+  }
+
+  /**
+   * 搜索 / 抓取（用户口径 2026-12-01）：输出里的链接做成带标题的行，
+   * 而不是把整段 JSON 摊开；解析不出链接就退回 fallback。
+   */
+  if (family === 'web') {
+    const src = toolSources(name, outputText)
+    if (src.length) {
+      return {
+        family,
+        heading: '搜索来源',
+        icon: 'action',
+        badge: src.length + ' 个',
+        blocks: [{
+          kind: 'rows',
+          items: src.map((s) => ({ title: sourceLabel(s), sub: s.url, icon: 'action' as CardIcon })),
+        }],
+        summary: src.length + ' 个来源',
+        resultOnly: true,
       }
     }
   }

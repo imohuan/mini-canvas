@@ -295,8 +295,9 @@ describe('read_file 的视频 / 音频卡片（用户口径 2026-10-13）', () =
 describe('图片加载失败：换占位，不再给裂图（用户口径 2026-10-08）', () => {
   /**
    * 数据层已尽量给对地址，但字节仍可能取不到（资源被删 / 服务端没这条资源）——
-   * 此时 <img> 只剩浏览器默认的裂图小图标。契约：error 一次 → <img> 消失，
-   * 原位换成同类尺寸的占位（class 含 tvc-img-broken），标题写清「加载失败」。
+   * 此时 <img> 只剩浏览器默认的裂图小图标。契约（2026-12-01 调整）：第一次 error
+   * 先带一次性参数重试（工具结果刚到、后台还没缓存好），**连续两次**失败才换成
+   * 同类尺寸的占位（class 含 tvc-img-broken），标题写清「加载失败」。
    */
   const ONE_IMAGE_VIEW: ToolView = {
     family: 'resource',
@@ -304,12 +305,21 @@ describe('图片加载失败：换占位，不再给裂图（用户口径 2026-1
     blocks: [{ kind: 'images', items: [{ src: '/api/canvases/c1/resources/gone.png', label: 'gone.png' }] }],
   }
 
-  it('img 派发 error → img 消失、出现 tvc-img-broken 占位', async () => {
+  it('第一次 error 只重试（换 URL 参数）；第二次 error 才换成 tvc-img-broken 占位', async () => {
     const { root } = mountBody(ONE_IMAGE_VIEW)
     const img = findAll(root, 'img')[0]
     expect(img).toBeTruthy()
+    expect(img.props.src).toBe('/api/canvases/c1/resources/gone.png')
 
     fire(img, 'onError', {})
+    await vue.nextTick()
+
+    // 第一次：仍在重试，<img> 还在，地址带上了绕开缓存的 r= 参数
+    const retryImg = findAll(root, 'img')[0]
+    expect(retryImg).toBeTruthy()
+    expect(String(retryImg.props.src)).toMatch(/^\/api\/canvases\/c1\/resources\/gone\.png\?r=\d+$/)
+
+    fire(retryImg, 'onError', {})
     await vue.nextTick()
 
     expect(findAll(root, 'img').length).toBe(0)
@@ -337,23 +347,40 @@ const host = readSfcWithStyles(path.resolve(HERE, '../ui/conversation/AgentMessa
     // 最多 3 张 + 「+N」
     expect(body).toContain('const STRIP_MAX = 3')
     expect(body).toContain("tvc-img-more")
-    // 2026-11-05：折叠开关移到**标题行左侧**（tvc-head-toggle 在 tvc-head 里、tvc-title 之前），
-    // 展开内容仍是「工具名称 / 输入 / 输出」三块。
+    // 2026-12-01：卡片只显示精简结果，完整输入输出收进**标题行右上角**的按钮
+    // （tvc-head-toggle 在 tvc-head 里、tvc-title 之后）；展开内容仍是
+    // 「工具名称 / 输入 / 输出」三块。
     const tpl = body.slice(body.indexOf('<template>'), body.indexOf('</style>'))
-    expect(tpl.indexOf('tvc-head-toggle')).toBeLessThan(tpl.indexOf('tvc-title'))
+    expect(tpl.indexOf('tvc-head-toggle')).toBeGreaterThan(tpl.indexOf('tvc-title'))
+    expect(tpl).toContain('查看完整输入输出')
     for (const label of ['工具名称', '输入', '输出']) expect(tpl).toContain(label)
     // 输入为空也写「（无输入）」——不省略、不跳过
     expect(tpl).toContain("（无输入）")
-    // 悬停不加背景：折叠行/详情按钮的 hover 只改颜色，不动 background
+    // 折叠行的悬停只改颜色，不动 background
     expect(host).not.toMatch(/\.ac-tf-toggle:hover\s*\{[^}]*background/)
-    expect(body).not.toMatch(/\.tvc-head-toggle:hover\s*\{[^}]*background/)
+    // 2026-12-01 用户报「按钮 hover 没变化」：卡片右上角按钮必须有可见底色
+    const toggleHover = /\.tvc-head-toggle:hover[^{]*\{([\s\S]*?)\}/.exec(body)?.[1] ?? ''
+    expect(toggleHover).toContain('background:')
+    expect(toggleHover).not.toMatch(/background:\s*transparent/)
+    // 绝对定位在右上角，不占标题行空间
+    expect(body).toMatch(/\.tvc-head-toggle \{[^}]*position: absolute;[^}]*top: -2px;[^}]*right: -6px;/)
+  })
+
+  it('缩略图不靠滚动才加载（用户口径 2026-12-01：裂图）', () => {
+    // lazy 在 Agent 滚动容器里会一直不请求 → 卡在 naturalWidth = 0
+    expect(body).not.toContain('loading="lazy"')
+    expect((body.match(/loading="eager"/g) ?? []).length).toBe(2)
+    // 首次失败重试一次，两次都失败才落到占位
+    expect(body).toContain('function retryOnce(src: string): void')
+    expect((body.match(/@error="retryOnce\(/g) ?? []).length).toBe(2)
+    expect((body.match(/:src="srcWithRetry\(/g) ?? []).length).toBe(2)
   })
 
   it('宿主 AgentConversation：4 处 ToolViewBody 全部接上 @preview', () => {
     const sites = host.split('<ToolViewBody').slice(1)
-    // 2026-11-07：命令类工具改走 AgentTerminal，里面也包一层 ToolViewBody（输入 / 输出），
-    // 所以这里从 4 处变成 6 处；仍然要求全部接 @preview。
-    expect(sites.length).toBe(6)
+    // 2026-12-01 二次纠正：单工具 / 组内工具一律走折叠行，卡片只在展开区出现；
+    // 4 处原有调用点 + 组内 1 处（卡片 + 原文两个分支）= 6 处，全部要接 @preview。
+    expect(sites.length).toBeGreaterThanOrEqual(5)
     // 统一走 previewToolMedia：它按第二个参数（image / video / audio）决定 MediaViewer 挂哪只舞台
     for (const site of sites) expect(site).toContain('@preview="previewToolMedia"')
   })

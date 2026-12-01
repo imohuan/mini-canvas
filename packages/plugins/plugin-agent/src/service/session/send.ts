@@ -29,6 +29,15 @@ export function createSendDomain(ctx: AgentServiceContext, deps: AgentServiceDep
       if (prompt) opts.systemPrompt = prompt
       const created = await api.createSession(canvasId(), { ...opts })
       state.sessionId = created.id
+      /**
+       * 新会话的 SSE 序号从 1 重新开始，所以**帧级水位必须归零**（真机 2026-12-01）。
+       *
+       * 不归零的后果：用户点「新建对话」后水位还停在上一条会话的几百，这一轮
+       * 所有事件的 seq 都小于它 ⇒ 被 acceptSeq 当成「已应用」全部丢掉 ——
+       * 界面上助手消息一直是 0 高（只有「正在思考」），刷新一下才从转录里读出来。
+       * openSession 里也有同一处重置；这里是「前端自己建会话」的那条路，同样必须重置。
+       */
+      lastAppliedSeq.value = 0
       // 第一句话已经把这条件谈成了真会话：空白态结束（见 state.draft）
       state.draft = false
       // 记下建这条会话时用的提示词正文（见 sessionPromptText 的说明）：

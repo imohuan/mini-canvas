@@ -8,14 +8,63 @@
  * 一律 400 并把原话回给界面；没料到的问题照抛（500）。
  */
 import { Hono } from 'hono'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
 import type { AgentConfigService } from '../agent/config.js'
 import { isSecretMask } from '../agent/config.js'
 import type { AgentRuntime } from '../agent/runtime.js'
 import { DEFAULT_POLICY } from '../agent/approval.js'
 import { iconRoutes } from './icons.js'
+import { agentRoot } from '../agent/agentPaths.js'
 
 export function agentRoutes(config: AgentConfigService, runtime: AgentRuntime): Hono {
   const app = new Hono()
+
+  /**
+   * 工具卡片里的图片取字节（用户口径 2026-12-01）。
+   *
+   * 为什么需要这条：read_file 读到的图片常常落在**会话草稿目录**（Agent 自己截图 / 下载的），
+   * 而浏览器能取的只有「资产文件」与「画布资源」两条路。
+   * 草稿目录不在里面 → 卡片只能显示「image/png, 34.0 kB」这种文字，看不到缩略图。
+   *
+   * 边界（必须守住，否则就是任意本机文件读取）：
+   *   1. 只放行 **Agent 数据根**（`<数据根>/agent`）之下的路径；
+   *   2. 只放行图片扩展名；
+   *   3. 先 resolve 再 relative 校验，符号链接 / `..` 绕不出去；
+   *   4. 单文件大小上限 12MB（read_file 自己的图片上限是 5MB）。
+   */
+  const IMAGE_MIME: Record<string, string> = {
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+    '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.ico': 'image/x-icon',
+  }
+  const MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
+  app.get('/api/agent/file', async (c) => {
+    const raw = c.req.query('path') ?? ''
+    if (!raw) return c.json({ ok: false, error: '缺少 path' }, 400)
+    // Windows 的扩展长度前缀 `\\?\` 只是绕过 MAX_PATH，不是路径本身的一部分
+    const cleaned = raw.replace(/^\\\\\?\\/, '').replace(/\\/g, '/')
+    const ext = path.extname(cleaned).toLowerCase()
+    const mime = IMAGE_MIME[ext]
+    if (!mime) return c.json({ ok: false, error: '只允许读取图片文件' }, 400)
+    const root = path.resolve(agentRoot(config.dataDir))
+    const target = path.resolve(cleaned)
+    const rel = path.relative(root, target)
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return c.json({ ok: false, error: '文件不在 Agent 数据目录内' }, 400)
+    }
+    const stat = await fs.stat(target).catch(() => null)
+    if (!stat?.isFile()) return c.json({ ok: false, error: '文件不存在' }, 404)
+    if (stat.size > MAX_IMAGE_BYTES) return c.json({ ok: false, error: '图片过大' }, 413)
+    const bytes = await fs.readFile(target).catch(() => null)
+    if (!bytes) return c.json({ ok: false, error: '读取失败' }, 500)
+    return c.body(bytes, 200, {
+      'content-type': mime,
+      // 草稿目录里的文件可能被同名覆盖 → 短缓存 + 必须回源校验
+      'cache-control': 'private, max-age=60, must-revalidate',
+      'x-content-type-options': 'nosniff',
+    })
+  })
 
   /** 把服务抛的错翻成 400（消息原样给用户看） */
   async function guard<T>(fn: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; message: string }> {

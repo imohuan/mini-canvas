@@ -20,12 +20,24 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  ChevronRight, LayoutGrid, CircleDot, Image as ImageIcon, ImageOff, Video, Music, Type, Folder, Briefcase, Wand2, FileText,
+  ChevronRight, ChevronsUpDown, LayoutGrid, CircleDot, Image as ImageIcon, ImageOff, Video, Music, Type, Folder, Briefcase, Wand2, FileText,
 } from 'lucide-vue-next'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import type { CardBlock, CardIcon, ToolView } from '../../model/toolViews.js'
 
-const props = defineProps<{ view: ToolView; args: string; output?: string; name?: string }>()
+const props = defineProps<{
+  view: ToolView
+  args: string
+  output?: string
+  name?: string
+  /**
+   * 卡片头只保留徽章与「查看完整输入输出」按钮（用户口径 2026-12-01）。
+   *
+   * 为什么需要它：卡片现在放在**折叠行展开区里**，折叠行本身已经写着「读取文件 xxx」，
+   * 卡片再重复一遍标题/图标就成了两层相同的标题。
+   */
+  compactHead?: boolean
+}>()
 
 /**
  * 点画面 → 把「哪个地址 + 什么媒体」报给宿主（宿主用 MediaViewer 弹大图 / 播放）。
@@ -37,7 +49,10 @@ const props = defineProps<{ view: ToolView; args: string; output?: string; name?
 const emit = defineEmits<{ preview: [src: string, kind?: 'image' | 'video' | 'audio'] }>()
 const Button = useUiComponent('Button')
 
-/** 卡内「详情」折叠：展开 = 执行工具名 + 输入 + 输出 */
+/**
+ * 卡内「完整输入输出」折叠（用户口径 2026-12-01）：
+ * 卡片平时只显示精简过的输出结果；右上角按钮点开才显示完整的输入与输出。
+ */
 const showDetails = ref(false)
 
 /**
@@ -48,6 +63,30 @@ const showDetails = ref(false)
 const failed = ref<Record<string, true>>({})
 function markFailed(src: string): void {
   failed.value[src] = true
+}
+
+/**
+ * 图片加载重试（用户口径 2026-12-01：缩略图显示成裂图）。
+ *
+ * 工具结果到达时后台可能正准备文件 / 缓存还没就绪，首次请求会失败一次；
+ * 直接判死就会一直显示「加载失败」。这里给一次带缓存的重新请求（每次失败换一个
+ * `?r=` 参数），只有连续两次都失败才落到占位图。
+ */
+const retried = ref<Record<string, true>>({})
+const retryNonce = ref<Record<string, number>>({})
+function retryOnce(src: string): void {
+  if (!retried.value[src]) {
+    retried.value[src] = true
+    retryNonce.value[src] = Date.now()
+    return
+  }
+  markFailed(src)
+}
+/** 带重试参数的地址（首次原样，重试后加一个一次性参数绕开失败缓存） */
+function srcWithRetry(src: string): string {
+  const n = retryNonce.value[src]
+  if (!n) return src
+  return src + (src.includes('?') ? '&' : '?') + 'r=' + n
 }
 
 /** 块渲染分组：卡片族按顺序渲染 blocks；fallback 出输入/输出两块 */
@@ -96,18 +135,20 @@ function visibleRows<T>(items: T[]): T[] {
   <!-- 自定义卡片（紧凑两行）：头行（图标 + 标题 + 标记）+ 内容块；
        底部「详情」折叠出 工具名称 + 输入 + 输出 -->
   <div v-else class="tvc">
-    <!-- 标题行：折叠箭头在最左（用户口径 2026-11-05：折叠开关放在卡片标题左侧），
-         之后才是工具图标 / 人话标题 / 右侧徽章。 -->
+    <!-- 标题行：工具图标 / 人话标题 / 右侧徽章，最右是「查看完整输入输出」按钮
+         （用户口径 2026-12-01：按钮放内容卡片右上角，卡片只显示精简结果）。 -->
     <div class="tvc-head">
-      <!-- 折叠开关用组件库的 Button（用户口径 2026-11-05：不要手写 button）。
-           ghost + icon-xs = 24px 方形、无底色，悬停才出浅灰底；图标自带旋转过渡。 -->
-      <Button variant="ghost" size="icon-xs" class="tvc-head-toggle" :aria-expanded="showDetails"
-        :aria-label="showDetails ? '收起详情' : '展开详情'" @click="showDetails = !showDetails">
-        <ChevronRight class="tvc-details-caret" :class="{ 'is-open': showDetails }" />
-      </Button>
-      <span v-if="view.heading" class="tvc-head-icon"><component :is="iconOf(view.icon)" :size="13" /></span>
-      <span class="tvc-title">{{ view.heading || name || '工具调用' }}</span>
+      <span v-if="view.heading && !compactHead" class="tvc-head-icon"><component :is="iconOf(view.icon)" :size="13" /></span>
+      <span v-if="!compactHead" class="tvc-title">{{ view.heading || name || '工具调用' }}</span>
       <span v-if="view.badge" class="tvc-badge">{{ view.badge }}</span>
+      <!-- 完整输入输出：**绝对定位在卡片右上角**，不占布局（用户口径 2026-12-01：
+           之前用 icon-xs 会在标题行里挤出一块尺寸空间）。 -->
+      <Button variant="ghost" size="icon-xs" class="tvc-head-toggle" :aria-expanded="showDetails"
+        :aria-label="showDetails ? '收起完整输入输出' : '查看完整输入输出'"
+        :title="showDetails ? '收起完整输入输出' : '查看完整输入输出'" @click="showDetails = !showDetails">
+        <ChevronRight v-if="!showDetails" class="tvc-details-caret" />
+        <ChevronsUpDown v-else class="tvc-details-caret is-open" />
+      </Button>
     </div>
 
     <!-- 内容区：一行内容为主（用户口径 2026-10-08：卡片别太高）；
@@ -128,13 +169,13 @@ function visibleRows<T>(items: T[]): T[] {
            画面两种：图片给缩略图；视频 / 音频给播放位（地址塞进 <img> 必然裂图）。
            两者都点开全屏预览 —— 由宿主交给主题注册的 MediaViewer（视频 / 音频在那边真播） -->
       <div v-else-if="b.kind === 'media'" class="tvc-media">
-        <img v-if="b.thumb && !failed[b.thumb]" class="tvc-media-thumb" :src="b.thumb"
-          :alt="b.title || '缩略图'" loading="lazy" role="button" tabindex="0"
+        <img v-if="b.thumb && !failed[b.thumb]" class="tvc-media-thumb" :src="srcWithRetry(b.thumb)"
+          :alt="b.title || '缩略图'" loading="eager" decoding="async" role="button" tabindex="0"
           :aria-label="'查看图片 ' + (b.title || '')"
           @click="emit('preview', b.thumb!, 'image')"
           @keydown.enter.prevent="emit('preview', b.thumb!, 'image')"
           @keydown.space.prevent="emit('preview', b.thumb!, 'image')"
-          @error="markFailed(b.thumb!)" />
+          @error="retryOnce(b.thumb!)" />
         <span v-else-if="b.thumb" class="tvc-media-broken" role="img" :aria-label="'图片加载失败：' + (b.title || '')" title="图片加载失败">
           <ImageOff :size="16" />
         </span>
@@ -169,12 +210,12 @@ function visibleRows<T>(items: T[]): T[] {
       <div v-else-if="b.kind === 'images'" class="tvc-imgs">
         <figure v-for="(im, ii) in b.items.slice(0, STRIP_MAX)" :key="ii" class="tvc-img">
           <!-- 点开看大图（用户口径 2026-10-08）：键盘可达 —— Enter / Space 同点 -->
-          <img v-if="!failed[im.src]" :src="im.src" :alt="im.label || '缩略图'" loading="lazy"
+          <img v-if="!failed[im.src]" :src="srcWithRetry(im.src)" :alt="im.label || '缩略图'" loading="eager" decoding="async"
             role="button" tabindex="0" :aria-label="'查看图片 ' + (im.label || ii + 1)"
             @click="emit('preview', im.src)"
             @keydown.enter.prevent="emit('preview', im.src)"
             @keydown.space.prevent="emit('preview', im.src)"
-            @error="markFailed(im.src)" />
+            @error="retryOnce(im.src)" />
           <!-- 取不到字节时的占位（别再给一张必然裂开的 <img>） -->
           <span v-else class="tvc-img-broken" role="img" :aria-label="'图片加载失败：' + (im.label || '')" title="图片加载失败">
             <ImageOff :size="16" />
@@ -192,6 +233,23 @@ function visibleRows<T>(items: T[]): T[] {
 
       <!-- 提示行 -->
       <p v-else-if="b.kind === 'note'" class="tvc-note" :class="'is-' + b.tone">{{ b.text }}</p>
+
+      <!-- 命令结果表（用户口径 2026-12-01）：左名称、右数值，等宽小字；行数多时限高滚动 -->
+      <div v-else-if="b.kind === 'table'" class="tvc-table-wrap">
+        <span v-if="b.caption" class="tvc-table-caption">{{ b.caption }}</span>
+        <div class="tvc-table">
+          <div v-for="(row, ri) in b.rows" :key="ri" class="tvc-table-row">
+            <span class="tvc-table-label">{{ row.label }}</span>
+            <span class="tvc-table-value">{{ row.value }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 纯文本结果（命令日志 / 文件内容）：等宽、保留换行、限高滚动 -->
+      <div v-else-if="b.kind === 'text'" class="tvc-text-wrap">
+        <span v-if="b.caption" class="tvc-table-caption">{{ b.caption }}</span>
+        <pre class="tvc-text" :class="{ 'is-mono': b.mono !== false }">{{ b.text }}</pre>
+      </div>
     </template>
     </div>
 
@@ -226,7 +284,17 @@ function visibleRows<T>(items: T[]): T[] {
 .tvc { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
  .tvc-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-height: 200px; overflow: auto; }
 /* 头行（设计稿 .b-head）：12px、标题 600 字重、图标与标题间 6px */
-.tvc-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--ui-ink, #f7f7f7); }
+.tvc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  /* 右上角按钮绝对定位的参照；右侧留出它的宽度，标题/徽章不会钻到按钮下面 */
+  position: relative;
+  padding-right: 20px;
+  color: var(--ui-ink, #f7f7f7);
+}
 /* 头行左侧的小图标（语义色走次要文字色，不抢标题） */
 .tvc-head-icon { display: grid; place-items: center; flex: none; color: var(--ui-ink-dim, #919191); }
 .tvc-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--ui-ink, #f7f7f7); }
@@ -246,7 +314,9 @@ function visibleRows<T>(items: T[]): T[] {
 
 /* 单条媒体行（节点详情 / 文件预览）：40px 缩略图 + 标题/副标题 */
 .tvc-media { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tvc-media-thumb { display: block; flex: none; width: 40px; height: 40px; object-fit: cover; border-radius: 8px; border: 1px solid var(--ui-line, #363636); background: var(--ui-veil, rgb(255 255 255 / 0.04)); cursor: zoom-in; }
+/* 棋盘底（用户口径 2026-12-01）：透明 PNG 在深色面板上会整块「消失」，
+   看着像加载失败。垫一层很淡的方格，透明图也能看出边界。 */
+.tvc-media-thumb { display: block; flex: none; width: 40px; height: 40px; object-fit: cover; border-radius: 8px; border: 1px solid var(--ui-line, #363636); background-color: var(--ui-veil, rgb(255 255 255 / 0.04)); background-image: linear-gradient(45deg, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 25%, transparent 25%, transparent 75%, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 75%), linear-gradient(45deg, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 25%, transparent 25%, transparent 75%, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 75%); background-size: 12px 12px; background-position: 0 0, 6px 6px; cursor: zoom-in; }
 .tvc-media-thumb:focus-visible { outline: 2px solid var(--ui-accent, #0891b2); outline-offset: 1px; }
 .tvc-media-broken { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 8px; border: 1px dashed var(--ui-line, #363636); background: var(--ui-veil, rgb(255 255 255 / 0.04)); color: var(--ui-ink-dim, #919191); }
 /* 视频 / 音频的播放位：与图片缩略图同尺寸（40px），一眼看出「这里点一下会播」 */
@@ -272,7 +342,7 @@ function visibleRows<T>(items: T[]): T[] {
 .tvc-imgs { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
 .tvc-img { margin: 0; }
 /* 缩略图点开看大图：可点光标 + 键盘 focus 环（ui-style-guide §5：交互要给出可见的焦点环） */
-.tvc-img img { display: block; width: 40px; height: 40px; object-fit: cover; border-radius: 8px; border: 1px solid var(--ui-line, #363636); background: var(--ui-veil, rgb(255 255 255 / 0.04)); cursor: zoom-in; }
+.tvc-img img { display: block; width: 40px; height: 40px; object-fit: cover; border-radius: 8px; border: 1px solid var(--ui-line, #363636); background-color: var(--ui-veil, rgb(255 255 255 / 0.04)); background-image: linear-gradient(45deg, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 25%, transparent 25%, transparent 75%, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 75%), linear-gradient(45deg, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 25%, transparent 25%, transparent 75%, var(--ui-line-faint, rgb(255 255 255 / 0.06)) 75%); background-size: 12px 12px; background-position: 0 0, 6px 6px; cursor: zoom-in; }
 .tvc-img img:focus-visible { outline: 2px solid var(--ui-accent, #0891b2); outline-offset: 1px; }
 /* 加载失败的占位：与缩略图同尺寸（40px），虚线框 —— 一眼能认出是「这张没取到」 */
 .tvc-img-broken { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; border: 1px dashed var(--ui-line, #363636); background: var(--ui-veil, rgb(255 255 255 / 0.04)); color: var(--ui-ink-dim, #919191); }
@@ -289,6 +359,43 @@ function visibleRows<T>(items: T[]): T[] {
 
 /* 提示行 */
 .tvc-note { margin: 0; font-size: 12px; line-height: 20px; white-space: pre-wrap; word-break: break-word; }
+
+/* 命令结果表（两列小表）：左名称右数值，等宽数字；行多时在块内滚动，不撑高卡片 */
+.tvc-table-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tvc-table-caption { font-size: 11px; color: var(--ui-ink-dim, #919191); }
+.tvc-table { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-height: 180px; overflow: auto; }
+.tvc-table-row {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+}
+.tvc-table-row:nth-child(odd) { background: var(--ui-veil, rgb(255 255 255 / 0.04)); }
+.tvc-table-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-ink-dim, #919191); }
+.tvc-table-value { min-width: 0; overflow-wrap: anywhere; color: var(--ui-ink, #f7f7f7); font-variant-numeric: tabular-nums; }
+
+/* 纯文本结果：保留换行、限高滚动；等宽字体由 is-mono 控制 */
+.tvc-text-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tvc-text {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--ui-code-bg, rgb(0 0 0 / 0.25));
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ui-ink-dim, #919191);
+}
+.tvc-text.is-mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
 .tvc-note.is-ok { color: var(--ui-accent-hover, #0e7490); }
 .tvc-note.is-error { color: var(--ui-danger, #ef4444); }
 .tvc-note.is-info { color: var(--ui-ink-dim, #919191); }
@@ -297,15 +404,23 @@ function visibleRows<T>(items: T[]): T[] {
    设计稿（tool-card-demo-v3）的折叠开关是**纯文字 + 箭头**、没有底色；
    所以按钮保持 ghost，但把悬停底色收掉，只让箭头/文字变亮（用户口径 2026-10-08）。 */
 .tvc-head-toggle {
+  /* 绝对定位在卡片右上角：不占标题行空间（用户口径 2026-12-01） */
+  position: absolute;
+  top: -2px;
+  right: -6px;
   flex: none;
-  margin-inline: -6px -4px;
+  margin: 0;
   color: var(--ui-ink-dim, #919191);
 }
+/* 紧凑头：只有徽章 + 按钮时，让徽章贴左（不再被标题的 flex:1 推走） */
+.tvc-head .tvc-badge:first-child { margin-left: 0; }
 
 .tvc-head-toggle:hover,
 .tvc-head-toggle:active,
 .tvc-head-toggle[aria-expanded='true'] {
-  background: transparent !important;
+  /* 悬停要有可见反馈（用户口径 2026-12-01 截图 2：以前被强制透明，看着像没反应）。
+     用主题的 hover 变量，亮暗主题各自有一档，圆角跟按钮自身一致。 */
+  background: var(--ui-hover-strong, rgb(0 0 0 / 0.08)) !important;
   color: var(--ui-ink, #f7f7f7);
 }
 .tvc-details-caret { flex: none; transition: transform 0.18s ease; }

@@ -177,29 +177,49 @@ describe('toolView · fallback', () => {
     expect(v.family).toBe('file')
     expect(v.heading).toBe('文件预览')
     expect(v.icon).toBe('image')
-    expect(v.badge).toBe('4.0 MB')
+    // 头部不再重复体积徽章（用户口径 2026-12-01：与内容行副标题重复）
+    expect(v.badge).toBeUndefined()
     expect(v.summary).toBe('pic.jpeg')
     expect(v.blocks).toEqual([
       { kind: 'media', mediaKind: 'image', thumb: '/api/canvases/c1/resources/pic.jpeg', title: 'pic.jpeg', sub: 'image · 4.0 MB' },
     ])
   })
 
-  it('read_file 读文本：**不造卡片**（回退默认折叠行，展开是标准的输入 / 输出）', () => {
+  it('read_file 读文本：文件内容结果卡（用户口径 2026-12-01：只显示结果，完整原文在右上角）', () => {
     const v = toolView(
       'read_file',
       JSON.stringify({ file_path: 'D:/Code/x/src/runner.ts' }),
       '     1\t/** runner —— ...',
     )
-    // 用户口径 2026-10-13：除了视频 / 图片 / 音频，其他都回退到默认状态
-    expect(v.family).toBe('fallback')
-    expect(v.blocks).toHaveLength(0)
-    // 输出原文进 raw（展开后「输出」那块就是它；早先卡片只截 400 字，还看不全）
-    expect(v.raw).toContain('runner')
+    expect(v.family).toBe('file')
+    expect(v.heading).toBe('文件内容')
+    expect(v.resultOnly).toBe(true)
+    const text = v.blocks.find((x) => x.kind === 'text')
+    expect(text && text.kind === 'text' && text.text).toContain('runner')
   })
 
-  it('read_file 读图：路径映射不到服务端资源 → 连卡片都不给（宁可回退折叠行，也不给裂图）', () => {
-    const v = toolView('read_file', JSON.stringify({ file_path: 'D:/x/pic.jpeg' }), 'image/png, 4.0 MB')
+  it('read_file 读图：Agent 数据根下的图片走受限取图路由（用户口径 2026-12-01）', () => {
+    const p = 'C:/Users/x/.plume/agent/plume-canvas/agents/canvas-agent/scratchpad/_test_scenarios/sample.png'
+    const v = toolView('read_file', JSON.stringify({ file_path: p }), 'image/png, 801 B')
+    expect(v.family).toBe('file')
+    const media = v.blocks.find((x) => x.kind === 'media')
+    expect(media && media.kind === 'media' && media.thumb).toBe('/api/agent/file?path=' + encodeURIComponent(p))
+  })
+
+  it('read_file 读非图片文本：给内容卡（不是图片也能看内容）', () => {
+    const v = toolView('read_file', JSON.stringify({ file_path: 'D:/x/notes.md' }), 'a\nb')
+    expect(v.family).toBe('file')
+    expect(v.resultOnly).toBe(true)
+  })
+
+  it('read_file 读不存在的文件：错误信息仍走 fallback（不藏进精简卡）', () => {
+    const v = toolView(
+      'read_file',
+      JSON.stringify({ file_path: 'D:/x/not-exists.txt' }),
+      "Error: ENOENT: no such file or directory, open 'D:/x/not-exists.txt'",
+    )
     expect(v.family).toBe('fallback')
+    expect(v.raw).toContain('ENOENT')
   })
 
   it('read_file 读视频：卡片 + 播放位（按扩展名判，不看输出文本）', () => {
@@ -230,7 +250,7 @@ describe('toolView · fallback', () => {
     const v = toolView('read_file', JSON.stringify({ file_path: p }), 'audio/mpeg, 1.2 MB')
     expect(v.family).toBe('file')
     expect(v.icon).toBe('audio')
-    expect(v.badge).toBe('1.2 MB')
+    expect(v.badge).toBeUndefined()
     expect(v.blocks).toEqual([
       {
         kind: 'media',
@@ -254,12 +274,14 @@ describe('卡片 vs 默认工具的分流（组件按 family 判断）', () => {
     expect(v.family).not.toBe('fallback')
   })
 
-  it('默认工具（exec_command 等）无卡片 → 保持折叠行', () => {
+  it('命令成功：出「命令结果」卡（只显示结果，完整输入输出在右上角）', () => {
     const v = toolView('exec_command', '{"cmd":"ls"}', 'file1\nfile2')
-    expect(v.family).toBe('fallback')
+    expect(v.family).toBe('command')
+    expect(v.resultOnly).toBe(true)
+    expect(v.blocks[0]).toMatchObject({ kind: 'text' })
   })
 
-  it('read_file 的分流只认**媒体类型**：图 / 视频 / 音频成卡片，其余一律折叠行', () => {
+  it('读文件：媒体出预览卡、文本出内容卡；认不出的扩展名仍折叠行', () => {
     // 用户口径 2026-10-13：① 图片做成卡片；② 除了视频、图片、音频，其他都回退默认状态
     const base = 'D:/x/.plume/canvases/c1/resources/'
     const kindOf = (name: string): string =>
@@ -268,8 +290,52 @@ describe('卡片 vs 默认工具的分流（组件按 family 判断）', () => {
     expect(kindOf('a.jpeg')).toBe('file')
     expect(kindOf('a.mp4')).toBe('file')
     expect(kindOf('a.mp3')).toBe('file')
-    for (const name of ['a.ts', 'a.md', 'a.json', 'a.zip', 'a.exe', 'Dockerfile']) {
-      expect(kindOf(name), name).toBe('fallback')
+    expect(kindOf('a.ts')).toBe('file')
+    expect(kindOf('a.md')).toBe('file')
+    expect(kindOf('a.zip')).toBe('fallback')
+    expect(kindOf('a.exe')).toBe('fallback')
+  })
+})
+
+describe('默认工具的输出结果卡（用户口径 2026-12-01）', () => {
+  it('命令输出成「名称 / 数值」两列：每行都对得上才成表', () => {
+    const v = toolView('exec_command', '{"cmd":"npm run build"}', 'install    41s\ncompile    38s\nimages     3m 52s')
+    expect(v.family).toBe('command')
+    expect(v.resultOnly).toBe(true)
+    const table = v.blocks[0]
+    expect(table.kind).toBe('table')
+    if (table.kind === 'table') {
+      expect(table.rows.map((r) => r.label)).toEqual(['install', 'compile', 'images'])
+      expect(table.rows[2].value).toBe('3m 52s')
+    }
+  })
+
+  it('命令日志对不上列：退化成等宽文本，仍只显示结果', () => {
+    const v = toolView('exec_command', '{"cmd":"ls"}', 'a.ts\nb.ts\nc.ts')
+    expect(v.family).toBe('command')
+    expect(v.blocks[0]).toMatchObject({ kind: 'text' })
+  })
+
+  it('命令失败：不给结果卡（避免把错误藏进精简版）', () => {
+    const v = toolView('exec_command', '{"cmd":"node x.js"}', 'Error: boom\n    at run (x.js:1:1)')
+    expect(v.family).toBe('fallback')
+    expect(v.raw).toContain('boom')
+  })
+
+  it('搜索 / 抓取：输出里的链接做成来源行，带标题与外链', () => {
+    const out = JSON.stringify({ results: [
+      { title: 'Image component | nextjs.org', url: 'https://nextjs.org/docs/image' },
+      { title: 'Build cache | vercel.com', url: 'https://vercel.com/docs/cache' },
+    ] })
+    const v = toolView('web_search', '{"query":"cache key"}', out)
+    expect(v.family).toBe('web')
+    expect(v.resultOnly).toBe(true)
+    expect(v.badge).toBe('2 个')
+    const rows = v.blocks[0]
+    expect(rows.kind).toBe('rows')
+    if (rows.kind === 'rows') {
+      expect(rows.items[0].title).toContain('nextjs.org')
+      expect(rows.items[0].sub).toContain('https://nextjs.org/docs/image')
     }
   })
 })
