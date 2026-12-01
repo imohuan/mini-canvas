@@ -50,11 +50,31 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
     timer = setTimeout(() => void tick(), ms)
   }
 
-  /** pkg -> 中文标题（清单 rows 里有 entry.title；查不到退回去 scope 包名） */
+  /**
+   * 清单还没拉回来时的兜底中文名（通知可能在插件页从未打开过时就弹出）。
+   *
+   * 只覆盖常见自带插件；清单就绪后仍以清单里的 plume.title 为准，
+   * 这样新插件不用改这里也能显示中文名。
+   */
+  const NPM_NAME_FALLBACK: Record<string, string> = {
+    'plugin-node-ui': '可视化节点',
+    'plugin-theme-components': '主题通用组件',
+    'plugin-theme-canvas': '主题画布外观',
+    'plugin-manager': '插件管理',
+    'plugin-agent': 'Agent 对话助手',
+    'plugin-bottom-bar': '底部状态栏',
+  }
+
+  /**
+   * pkg -> 中文标题（给用户看的是 package.json 的 plume.title，例如「可视化节点」）。
+   *
+   * 依次尝试：清单 rows 的 entry.title / name → 常见自带插件的兜底表 → 去掉 @scope 的包名。
+   * 不能直接显示 plugin-node-ui 这种包名（用户 2026-12-01 口径：要用中文名）。
+   */
   function titleOf(pkg: string): string {
     const id = pkg.replace(/^@[^/]+\//, '')
     const row = svc.state.rows.find((r) => r.entry.id === id)
-    return row?.entry.title || id
+    return row?.entry.title || row?.entry.name || NPM_NAME_FALLBACK[id] || id
   }
 
   async function tick(): Promise<void> {
@@ -70,9 +90,24 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
       const read = info.read ?? {}
       const unread = (data.report?.plugins ?? []).filter((p) => read[p.pkg + '@' + p.latest] !== true)
       if (unread.length > 0) {
-        const lines = unread.map((p) => titleOf(p.pkg) + ' → v' + p.latest).join('；')
+        // 一个插件一行：多插件时按行列出，不挤在标题行里（用户 2026-12-01 口径）。
+        // 清单可能还没拉回来（通知早于插件页打开）：先拉一次，中文标题才取得到。
+        if (!svc.state.rows.length && !svc.state.loading) {
+          await svc.refresh().catch(() => {})
+        }
+        // 一行一个：中文名：当前版本 → 最新版本；当前版本缺失时只写最新版。
+        const lines = unread
+          .map((p) => {
+            const current = p.local ? 'v' + p.local : ''
+            const latest = 'v' + p.latest
+            return titleOf(p.pkg) + '：' + (current ? current + ' → ' + latest : latest)
+          })
+          .join('\n')
         const label = unread.length === 1 ? '1 个插件有新版本' : unread.length + ' 个插件有新版本'
         notify.warning(label, {
+          // 布局交给 UiToaster 的 .plume-notify 样式：标题一行（按钮靠右、与标题顶端对齐），
+          // 插件清单独立占第二行。默认布局会把说明挤在按钮旁边，长名字会被折成两行（用户 2026-12-01）。
+          class: 'plume-notify',
           description: lines,
           duration: Infinity,
           // vue-sonner 的 cancel 按钮只在 dismissible 时才触发 onClick（源码 719-724 行）。

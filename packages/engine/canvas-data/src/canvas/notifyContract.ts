@@ -19,6 +19,11 @@ export interface NotifyOptions {
   id?: string | number
   /** 第二行说明 */
   description?: string
+  /**
+   * 通知外框的自定义 class（主题按它做特殊布局，例如更新通知用 'plume-notify'
+   * 把按钮与标题排成一行、说明单独占第二行）。
+   */
+  class?: string
   /** 自动关闭毫秒数；Infinity = 不自动关 */
   duration?: number
   /** 可手动关闭 */

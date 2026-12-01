@@ -37,4 +37,21 @@ withDefaults(defineProps<ToasterProps>(), {
 [data-sonner-toast][data-styled='true'] [data-button]:first-of-type {
   margin-left: auto;
 }
+/* 更新通知（class: plume-notify）：标题与按钮同一行、按钮贴右；插件清单独占第二行（用户 2026-12-01） */
+[data-sonner-toast][data-styled='true'].plume-notify {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+[data-sonner-toast][data-styled='true'].plume-notify [data-content] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+[data-sonner-toast][data-styled='true'].plume-notify [data-button] {
+  margin-top: 0;
+}
+[data-sonner-toast][data-styled='true'].plume-notify [data-description] {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 </style>

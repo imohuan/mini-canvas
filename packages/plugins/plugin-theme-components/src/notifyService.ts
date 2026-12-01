@@ -13,10 +13,11 @@ import type { NotifyContract, NotifyOptions } from '@plume-canvas/canvas-data'
 /** 把项目选项转成 vue-sonner 的选项；undefined 保持 undefined，免得覆盖底层默认。 */
 function toSonnerOptions(options?: NotifyOptions): ExternalToast | undefined {
   if (!options) return undefined
-  const { id, description, duration, dismissible, action, cancelAction, onDismiss, onAutoClose } = options
+  const { id, description, duration, dismissible, action, cancelAction, onDismiss, onAutoClose, class: className } = options
   return {
     ...(id !== undefined ? { id } : {}),
     ...(description !== undefined ? { description } : {}),
+    ...(className !== undefined ? { class: className } : {}),
     ...(duration !== undefined ? { duration } : {}),
     ...(dismissible !== undefined ? { dismissible } : {}),
     ...(action !== undefined ? { action } : {}),

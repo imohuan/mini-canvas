@@ -83,9 +83,6 @@ export function useSettingsNavigation(options: UseSettingsNavigationOptions) {
       if (payload?.nav) selectNav(payload.nav)
     }),
   ]
-  // 挂载时消费暂存的 nav（事件可能在面板挂载前发出，见 pendingNav.ts）
-  const preset = takePendingNav()
-  if (preset) selectNav(preset)
 
   // 运行期 slots.register/remove（不经过插件装卸、也不在面板挂载那一刻）同样要刷新：
   // 快捷键配置页就是由已有快捷键作用域挂上来的。直接订阅底层注册表，少一个时序窗口。
@@ -224,6 +221,20 @@ export function useSettingsNavigation(options: UseSettingsNavigationOptions) {
   )
   /** 顶部页签条默认隐藏；宿主显式打开且确实有多个段时才出现 */
   const showTabs = computed<boolean>(() => options.showSectionTabs() && sections.value.length > 1)
+
+  /**
+   * 面板挂载时消费「去更新」暂存的目标页。
+   *
+   * 放到 nextTick：那个事件会在面板挂载前发出（见 pendingNav.ts），而这一行
+   * 太早调 selectNav 会撞上 navEntries 的初始化顺序，面板直接白屏 ——
+   * 用户点「去更新」看起来就是按钮没反应（2026-12-01 实测）。
+   */
+  onMounted(() => {
+    void nextTick(() => {
+      const preset = takePendingNav()
+      if (preset) selectNav(preset)
+    })
+  })
 
   // 分组变化后保证高亮仍指向存在的项。注意：这里只读 entries（不读 activeNav），
   // SSR 首帧才不会因为「先取 activeNav 再回填 entries」把首项吞掉。
