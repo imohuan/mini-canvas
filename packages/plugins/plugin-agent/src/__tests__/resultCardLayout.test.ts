@@ -43,6 +43,15 @@ describe('结果卡排版', () => {
     // fallback 也是一层：输入输出两段共用 .tvb-scroll
     const tvb = /\.tvb-scroll\s*\{([\s\S]*?)\}/.exec(body)?.[1] ?? ''
     expect(tvb).toContain('overflow: auto')
+    // 表格 / 文本块也不能自己滚，否则又会长出第二条
+    expect(/\.tvc-table\s*\{([\s\S]*?)\}/.exec(body)?.[1] ?? '').not.toContain('overflow')
+    expect(/\.tvc-text\s*\{([\s\S]*?)\}/.exec(body)?.[1] ?? '').not.toContain('overflow')
+    // 结构上：详情必须住在 .tvc-scroll 里（同一层滚）
+    const tpl = body.slice(body.indexOf('<template>'), body.indexOf('</style>'))
+    const scrollOpen = tpl.indexOf('class="tvc-scroll"')
+    const detailsAt = tpl.indexOf('class="tvc-details"')
+    expect(scrollOpen).toBeGreaterThan(0)
+    expect(detailsAt).toBeGreaterThan(scrollOpen)
   })
 
   it('完整输入输出按钮在标题行最右侧（tvc-title 之后、tvc-badge 之后）', () => {
