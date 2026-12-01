@@ -29,6 +29,14 @@ const Input = useUiComponent('Input')
 const Tabs = useUiComponent('Tabs')
 const TabsList = useUiComponent('TabsList')
 const TabsTrigger = useUiComponent('TabsTrigger')
+
+/**
+ * 日志页的「返回插件列表」要通知父组件。
+ *
+ * showLogView 是父组件的状态、这里只拿到只读 props：直接写 showLogView = false
+ * 只会改本地副本，父组件不变、界面不刷新 —— 用户看到的就是「点了没反应」（2026-12-01）。
+ */
+const emit = defineEmits<{ 'close-log': [] }>()
 </script>
 
 <template>
@@ -49,7 +57,7 @@ const TabsTrigger = useUiComponent('TabsTrigger')
     </div>
     <!-- 日志二级面板（用户口径 2026-11-24）：对齐详情页二级面板结构 —— 返回按钮 + 标题 + 分区块 -->
     <div v-if="showLogView" class="pmp-detail">
-      <Button variant="ghost" size="xs" type="button" class="pmp-detail-back" @click="showLogView = false">
+      <Button variant="ghost" size="xs" type="button" class="pmp-detail-back" @click="emit('close-log')">
         ← 返回插件列表
       </Button>
       <h2 class="pmp-log-title">插件加载日志</h2>

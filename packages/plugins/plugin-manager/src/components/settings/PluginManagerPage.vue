@@ -72,6 +72,7 @@ const {
       :tab-count="tabCount"
       :on-card-action="onCardAction"
       :open-detail="openDetail"
+      @close-log="setShowLogView(false)"
     />
   </div>
 </template>
