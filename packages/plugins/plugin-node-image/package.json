@@ -6,7 +6,10 @@
     "title": "图片节点",
     "description": "图片节点：上传 / 裁剪 / 旋转 / 生成",
     "pluginName": "image",
-    "builtin": true
+    "builtin": true,
+    "web": {
+      "entry": "dist/plugin-node-image.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

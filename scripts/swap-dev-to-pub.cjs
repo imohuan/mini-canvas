@@ -28,6 +28,11 @@ const distJs = fs.existsSync(distDir)
   : []
 const serverLike = /^(server|plugin-server|agent-server)\.js$/
 const declaredWeb = j.plume?.web?.entry?.replace(/^dist\//, '')
+/**
+ * 声明指向不存在的文件（典型：作者写成 dist/web.js，实际产物叫 plugin-xxx.js）时，
+ * 必须改成真实产物名再发布 —— 否则包里声明一个不存在的入口，装出来就是空壳。
+ * （2026-12-01 发版实测：clipboard / node-audio / node-image / node-video 四包踩到）
+ */
 const webFile =
   (declaredWeb && distJs.includes(declaredWeb) ? declaredWeb : undefined) ??
   distJs.find((f) => !serverLike.test(f)) ??

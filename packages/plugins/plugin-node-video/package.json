@@ -7,6 +7,9 @@
     "description": "视频节点：播放 / 裁剪 / 剪辑 / 截图 / 下载",
     "pluginName": "video",
     "builtin": true,
+    "web": {
+      "entry": "dist/plugin-node-video.js"
+    },
     "serverPermissions": []
   },
   "main": "./src/index.ts",
