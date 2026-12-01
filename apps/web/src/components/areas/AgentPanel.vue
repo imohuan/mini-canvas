@@ -356,7 +356,9 @@ function startCornerResize(e: PointerEvent): void {
 .agent-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; line-height: 20px; }
 .agent-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; color: var(--ui-ink-dim, #919191); }
 .agent-actions { display: flex; flex: none; align-items: center; gap: 2px; }
-.agent-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-width: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ui-ink, #18202b); cursor: pointer; transition: background 0.16s ease; }
+/* 用户口径 2026-11-03：面板顶部按钮与输入框底排同为 32px 一档（此前这里是 28px
+   而底排已是 32px，Chrome 实测对不上）。图标保持 16px，与底排一致。 */
+.agent-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-width: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ui-ink, #18202b); cursor: pointer; transition: background 0.16s ease; }
 .agent-icon:hover { background: var(--ui-hover, rgb(0 0 0 / 0.05)); }
 /* 复制成功的对勾用主题强调色，与消息气泡里的「复制」反馈一致 */
 .agent-icon .is-ok { color: var(--ui-accent, #0891b2); }
