@@ -20,3 +20,21 @@ withDefaults(defineProps<ToasterProps>(), {
 <template>
   <Toaster v-bind="$props" />
 </template>
+
+<style>
+/**
+ * 通知里的按钮成组、贴着右边。
+ *
+ * vue-sonner 默认给每个按钮都写 margin-left: auto（见它的 index.css），
+ * 两个按钮时两边自动边距会平分剩余空间，被撑成"左一个、右一个"。
+ * 这里把自动边距收回到第一个按钮上：整体靠右；
+ * 按钮之间的间距直接用 toast 自身的 flex gap（6px），不再额外加边距
+ * （用户口径 2026-12-01：两个按钮挨得太远）。
+ */
+[data-sonner-toast][data-styled='true'] [data-button] {
+  margin-left: 0;
+}
+[data-sonner-toast][data-styled='true'] [data-button]:first-of-type {
+  margin-left: auto;
+}
+</style>
