@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { DRAWER_TAB_ASSETS } from '../drawerTabs'
 import type { UiState } from './createUiState'
+import type { UiHostScope } from './useUiHost'
 import type { AssetScope } from './useAssetScope'
 import type { HistoryScope } from './useHistoryScope'
 import type { ShortcutsScope } from './useShortcutsScope'
@@ -10,10 +11,13 @@ import type { ShortcutsScope } from './useShortcutsScope'
  */
 export function createShellScope(
   state: UiState,
+  host: UiHostScope,
   assets: AssetScope,
   history: HistoryScope,
   shortcuts: ShortcutsScope,
 ) {
+  // host 保留在签名里：以前只用来弹「已展开/已收起」提示，提示去掉后暂时没别的用途。
+  void host
   const { loadAssets, loadAssetFolders } = assets
 
   function openDrawer(which: 'left'): void {

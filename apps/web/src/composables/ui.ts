@@ -39,7 +39,7 @@ export function createUi() {
   const toggles = createCanvasTogglesScope(state, host)
   const theme = createThemeScope(state, host)
   const shortcuts = createShortcutsScope(state, () => host.hostEl.value ?? null)
-  const shell = createShellScope(state, assets, history, shortcuts)
+  const shell = createShellScope(state, host, assets, history, shortcuts)
   const viewport = createViewportScope(state, host)
   const nodes = createCreateNodeScope(state, host, assets, viewport)
   const nodeActions = createCanvasNodeActionsScope(host, canvasTree, viewport)
