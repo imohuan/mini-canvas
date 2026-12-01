@@ -58,7 +58,8 @@ import { makeResolveResourceUrl } from './tasks/resourceResolver.js'
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 import { makeFetchSelfBytes } from './tasks/selfFetch.js'
 import { branchStore } from '@plume-canvas/plugin-agent/server/agent/branchStore.js'
-import { testModelRoutes, testModelBaseUrl, TEST_PROVIDER, TEST_MODEL_ID, TEST_API_KEY } from '@plume-canvas/plugin-agent/server/agent/testModel.js'
+import { testModelRoutes, testModelBaseUrl, TEST_PROVIDER, TEST_API_KEY, ensureScenarioAssets } from '@plume-canvas/plugin-agent/server/agent/testModel.js'
+import { testModelIds } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
 import type { AgentServices } from '@plume-canvas/plugin-agent/server/agent/assembleAgent.js'
 import { buildRuntimeContext, runtimeContextSection } from '@plume-canvas/plugin-agent/server/agent/runtimeContext.js'
 import { listAgentPromptSections, runAgentMiddleware } from './serverFramework/agent.js'
@@ -590,7 +591,15 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    // ①.5 本地 test 模型端点（用户口径 2026-10-09）：一个假的 OpenAI 兼容端点，
    //      命中「test模型」时由它就地伪造回复，完全不请求真实后台。
    //      必须排在 ui 静态兜底（⑤ 的 get('*')）之前，否则会被通配吃掉。
-   app.route('/', testModelRoutes())
+   app.route('/', testModelRoutes({ dataRoot: dataDir }))
+   // 启动时就把场景素材写好（图片 / 多工具场景要用 read_file 真读它们）。
+   // 素材落在 <数据根>/agent 下 —— Agent 关闭时不许碰这个目录（见 agentDisabled 测试），
+   // 所以只在 agentEnabled 时才准备；关闭时素材在首次请求 test 模型时再补。
+   if (agentEnabled) {
+     void ensureScenarioAssets(dataDir).catch((err) =>
+       console.warn('[agent] test 场景素材准备失败：' + String(err)),
+     )
+   }
 
   /** 插件加载日志（用户口径 2026-11-24）：后台插件加载/登记失败在此记录，
    *  供 /api/plugin-load-log 与插件管理页「日志」视图展示。内存态，重启清空。 */
@@ -1047,7 +1056,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     (tryAgentServices()?.config
       .ensureTestModel({
         provider: TEST_PROVIDER,
-        modelId: TEST_MODEL_ID,
+        // 路由模型 + 每个场景模型：模型名就是它测的内容（用户口径 2026-12-01）
+        modelId: testModelIds(),
         baseUrl: testModelBaseUrl(origin),
         apiKey: TEST_API_KEY,
       })

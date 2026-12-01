@@ -16,11 +16,16 @@ import { Plus, Search, Trash2, FolderPlus, House, Folder, Image as ImageIcon, Ch
 import { useUiComponentOutside } from '../composables/ui'
 import { useCanvasContextOrRender, type FeedbackService } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/canvas-data'
-import { listProjects, createProject, deleteProject, listCanvases, createCanvas, listAssets, type ProjectSummary, type AssetSummary } from '../composables/projectsApi'
+import {
+  listProjects, createProject, deleteProject, listCanvases, createCanvas, deleteCanvas, listAssets, createSeededCanvas,
+  type ProjectSummary, type AssetSummary,
+} from '../composables/projectsApi'
 import { applyAppTheme, clearLegacyThemeModeKey, loadAppSettings, saveThemeMode, watchCloudSettings } from '../composables/appTheme'
 import ProjectsTabsNav from './projects/ProjectsTabsNav.vue'
 import ProjectsTabsPanel from './projects/ProjectsTabsPanel.vue'
 import { activeProjectsTab, useProjectsTabs } from './projects/useProjectsPanels'
+import HomeView from './home/HomeView.vue'
+import { CASE_PROJECT_NAME, buildCaseGraph, buildPromptGraph, type HomeCase } from './home/homeCases'
 
 const router = useRouter()
 // 项目页在画布路由之外：当前仍走宿主单例取件，树内/树外都能拿到同一个组件。
@@ -35,12 +40,35 @@ const feedback = ctx.get<FeedbackService>('feedback')
 const notify = ctx.tryGet<NotifyContract>('notify')
 const projects = ref<ProjectSummary[]>([])
 const loading = ref(true)
+/** 首页动作进行中：按钮转圈 / 防止重复点出两张画布 */
+const creating = ref(false)
 const query = ref('')
 /** 左栏页签：首页 / 项目 / 资产（同一页里切换主区内容） */
-const nav = ref<'home' | 'projects' | 'assets'>('projects')
+const nav = ref<'home' | 'projects' | 'assets'>('home')
 /** 左栏插件页签（app.projects.tabs）：选中时主区整块换成插件页面。 */
 const pluginTabs = useProjectsTabs()
 const pluginTabId = ref('')
+/**
+ * 主区滚动容器。
+ *
+ * 首页、项目卡片和插件整页共用同一块主区；切页签时要把滚动位置收回顶部，
+ * 否则从首页案例墙滚到一半再点「项目 / 风格库」，会停在半截位置，
+ * 看起来像「点了没反应」（实测踩到）。
+ */
+const mainScroll = ref<HTMLElement | null>(null)
+function scrollMainToTop(): void {
+  const el = mainScroll.value
+  if (el) el.scrollTop = 0
+}
+/**
+ * 「灵感案例」项目里只放案例，不该混入用户在首页输入框建的作品。
+ *
+ * 用户写一句话开始创作，作品应该归到他自己的项目（默认项目）里；
+ * 案例墙建出来的才进「灵感案例」，方便以后一键清理。
+ */
+function isCaseProject(p: ProjectSummary): boolean {
+  return p.name === CASE_PROJECT_NAME
+}
 const activePluginTab = activeProjectsTab(pluginTabs, pluginTabId)
 const assets = ref<AssetSummary[]>([])
 /**
@@ -116,12 +144,14 @@ function switchNav(tab: 'home' | 'projects' | 'assets'): void {
   // 从插件页切回内置页：清掉插件选中态，主区才会回到项目 / 资产。
   pluginTabId.value = ''
   nav.value = tab
+  scrollMainToTop()
   if (tab === 'assets') void loadAssets()
 }
 
 /** 选中插件页签：左栏高亮换人，主区整页切换。 */
 function selectPluginTab(id: string): void {
   pluginTabId.value = id
+  scrollMainToTop()
 }
 
 /**
@@ -213,6 +243,86 @@ function dateOf(ts: number): string {
   const d = new Date(ts)
   const p = (n: number) => String(n).padStart(2, '0')
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+}
+
+/**
+ * 找「灵感案例」项目；没有就现建一个。
+ *
+ * 为什么单独一个项目：首页案例是「模板」，不该混进用户自己的项目列表里
+ * （用户建的项目要一眼能找到）。所有案例画布集中在这里，随时可以删。
+ */
+async function ensureCaseProject(): Promise<ProjectSummary> {
+  const hit = projects.value.find((p) => p.name === CASE_PROJECT_NAME)
+  if (hit) return hit
+  const made = await createProject(CASE_PROJECT_NAME)
+  projects.value = [...projects.value, made]
+  return made
+}
+
+/**
+ * 在「灵感案例」项目里新建一张画布，并把内容写进去，然后打开它。
+ *
+ * 写失败不打开空白画布：用户看到的就是「案例没建出来」，可以重试，
+ * 而不是进到一张什么都没有的画布、以为我们骗了他。
+ */
+async function openSeededCanvas(
+  name: string,
+  graph: { nodes: unknown[]; edges: unknown[] },
+  project: ProjectSummary,
+): Promise<void> {
+  const canvas = await createSeededCanvas(project.id, name, graph)
+  void router.push('/canvas/' + canvas.id)
+}
+
+/** 首页：点一个案例 → 建一张带提示词和示例图的画布 */
+async function openCase(item: HomeCase): Promise<void> {
+  if (creating.value) return
+  creating.value = true
+  try {
+    await openSeededCanvas(item.title, buildCaseGraph(item), await ensureCaseProject())
+  } catch (err) {
+    notify?.error('打开案例失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    creating.value = false
+  }
+}
+
+/** 首页：写一句话就开始 → 建一张只有提示词文本节点的画布 */
+async function startFromPrompt(text: string): Promise<void> {
+  if (creating.value) return
+  creating.value = true
+  try {
+    const title = text.length > 18 ? text.slice(0, 18) + '…' : text
+    // 用户自己的创作：进默认项目，不塞进「灵感案例」
+    const mine = projects.value.find((p) => p.id === 'default' && !isCaseProject(p))
+      ?? projects.value.find((p) => !isCaseProject(p))
+      ?? (await createProject('我的项目'))
+    if (!projects.value.some((p) => p.id === mine.id)) projects.value = [...projects.value, mine]
+    await openSeededCanvas(title, buildPromptGraph(text), mine)
+  } catch (err) {
+    notify?.error('开始创作失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    creating.value = false
+  }
+}
+
+/** 首页：空白画布 → 在当前（或默认）项目下建一张新画布 */
+async function startBlankCanvas(): Promise<void> {
+  if (creating.value) return
+  creating.value = true
+  try {
+    // 空白画布也归用户自己的第一个项目（案例项目只放案例）
+    const project = projects.value.find((p) => p.id === 'default' && !isCaseProject(p))
+      ?? projects.value.find((p) => !isCaseProject(p))
+      ?? (await listProjects()).find((p) => !isCaseProject(p))
+    if (!project) throw new Error('还没有项目')
+    const canvas = await createCanvas(project.id, '空白画布')
+    void router.push('/canvas/' + canvas.id)
+  } catch (err) {
+    notify?.error('新建画布失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    creating.value = false
+  }
 }
 </script>
 
@@ -379,19 +489,23 @@ function dateOf(ts: number): string {
     <!-- 主区 -->
     <main class="flex min-w-0 flex-1 flex-col">
       <header class="projects-head flex min-h-14 flex-none flex-wrap items-center gap-x-3 gap-y-2 px-6 py-2">
-        <Button variant="ghost" size="xs" class="justify-start gap-1 rounded-lg px-2 text-[13px] font-normal text-ink-dim" @click="goBack">
+        <!-- 首页就是起始页：没有「上一页」可退，按钮留着点了也没反应，所以只在别的页签显示 -->
+        <Button v-if="activePluginTab || nav !== 'home'" variant="ghost" size="xs" class="justify-start gap-1 rounded-lg px-2 text-[13px] font-normal text-ink-dim" @click="goBack">
           <ChevronLeft :size="15" class="flex-none" /> <span class="projects-label">返回</span>
         </Button>
-        <span class="h-4 w-px bg-line"></span>
+        <span v-if="activePluginTab || nav !== 'home'" class="h-4 w-px bg-line"></span>
         <strong class="projects-head-title text-[15px]">{{ pageTitle }}</strong>
-        <div v-if="!activePluginTab" class="projects-actions ml-auto flex flex-wrap items-center gap-2">
+        <!--
+          搜索 / 新建文件夹只在「项目」页签出现（用户 2026-12-01 标注：
+          这组按钮只在项目 tab 下才显示）。首页和资产页没有这两个动作，
+          留在那里只会让人以为点了没反应。
+          「回收站」已按同一条反馈删除：它没有对应的前台功能。
+        -->
+        <div v-if="!activePluginTab && nav === 'projects'" class="projects-actions ml-auto flex flex-wrap items-center gap-2">
           <label class="projects-search flex h-9 w-[240px] items-center gap-2 rounded-lg border border-line bg-veil px-3">
             <Search :size="15" class="flex-none text-ink-dim" />
             <Input v-model="query" class="h-full flex-1 border-0 bg-transparent px-0 focus-visible:ring-0" placeholder="搜索项目" aria-label="搜索项目" />
           </label>
-          <Button variant="outline" size="sm" class="h-9 gap-1.5 rounded-lg text-[13px] font-normal text-ink">
-            <Trash2 :size="14" class="flex-none" /> 回收站
-          </Button>
           <Button variant="outline" size="sm" class="h-9 gap-1.5 rounded-lg text-[13px] font-normal text-ink" @click="newProject">
             <FolderPlus :size="14" class="flex-none" /> 新建文件夹
           </Button>
@@ -405,7 +519,7 @@ function dateOf(ts: number): string {
       <!-- 插件整页：与内置页平级切换，不叠在项目卡片下面 -->
       <ProjectsTabsPanel v-if="activePluginTab" :tab="activePluginTab" />
 
-      <div v-else class="projects-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-10">
+      <div ref="mainScroll" v-else class="projects-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-10">
         <!-- 资产页签：生成产物 + 自己上传，统一列表 -->
         <div v-if="nav === 'assets'" class="project-grid">
           <div v-for="a in assets" :key="a.id" class="group/asset flex flex-col gap-2">
@@ -419,10 +533,16 @@ function dateOf(ts: number): string {
           <p v-if="assets.length === 0" class="project-grid-empty py-16 text-center text-[13px] text-ink/50">还没有资产。生成或上传之后会出现在这里。</p>
         </div>
 
-        <!-- 首页页签：欢迎语 -->
-        <div v-else-if="nav === 'home'" class="py-12">
-          <p class="text-center text-[13px] text-ink/60">欢迎使用 Plume。选「项目」开始创作，或「资产」查看生成与上传的素材。</p>
-        </div>
+        <!-- 首页页签：真正的创作入口 + 灵感案例墙 -->
+        <HomeView
+          v-else-if="nav === 'home'"
+          :busy="creating"
+          @create="startFromPrompt"
+          @new-project="newProject"
+          @new-canvas="startBlankCanvas"
+          @open-library="pluginTabId = 'style-library/projects-style-tab'"
+          @open-case="openCase"
+        />
 
         <!-- 项目页签 -->
         <div v-else class="project-grid">
@@ -468,7 +588,6 @@ function dateOf(ts: number): string {
 
         <p v-if="nav === 'projects' && loading" class="py-16 text-center text-[13px] text-ink/50">正在读取项目…</p>
         <p v-else-if="nav === 'projects' && projects.length === 0" class="py-16 text-center text-[13px] text-ink/50">还没有项目，点「新建项目」开始。</p>
-        <p v-else-if="nav === 'projects'" class="py-10 text-center text-[12px] text-ink-dim">没有更多了</p>
 
       </div>
     </main>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ViewService, STARTUP_FOCUS_PADDING } from '../viewService'
+import { ViewService, STARTUP_FOCUS_PADDING, STARTUP_MAX_ZOOM } from '../viewService'
 import { NodeLayoutService } from '../../layout/nodeLayout'
 import { NodeStore } from '@plume-canvas/canvas-data'
 
@@ -229,5 +229,23 @@ describe('view · 全部节点取景（focusAll）', () => {
     store.registerType({ type: 'ghost', label: '未量测', defaultSize: { w: 0, h: 0 } })
     store.addNodes([{ type: 'ghost', position: { x: 0, y: 0 }, id: 'g' }])
     expect(new ViewService({ nodeStore: store }).solveStartupViewport({ w: 1200, h: 800 })).toBeUndefined()
+  })
+
+  /**
+   * 单张小卡片不能放大到夸张：首页「一句话开始创作」只建一个文本节点，
+   * 若按整块画布适配会到 ~190%，用户像看到一张巨幅白卡。
+   */
+  it('solveStartupViewport：只有一张小卡片时缩放不超过 STARTUP_MAX_ZOOM', () => {
+    const store = new NodeStore()
+    store.registerType({ type: 'note', label: '卡片', defaultSize: { w: 340, h: 190 } })
+    store.addNodes([{ type: 'note', position: { x: 160, y: 140 }, id: 'n1' }])
+    const plan = new ViewService({ nodeStore: store }).solveStartupViewport({ w: 1280, h: 720 })
+    expect(plan).toBeDefined()
+    expect(plan!.zoom).toBeLessThanOrEqual(STARTUP_MAX_ZOOM)
+    // 仍然居中：卡片中心落在视口中心附近
+    const cx = (160 + 170) * plan!.zoom + plan!.x
+    const cy = (140 + 95) * plan!.zoom + plan!.y
+    expect(Math.abs(cx - 640)).toBeLessThan(2)
+    expect(Math.abs(cy - 360)).toBeLessThan(40)
   })
 })

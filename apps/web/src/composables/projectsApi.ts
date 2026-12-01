@@ -92,6 +92,42 @@ export async function deleteCanvas(id: string): Promise<void> {
   await req('/api/canvases/' + id, { method: 'DELETE' })
 }
 
+/**
+ * 整包写一张画布的节点与边（首页「一句话开始创作」与案例墙用）。
+ *
+ * 为什么走整包 PUT 而不是增量口：首页建出来的是一张**新画布**，
+ * 「以这份为准」正好对应整包语义；后台会连同 revision 一起提交。
+ */
+export async function writeCanvasGraph(
+  id: string,
+  graph: { nodes: unknown[]; edges: unknown[] },
+): Promise<void> {
+  await req('/api/canvases/' + id, json('PUT', graph))
+}
+
+/**
+ * 把一张画布写进指定项目（首页「灵感案例」用）。
+ *
+ * 为什么单独一条：画布建好后，索引里的归属由后台的 projects.json 决定，
+ * 整包 PUT 改不了项目归属。这里复用「新建画布 + 整包写内容」两步，
+ * 让案例始终落在「灵感案例」项目里，不混进用户自己的项目。
+ */
+export async function createSeededCanvas(
+  projectId: string,
+  name: string,
+  graph: { nodes: unknown[]; edges: unknown[] },
+): Promise<CanvasSummary> {
+  const canvas = await createCanvas(projectId, name)
+  try {
+    await writeCanvasGraph(canvas.id, graph)
+  } catch (err) {
+    // 内容没写进去：把空壳删掉，别在案例项目里留一张只有标题的空白画布
+    await deleteCanvas(canvas.id).catch(() => undefined)
+    throw err
+  }
+  return canvas
+}
+
 // ==================== 资产 ====================
 export async function listAssets(): Promise<AssetSummary[]> {
   return (await req<{ assets: AssetSummary[] }>('/api/assets')).assets ?? []

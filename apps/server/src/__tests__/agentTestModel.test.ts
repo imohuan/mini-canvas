@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server'
 import { fakeReplyFor, sseBodyFor, TEST_PROVIDER, TEST_MODEL_ID, testModelBaseUrl } from '@plume-canvas/plugin-agent/server/agent/testModel.js'
+import { TEST_SCENARIOS } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
 
 let dir: string
 let srv: CloudServer
@@ -119,5 +120,13 @@ describe('自动登记 test模型', () => {
     expect(m.modelId).toBe(TEST_MODEL_ID)
     expect(m.hasKey).toBe(true)
     expect(String(m.baseUrl)).toBe(testModelBaseUrl('http://127.0.0.1:8865'))
+  })
+
+  it('每个场景也登记成独立模型：模型名就是它测的内容（用户口径 2026-12-01）', async () => {
+    const cfg = await call('GET', '/api/agent/config')
+    const ids = cfg.json.models
+      .filter((x: { provider: string }) => x.provider === TEST_PROVIDER)
+      .map((x: { modelId: string }) => x.modelId)
+    for (const s of TEST_SCENARIOS) expect(ids).toContain(s.name)
   })
 })

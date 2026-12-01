@@ -28,6 +28,15 @@ export type FocusTarget = string[] | 'selection' | 'all'
  */
 export const STARTUP_FOCUS_PADDING = 48
 
+/**
+ * 启动构图的最大放大倍数。
+ *
+ * 为什么要有上限：画布只有一张小卡片时（比如首页「一句话开始创作」新建的单个文本节点），
+ * 「把内容适配进整块画布」会把它放大到 190% 以上 —— 用户第一眼看到一张巨大的白卡，
+ * 以为画布坏了。上限 1.25 让少量内容保持接近 1:1 的观感，大片内容仍正常缩小适配。
+ */
+export const STARTUP_MAX_ZOOM = 1.25
+
 export interface ViewServiceDeps {
   nodeStore: NodeStore
   layout?: NodeLayoutService
@@ -286,6 +295,7 @@ export class ViewService {
       includeBars: 'both',
       includeNodeTopBar: true,
       animate: false,
+      maxZoom: STARTUP_MAX_ZOOM,
       ...opts,
     }, hostSize)
   }
