@@ -25,10 +25,13 @@ api.reportHeight()     // 立刻重量一次高度
 `onContext` 收到的上下文：
 
 ```js
-{ type, values, params, actionId, model, nodeType, disabled, theme }
+{ type, values, params, actionId, model, nodeType, disabled, theme, labels }
 ```
 
-- `values` 是当前参数值，`params` 是这个动作的 `fields` 定义。
+- `values` 是当前参数值，`params` 是这个动作的 `fields` 定义，
+  `labels` 是每个参数当前的显示文案（有 `options` 就用 label，否则原样）。
+- `type` 是 `canvas:panel:init` 或 `canvas:panel:update`：
+  第一次是 init，之后参数在别处被改（切预设、开始生成）会再推一次 update。
 - `theme` 是宿主读出来的真实色值（`panel / ink / inkDim / line / accent / chip / danger / radius / font / dark`），
   桥接脚本已经把它写成 CSS 变量，面板里直接 `var(--ui-ink)` 就能跟随主题。
 - 面板外部参数被改（切预设、开始生成）时会再推一次 `canvas:panel:update`，
@@ -45,6 +48,8 @@ api.reportHeight()     // 立刻重量一次高度
 4. 面板拿不到 Node，也没有额外网络能力；它只负责画界面和改参数，真活留给 `submit`。
 5. 按钮要有自己的选中态（`.on` 之类）。`setValues` 只是通知宿主，
    宿主回推 `update` 之前界面得自己先变，不然点了像没反应。
+6. `<?xml` / `<script` 里出现 `</script>` 会把标签提前闭合，需要拆开写
+   （例如 `'</scr' + 'ipt>'`）。整个 HTML 用数组 join 拼比模板字符串好读。
 
 ## 一个最小面板
 

@@ -245,6 +245,7 @@ cp packages/plugins/plugin-bottom-bar/scripts/watch.mjs packages/plugins/<你的
 - 正式文档（最新功能与用法）：`apps/docs/`
 - 文档站自己的入口：`apps/docs/AGENTS.md`（哪类文档放哪、常见主题先读哪篇）
 - 热重载 / 插件调试：`apps/docs/plugins/hot-reload.md`
+- 热重载调试技能：`.codex/skills/hot-reload-debug/SKILL.md`（要动手调插件时照着做）
 - 开发过程文档（计划、调研、排障、历史）：`backup/docs-2026-11-03/`
 - 新问题整理：`docs/问题整理/`
 - 问题整理技能：`.codex/skills/issue-briefing/SKILL.md`

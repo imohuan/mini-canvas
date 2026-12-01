@@ -26,13 +26,14 @@
 只是输入不同：一个是你写的 `icon`，一个是动作的 `title`。
 所以「豆包 Seedance」这几个字，写在 `icon` 里、或写在标题里，认出来的是同一个图标。
 
-四层，全部收在 `packages/plugins/plugin-bottom-bar/src/node-bottom-bar/actionIcon.ts`
+五层，全部收在 `packages/plugins/plugin-bottom-bar/src/node-bottom-bar/actionIcon.ts`
 的 `resolveActionIcon()`：
 
 1. `icon` 是 SVG 或 Base64 → 直接用（tone 记成 `custom`）。
 2. `icon` 是能认出来的名字 → 用那个平台的图标。
 3. 动作标题能认出平台 → 用那个平台的图标。
-4. 都不行 → 按节点类型给通用图形（图片 / 视频 / 音频 / 文本）。
+4. 动作没写、标题也猜不出 → 用 **provider 自己声明的 `icon`** 兜底（SVG / Base64）。
+5. 还不行 → 按节点类型给通用图形（图片 / 视频 / 音频 / 文本）。
 
 几个必须知道的边界：
 
@@ -43,6 +44,7 @@
 3. **SVG 会先过安全校验**：必须有 `viewBox`（或 `width`）；含 `<script>`、
    `<foreignObject>`、`on*=`、`javascript:` 的一律拒绝，然后回落到第 3 步。
    没有 `viewBox` 也会被拒 —— 换到 14px 的格子里会按原始像素乱放。
+   前面带 XML 声明（`<?xml …?>`）是允许的，图形从第一个 `<svg` 开始算。
 4. **Base64 只认 5 种 MIME**：`png` / `jpeg` / `webp` / `gif` / `svg+xml`。
    写 `image/bmp` 之类会被拒，回落标题猜测。
 

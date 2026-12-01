@@ -1,15 +1,29 @@
 ---
 name: write-provider
-description: 写或修改 plume-canvas 的后台 provider（数据根下的 providers 目录里丢一个 js 文件）时使用。覆盖单文件限制、只能用 Node 内置模块、必须导出 id/actions/submit，以及底栏动作的字段、图标、预设和 HTML 面板。前端插件开发不走这份。
+description: 写或修改 plume-canvas 后台 provider（<数据根>/providers/ 里丢一个 .js 文件）时使用。覆盖平台与模型的名称、描述、图标，参数控件、预设与 HTML 面板，同步完成 / 异步轮询 / 取消 / 进度显示，配置项与多账号，以及写完之后怎么自测。前端插件开发不走这份。
 ---
 
 # 写一个后台 provider
 
-一句话：往 `<数据根>/providers/` 丢一个 `.js` 文件，后台几秒内自动装载。
-它的 `actions` 会直接出现在画布底栏的模型下拉里，前端一行都不用改。
+一句话：往 `<数据根>/providers/` 丢一个 `.js` 文件，后台 3 秒内自动装载。
+它的 `actions` 直接出现在画布底栏的模型下拉里，**前端一行都不用改**。
 
-默认数据根是启动目录下的 `.plume`，所以一般是 `.plume/providers/`。
+默认数据根是启动目录下的 `.plume`，所以最常见的位置是 `.plume/providers/`。
 目录不存在就自己建：缺目录等于「没有 provider」，不报错，也不影响启动。
+
+## 先走完这五步
+
+1. **问清三件事**：平台叫什么、接哪个接口、模型是同步返回还是异步任务。
+2. **照 [references/example-provider.js](./references/example-provider.js) 起步**，
+   先用同步回显跑通（能生成、能显示、图标和参数都在）。
+3. **再接真实接口**。异步的照 [references/execution.md](./references/execution.md) 写
+   `submit` / `poll` / `cancel`。
+4. **补名字、描述、图标**。模型标题和图标决定用户能不能在下拉里找到它，
+   按 [references/naming-and-icons.md](./references/naming-and-icons.md) 写。
+5. **自测**：跑 [scripts/check-provider.mjs](./scripts/check-provider.mjs)，
+   再按本文最后一节在真实画布里逐项看一遍。
+
+要一次看全所有能力，读 [references/demo-provider.js](./references/demo-provider.js)。
 
 ## 四条硬要求
 
@@ -32,186 +46,176 @@ description: 写或修改 plume-canvas 的后台 provider（数据根下的 prov
 - 同 `provider.id` 后加载的覆盖先前的；`action.id` 全局唯一，同名动作后注册的覆盖。
 - 校验只看三样：`id` 是非空字符串、`actions` 是数组、`submit` 是函数，
   且每个 action 有字符串 `id`。**不校验 `title`**，但缺了前端会显示空白。
+- 删除的文件名会记进 `deletedFiles`，重启不会再从随包默认平台里补回来。
 
-## 契约
-
-### 先声明配置项（`config`）
-
-平台自己的名字、介绍、图标与 `id` / `config` **同级**直接写：
+## 最小可用骨架
 
 ```js
-const provider = {
-  id: 'token01',
-  title: 'Token01 中转站',
-  description: 'New API 中转站，提供文本 / 图片 / 音频 / 视频',
-  icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>',
-  config: [ /* … */ ],
-}
-```
-
-`icon` 支持 SVG 字符串、`data:image/...;base64,...`、或图标名；没写就用平台名首字母兜底。
-它有两个用途：① 平台管理列表显示；② 该平台模型的**兜底图标**（动作图标、品牌图标都认不出时用你写的这个）。
-
-平台要填的后台地址、API Key 这类东西，写进 `export const config`：
-
-```js
-export const config = [
-  { key: 'baseUrl', label: '服务地址', type: 'string', default: 'http://localhost:8033',
-    placeholder: 'http://localhost:8033', description: '留空 = 用默认地址。' },
-  { key: 'apiKey', label: 'API Key', type: 'secret', description: '开了鉴权才需要。' },
-]
-```
-
-`type` 六选一：`string` / `text` / `number` / `boolean` / `select`（配 `options`）/ `secret`。
-声明了它，**设置 → 集成 → 平台**会自动按这几个字段画出配置表单，一个账号一张；
-`secret` 只存服务端，回给界面的是掩码（原样保存回来不会覆盖真值）。
-
-### 运行时怎么读到配置
-
-装载器会在你的源码前面注入一个常量 `__mcProviderConfig`：
-
-```js
-const cfg = typeof __mcProviderConfig === 'undefined' ? null : __mcProviderConfig
-// cfg.accounts : [{ id, name?, values }]   全部账号（一个平台可以有多个号）
-// cfg.values   : 第一个账号的 values       单账号场景最常用
-// cfg.byId     : { 账号id → values }       按名字取
-```
-
-读值要带默认值兜底；没配过时它是空结构而不是不存在。多个账号就从 `input.values.__accountId`
-选号（界面上多账号的下拉会把这个键带上），取不到再回落到 `cfg.values`。
-**不要**把密钥写死在源码里，也不要每次调用都重读文件。
-
-`cfg.defaultId` 是管理页里标了「默认」的账号 id —— 用户没选号时用它。
-
-### 配置文件长什么样（知道这个才好排查）
-
-`<数据根>/providers-config.json` 里配置是**平铺的点分隔 key**，跟账号无关的只有一份：
-
-```json
-{
-  "config": {
-    "token01.baseUrl": "https://token01.net",
-    "token01.apiKey.[0]": "sk-第一个号",
-    "token01.apiKey.[1]": "sk-第二个号"
-  },
-  "platforms": {
-    "token01": { "accounts": [
-      { "id": "main", "name": "主号", "default": true },
-      { "id": "backup", "name": "备用" }
-    ] }
-  },
-  "defaults": { "图片": "web2api:doubao-image-seedream45" }
-}
-```
-
-- `pid.field` = 平台通用（所有账号共用一份）；
-- `pid.field.[n]` = 第 n 个账号；读的时候按同前缀聚成数组；某个账号没写就沿用通用值；
-- 字段名（`apiKey`）就是你在 `config[]` 里声明的 `key`。
-
-```js
-const provider = {
+// 文件：<数据根>/providers/my-provider.js
+export default {
   id: 'my-provider',
-  actions: [{ id: 'my:do-thing', title: '我的动作' }],
-  async submit(action, input) {},
-  async poll(taskId, action) {},
-  async cancel(taskId, action) {},
+  title: '我的平台',
+  description: '一句话说清这个平台能生成什么',
+  icon: 'doubao',
+  config: [
+    { key: 'baseUrl', label: '服务地址', type: 'string', default: 'http://localhost:8033',
+      description: '留空 = 用默认地址。' },
+    { key: 'apiKey', label: 'API Key', type: 'secret', description: '开了鉴权才需要。' },
+  ],
+  actions: [
+    {
+      id: 'my-provider:image',
+      title: '我的模型 1.0',
+      description: '一句人话说明这个模型擅长什么、有什么限制',
+      group: '我的平台 · 图片',
+      nodeTypes: ['image'],
+      needsPrompt: true,
+      order: 100,
+    },
+  ],
+  async submit() {
+    return { done: true, text: '接通了' }
+  },
 }
-export default provider
 ```
 
-`submit` 有三种返回：
+## 平台和模型分别写什么
+
+| 写在哪 | 字段 | 作用 |
+| --- | --- | --- |
+| provider | `title` / `description` / `icon` | 「设置 → 集成 → 平台」里的平台卡片，也是模型图标的兜底 |
+| action | `title` / `description` / `icon` | 底栏下拉里的模型行 |
+| action | `group` / `order` | 下拉行的副标题、下拉里的排序 |
+| action | `nodeTypes` | 只在图片 / 视频 / 音频 / 文本节点上出现；省略 = 都适用 |
+
+名字和图标是最容易做错的一步：标题太长会被截断，图标写错会悄悄回落成通用图。
+具体口径、能写哪些图标名、怎么写 SVG / Base64，见
+[references/naming-and-icons.md](./references/naming-and-icons.md)。
+
+## 配置项与多账号
+
+平台要填的地址、密钥写进 `config`，设置页会按这个数组自动画表单，一个账号一张：
+
+```js
+config: [
+  { key: 'baseUrl', label: '服务地址', type: 'string', default: 'http://localhost:8033' },
+  { key: 'mode', label: '模式', type: 'select', default: 'fast',
+    options: [{ label: '快速', value: 'fast' }, { label: '精细', value: 'slow' }] },
+  { key: 'apiKey', label: 'API Key', type: 'secret' },
+],
+```
+
+`type` 六选一：`string` / `text` / `number` / `boolean` / `select` / `secret`。
+`secret` 只存服务端，回给界面的是掩码，原样保存回来不会覆盖真值。
+
+运行时从装载器注入的 `__mcProviderConfig` 读值，键是 `config[].key`：
+
+```js
+const cfg = typeof __mcProviderConfig === 'undefined'
+  ? { accounts: [], values: {}, byId: {}, defaultId: '' }
+  : __mcProviderConfig
+```
+
+多账号时按 `input.values.__accountId` 选号，取不到再用 `cfg.defaultId`。
+完整读写规则、`providers-config.json` 的形状、密钥掩码行为见
+[references/config-and-accounts.md](./references/config-and-accounts.md)。
+
+## 同步、异步、进度
+
+`submit` 必须返回三种之一：
 
 - `{ done: true, urls?, text? }` —— 同步做完，立刻终态。
-- `{ taskId }` —— 异步，之后进轮询。
+- `{ taskId }` —— 异步，之后每 `pollIntervalMs` 进一次 `poll`。
 - `{ error: '原因' }` —— 直接失败。
 
-`poll` 每拍返回：
+`poll` 每拍返回 `{ status, progress?, message?, value?, suffix?, progressText?, tail?, partialText?, stats?, waiting?, urls?, text?, error? }`。
+三个最容易写错的点：
 
-```js
-{ status: 'running' | 'done' | 'error', progress?, message?, urls?, text?, error?, waiting? }
-```
+1. **大数字用 `value` + `suffix`**，`progress` 只画 0–100 的进度条。
+   token 数要写 `value: 1234, suffix: 'tokens'`，写到 `progress` 会被夹到 100。
+2. **等人时标 `waiting: true`**（验证码、扫码），这一拍耗掉的时间不计入超时。
+3. **异步必须声明 `cancel`** 才能出现「取消」按钮；只写函数不声明，按钮不会画出来。
 
-- 默认 1500ms 问一次、总超时 5 分钟；动作上写 `pollIntervalMs` / `pollTimeoutMs` 可覆盖。
-- `waiting: true` 表示「在等人」（等验证码之类），这一拍耗掉的时间不计入超时预算。
-- `poll` 抛异常会被收成失败，不会留下永远 running 的任务。
-- `submit` 必须给三种返回之一。返回空对象 `{}` 时后台会拿 `undefined` 当 taskId 去 poll，
-  一直问到超时才失败；返回 `undefined` 或直接抛错会立刻判失败。
+返回空对象 `{}` 会被当成 `taskId: undefined` 一直问到超时；
+返回 `undefined` 或直接抛错会立刻判失败。
+
+默认 1500ms 问一次、总超时 5 分钟，动作上写 `pollIntervalMs` / `pollTimeoutMs` 可覆盖
+（长视频通常 1500–3000ms / 10 分钟）。细节与完整示例见
+[references/execution.md](./references/execution.md)。
+
+## 提示词和素材怎么拿
 
 `input` 的字段：`canvasId`、`nodeId`、`actionId`、`prompts`、`values`、`resources`。
-`prompts` 是分段数组：`{ type: 'tag', value: '<资源 id>' }` 表示引用某个资源，
-`{ type: 'prompt', value: '文字' }` 是普通文字；顺序就是输入框里的顺序。
-要显示名字就从 `resources[]` 里按同一个 `id` 找 `name`（每个资源都带 `id` 与 `name`）。
-`resources[].url` 在提交前已被宿主解析成 data URL（或绝对地址），可以直接拿字节用；
-`kind` 是 `image` / `video` / `audio` / `text`，文本素材内容在 `value`。
 
-产物 `urls` 给 data URL 或可下载的绝对地址都行。后台会先把字节收进本画布资源目录，
-再按节点类型写回 `imageUrl` / `videoUrl` / `audioUrl`。跨机器时优先给 data URL。
+- `prompts` 是分段数组：`{ type: 'tag', value: '<资源 id>' }` 表示引用某个资源，
+  `{ type: 'prompt', value: '文字' }` 是普通文字；顺序就是输入框里的顺序。
+  **没有 `input.prompt` 这个字段**，要自己把分段拼起来。
+- `resources[].url` 在提交前已被宿主解析成 data URL（或绝对地址），可以直接取字节；
+  `kind` 是 `image` / `video` / `audio` / `text`，文本素材内容在 `value`。
+- 要显示素材名字，从 `resources[]` 里按同一个 `id` 找 `name`。
 
-## actions 里前端真能看到的字段
+拼提示词的标准写法（把 tag 换成 `@图片1` 这类平台认的编号）见
+[references/execution.md](./references/execution.md) 的「拼提示词」一节。
 
-底栏只搬这些：`id / title / description / icon / group / order / needsPrompt /
-promptBinding / fields / templates / panelHtml / nodeTypes / pollIntervalMs /
-pollTimeoutMs / externalRunState`。写别的一律到不了前端（历史上 `icon`、
-`templates`、`panelHtml` 就是这样被静默丢掉的）。
+## 参数控件、预设、HTML 面板
 
-- `icon`：三种写法都行 —— SVG 字符串、`data:image/...;base64,...`、或**图标名**。
-图标名可以是平台 key（`seedance` / `volcengine` / `kling` / `doubao`…）或者中文名 /
-  关键字（`火山引擎`、`可灵`），会做模糊匹配。**不用背清单**：
-  `GET /api/agent/icons` 列出全部平台与别名，`GET /api/agent/icons/<你的写法>`
-  直接告诉你认不认得出（认不出回 `matched: false`，不是报错）。详见
-  [references/icon-names.md](./references/icon-names.md)；
-  完整判定顺序、三处消费点、尺寸规则见
-  [references/icon-resolution.md](./references/icon-resolution.md)。
-- `needsPrompt`：要不要底栏那个大输入框（默认不要）。
-- `promptBinding: 'text'`：输入框直接绑文本节点的 `data.text`。
-- `nodeTypes: ['image'|'video'|'audio']`：只在对应节点上出现；省略 = 都适用。
-- `order`：小的排前面。
-- `fields`：可视化参数。每项 `{ key, label, description?, type, default, options?, min?, max?, step?, unit?, columns?, kind? }`。
-  `description` 写一句人话解释这个参数干什么用，前端会显示出来
-  （下拉在展开的列表顶部，网格/滑块在标题下，文本/数字/开关在控件下）。
-  **`type` 是主体**，5 个值覆盖常规需求：`select` / `grid`（按钮网格）/ `number`
-  （滑块或输入框）/ `string` / `boolean`。**`kind` 只剩 `ratio` 一个**，专给基础控件
-  画不出来的比例网格。每种写法画成什么、`columns` 怎么用，见
-  [references/params-and-kinds.md](./references/params-and-kinds.md)。
-  注意 `kind: 'style'` 会被底栏整条过滤掉，写了也不显示。
-- `templates`：预设。`{ id, name, prompt, values?, description?, forTools? }`，
-  `values` 的键就是 `fields` 里的 `key`，选中预设时连参数一起填。
-- `panelHtml`：自带一段 HTML 面板，替代 `fields` 的内置控件。写法见
-  [references/panel-html.md](./references/panel-html.md)。
+- `fields` 每一项是 `{ key, label, description?, type, default, options?, min?, max?, step?, unit?, columns?, kind? }`。
+  `type` 是主体，五个值够用：`select` / `grid` / `number` / `string` / `boolean`。
+  `kind` 只剩一个 `ratio`（按真实宽高比画的网格）。
+- `description` 会显示出来，写一句人话解释这个参数干什么、推荐值是什么。
+- `templates` 是预设，选中时连提示词带参数一起填。
+- `panelHtml` 用自带 HTML 顶替参数控件，跑在沙箱 iframe 里。
+
+每种控件画成什么样、`columns` 怎么排、`kind: 'style'` 为什么会被过滤，见
+[references/fields-and-panels.md](./references/fields-and-panels.md) 与
+[references/panel-html.md](./references/panel-html.md)。
 
 ## 写完怎么验
 
-1. 文件放进 `<数据根>/providers/`。
-2. 等 3 秒，后台日志应出现 `provider 目录已变更，动作清单更新为 N 项`。
-3. 请求 `GET http://127.0.0.1:<端口>/api/actions`，能搜到自己的 `action.id`。
+1. 先跑静态检查（会提示语法错误、字段名写错、图标名认不出、旧字段写法）：
+
+   ```bash
+   node .codex/skills/write-provider/scripts/check-provider.mjs <你的 provider.js>
+   ```
+
+2. 文件放进 `<数据根>/providers/`，等 3 秒，后台日志应出现
+   `provider 目录已变更，动作清单更新为 N 项`。
+3. 请求 `GET http://127.0.0.1:8865/api/actions`，能搜到自己的 `action.id`。
 4. 日志里出现 `provider 加载失败 <文件>：<原因>`，就是语法错了或没通过校验。
-5. `icon` 想写平台名时，先用 `GET /api/agent/icons/<写法>` 确认认不认得出。
-6. 再回画布底栏下拉里确认动作、图标、参数控件都在（触发器和列表每一行都要看）。
+5. `icon` 想写平台名时，先用 `GET /api/agent/icons/<写法>` 确认 `matched: true`。
+6. 回画布底栏下拉里逐项看：**触发器和列表每一行都要看**，再切到分栏视图看一遍；
+   亮色 / 暗色各看一次。
+7. 同步动作看产物是否落到节点上；异步动作看进度数字会不会跳动、
+   「取消」按钮是否只在该出现的动作上出现。
 
-## 图标怎么显示
+## 常见故障
 
-图标出现在三处：底栏触发器、下拉的**每一行**、预设弹窗的模型选择器。
-三处共用 `resolveActionIcon` 一份判定，所以不会出现「触发器有图标、列表里是兜底」。
+| 现象 | 先查什么 |
+| --- | --- |
+| 下拉里没有这个模型 | 日志有没有加载失败；`action.id` 是否和 `GET /api/actions` 一致 |
+| 模型行是空白标题 | `action.title` 漏了（校验不查它，但前端要显示） |
+| 图标是通用图 | 图标名认不出，或 SVG 缺 `viewBox`；用 `/api/agent/icons/<写法>` 查 |
+| 参数控件不出现 | 写了旧 `kind`（如 `'style'` 会被整条过滤），改用 `type` |
+| 进度一直 0% | `poll` 返回了空对象，或 `progress` 没给；首帧可用 `progressDisplay` 定口径 |
+| 任务永远 running 到超时 | `submit` 返回空对象；检查每条分支都返回三种之一 |
+| 点了取消没反应 | 动作上没声明 `cancel`；`/api/actions` 里 `cancellable` 应为 true |
+| 提示词是空的 | 读了 `input.prompt`；改成遍历 `input.prompts` 拼字符串 |
+| 跨机器图片裂开 | 返回了对方服务器地址；优先返回 data URL |
 
-判定四层，命中就停：你的 `icon`（SVG / Base64）→ `icon` 写成的图标名 →
-按动作标题猜平台 → 按节点类型兜底。
+## 装到别的项目
 
-两个容易踩的点：
+本目录就是标准 Agent Skill，可以直接用 `npx skills` 安装：
 
-1. `icon` 只影响显示，**不影响分组和搜索** —— 分栏左栏的平台分组仍按标题认。
-2. `<svg>` 和 `<img>` 的尺寸规则成对写；只写 `svg` 时 Base64 图标会按原始像素画，
-   1×1 的图就是一块空白。
+```bash
+# 从仓库安装（默认装到当前项目）
+npx skills add imohuan/mini-canvas --skill write-provider
 
-「有哪些图标可写、这个写法认不认得出」不用记，查后台：
-`GET /api/agent/icons` 与 `GET /api/agent/icons/<写法>`。
+# 装成全局，所有项目都能用
+npx skills add imohuan/mini-canvas --skill write-provider -g
 
-细节（返回的 `{ tone, svg }` 是什么、三处消费点在哪、各容器多少像素、怎么写自测）见
-[references/icon-resolution.md](./references/icon-resolution.md)。
+# 先看看仓库里有哪些技能
+npx skills add imohuan/mini-canvas --list
+```
 
-## 示例
-
-- [references/example-provider.js](./references/example-provider.js)：最小可跑，同步 + 异步两个动作。
-- [references/demo-provider.js](./references/demo-provider.js)：全功能演示，覆盖 5 种基础
-  控件（含 `columns` 的三种排版）、`kind:ratio`、两种图标写法、预设、HTML 面板、
-  异步轮询（含 `waiting`）与取消，
-  并真的生成 PNG 产物。
+本地改完想先试装，把来源换成目录：`npx skills add ./.codex/skills/write-provider`。
+细节见 [references/install-with-skills-cli.md](./references/install-with-skills-cli.md)。

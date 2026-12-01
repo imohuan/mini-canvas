@@ -12,8 +12,25 @@ import { randomUUID } from 'node:crypto'
 /** 内存里放异步任务的进度（进程重启就丢，示例够用；真做事应换成外部任务的 id） */
 const jobs = new Map()
 
+/**
+ * 输入框 → 纯文本。
+ *
+ * 注意 input.prompts 是分段数组（tag 表示引用素材，prompt 表示普通文字），
+ * 没有 input.prompt 这个字段；只读文字段就够本示例用了。
+ */
+function promptOf(input) {
+  return (input.prompts || [])
+    .filter((s) => s && s.type === 'prompt' && typeof s.value === 'string')
+    .map((s) => s.value)
+    .join('')
+    .trim()
+}
+
 const provider = {
   id: 'skill-example',
+  title: '示例平台',
+  description: '最小可跑的 provider：一个同步动作，一个异步三步动作',
+  icon: 'custom',
   actions: [
     {
       id: 'skill:echo',
@@ -65,7 +82,7 @@ const provider = {
       return {
         done: true,
         text: '收到：ratio=' + (v.ratio ?? '-') + ' count=' + (v.count ?? '-') +
-          ' prompt=' + (input.prompt || '（空）'),
+          ' prompt=' + (promptOf(input) || '（空）'),
       }
     }
     const taskId = randomUUID()

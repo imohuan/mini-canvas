@@ -108,8 +108,22 @@ function summarize(action, input) {
     const opt = (f.options || []).find((o) => o.value === raw)
     parts.push((f.label || f.key) + '=' + (opt ? opt.label : String(raw)))
   }
-  const prompt = (input.prompt || '').trim()
+  const prompt = promptOf(input)
   return (parts.length ? parts.join(' · ') : '（没有参数）') + (prompt ? ' ｜ 提示词=' + prompt : '')
+}
+
+/**
+ * 输入框 → 纯文本。
+ *
+ * input.prompts 是分段数组（tag 引用素材，prompt 是普通文字），
+ * 没有 input.prompt 这个字段 —— 这里只取文字段，素材引用交给各自的真实接口处理。
+ */
+function promptOf(input) {
+  return (input.prompts || [])
+    .filter((s) => s && s.type === 'prompt' && typeof s.value === 'string')
+    .map((s) => s.value)
+    .join('')
+    .trim()
 }
 
 // ============================== 面板 HTML ==============================
@@ -266,6 +280,9 @@ const jobs = new Map()
 
 const provider = {
   id: 'demo-skill-full',
+  title: '演示平台 · 全功能',
+  description: 'provider 能力全集：参数、面板、同步 / 异步、waiting、取消',
+  icon: 'custom',
   actions: [
     // ---------------------------------------------------------------
     // 1. 全部参数类型 + 全部 kind
@@ -274,7 +291,7 @@ const provider = {
       id: 'full:all-params',
       title: '演示 · 全部参数与 kind',
       description:
-        '一次展示 4 种控件和 12 个 kind 的渲染差异。改完点发送，产物是一张按比例生成的 PNG。',
+        '一次展示 5 种基础控件和 kind:ratio 的渲染差异。改完点发送，产物是一张按比例生成的 PNG。',
       group: '演示 · 全功能',
       nodeTypes: ['image', 'video'],
       needsPrompt: true,
@@ -293,7 +310,6 @@ const provider = {
             quality: 'uhd',
             resolution: '4k',
             count: '2',
-            camera: 'push',
           },
         },
         {
@@ -308,7 +324,7 @@ const provider = {
           name: '宽银幕剧照',
           description: '21:9 + 环绕运镜',
           prompt: '宽银幕电影剧照，逆光，浅景深。',
-          values: { ratio: '21:9', resolution: '4k', camera: 'orbit', speed: 1.2 },
+          values: { ratio: '21:9', resolution: '4k', speed: 1.2 },
         },
       ],
       fields: [
@@ -523,7 +539,7 @@ const provider = {
     // ---------------------------------------------------------------
     {
       id: 'full:panel-with-prompt',
-      title: '演示 · HTML 面板（带输入框）',
+      title: '演示 · 面板带输入框',
       description: 'panelHtml 顶替默认参数控件，输入框保留在下面。面板与宿主通过 postMessage 同步 values。',
       group: '演示 · 全功能',
       nodeTypes: ['image', 'video'],
@@ -589,7 +605,7 @@ const provider = {
     // ---------------------------------------------------------------
     {
       id: 'full:panel-inline',
-      title: '演示 · HTML 面板（无输入框）',
+      title: '演示 · 面板无输入框',
       description: 'needsPrompt: false，面板直接占底栏输入框的位置，自己带「开始生成」按钮。',
       group: '演示 · 全功能',
       nodeTypes: ['image', 'audio'],
@@ -644,7 +660,7 @@ const provider = {
     // ---------------------------------------------------------------
     {
       id: 'full:async',
-      title: '演示 · 异步轮询（含 waiting）',
+      title: '演示 · 异步轮询',
       description:
         'submit 只给 taskId；poll 第 1 拍跑进度、第 2 拍标 waiting（不占超时）、第 3 拍出 PNG。可取消。',
       group: '演示 · 全功能',
@@ -685,7 +701,7 @@ const provider = {
           route: 'async',
           step: 0,
           values: { ...(input.values || {}) },
-          prompt: input.prompt || '',
+          prompt: promptOf(input),
         })
         return { taskId }
       },
@@ -733,7 +749,7 @@ const provider = {
     },
 
     // ---------------------------------------------------------------
-    // 6. 直接失败：演示 { error } 这条返回路径
+    // 6. 图标名：icon 写平台 key 或中文名
     // ---------------------------------------------------------------
     {
       id: 'full:icon-name',

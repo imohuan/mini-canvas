@@ -1,0 +1,4 @@
+interface:
+  display_name: "热重载调试"
+  short_description: "改完插件代码不刷新就看到效果，并处理重装不生效的问题"
+  default_prompt: "使用 $hot-reload-debug 帮我把这个插件接上热重载，改完代码直接在画布里看到效果。"

@@ -20,7 +20,7 @@
 | --- | --- | --- | --- |
 | **前端** 服务 | `uiNode` | `UiNodeService_`：建节点 / 写 HTML / 读内容 / 读参数 / 清空 | [服务](/plugins/parsed/node-ui/service) |
 | **前端** 节点类型 | `ui` | 一块放 HTML 的面板（内容组件 `UiContent.vue`） | [节点类型](/plugins/parsed/node-ui/node-type) |
-| **前端** 命令 | `ui.getContext` / `ui.setHtml` / `ui.clear` | 给 Agent / MCP / 快捷键的外部入口 | [命令](/plugins/parsed/node-ui/commands) |
+| **前端** 命令 | `ui.getContext` / `ui.setHtml` / `ui.clear` / `node-ui:focus`（j）/ `node-ui:fullscreen`（k） | 给 Agent / MCP 的入口，以及选中节点时的聚焦与全屏快捷键 | [命令](/plugins/parsed/node-ui/commands) |
 | **前端** 事件 | `ui/context` | 把"该画什么"的上下文回给调用方 | [事件](/plugins/parsed/node-ui/events) |
 | **前端** 设置项 | `uiNodeAllowNetwork` 等 3 条 | 是否允许界面调后台 + 默认尺寸 | [设置项](/plugins/parsed/node-ui/config) |
 | **沙箱** 注入与助手 | `__CANVAS_*__` / `CanvasUI` | 界面能读什么、能调什么 | [界面与沙箱](/plugins/parsed/node-ui/ui-sandbox) |
