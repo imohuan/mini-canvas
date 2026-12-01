@@ -15,6 +15,7 @@ import type { AgentChatEvent } from './translate.js'
 import { createTranslateState, translateMessage, contextLeftPercent } from './translate.js'
 import { decideTool, normalizePolicy, type ApprovalPolicy } from './approval.js'
 import { canvasWorkspaceDir } from './agentPaths.js'
+import { TEST_PROVIDER_ID } from './testScenarios.js'
 import { buildReferenceGuidance } from './referenceMarkup.js'
 import type {
   AgentRuntimeDeps,
@@ -41,6 +42,18 @@ export type {
 } from './runtimeTypes.js'
 export { HUB_ALREADY_RUNNING } from './runtimeTypes.js'
 export { sessionWorkspaceDir, agentDataRoot, skillsRoot } from './runtimeHelpers.js'
+
+/**
+ * 测试模型每次工具结果前的停顿（毫秒）。
+ *
+ * 只作用于 provider = 'test' 的会话：让「工具正在执行」在界面上看得见。
+ * 真实模型的工具耗时本来就真实，绝不加这个。
+ */
+export const TEST_TOOL_RESULT_DELAY_MS = 1500
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 export class AgentRuntime {
   private readonly live = new Map<string, LiveSession>()
@@ -163,6 +176,11 @@ export class AgentRuntime {
     // 优先用配置里那个模型的窗口：session_meta 只写进 trace、不从 run() 里出来（实测），
     // 单靠它会让「剩余百分比」永远算不出来。
     if (prefs.contextWindow) state.contextWindow = prefs.contextWindow
+    /**
+     * 测试模型（provider = 'test'）单独记一位：它的工具是真实内置工具，
+     * 快得看不见执行过程，后面会按这一位补一段可感知的延迟。
+     */
+    const isTestModel = (session.provider ?? prefs.provider) === TEST_PROVIDER_ID
     this.live.set(this.key(canvasId, session.sessionId), {
       id: session.sessionId,
       session,
@@ -174,6 +192,7 @@ export class AgentRuntime {
       pendingInfo: new Map(),
       policy: prefs.policy ? normalizePolicy(prefs.policy) : this.policy,
       policyOverridden: !!prefs.policy,
+      ...(isTestModel ? { testModel: true } : {}),
       notify: () => undefined,
       contextLeft: null,
       lastUsageSavedAt: 0,
@@ -621,6 +640,15 @@ export class AgentRuntime {
               ts: Date.now(),
             })
           } else if (ev.type === 'tool_output') {
+            /**
+             * 测试模型：工具结果**晚一点再交给界面**（用户口径 2026-12-01）。
+             *
+             * 为什么在运行时做、而不是在假模型里等：SDK 是「先把整条流读完，
+             * 才去执行工具」，流里的空等只会拖长回答，工具照样瞬间完成。
+             * 所以只能在这条真实结果的出口上停一拍 —— 界面上就能看到
+             * 「工具转圈 → 逐条出结果」，而真实模型的对话完全不受影响。
+             */
+            if (entry.testModel) await sleep(TEST_TOOL_RESULT_DELAY_MS)
             // 结果补写到**同一条**工具记录上（按 id 找到它），不是新开一条 ——
             // 新开一条会让回放里出现「一个没结果的调用 + 一条孤立的结果」。
             await this.deps.store.patchTool(canvasId, id, ev.id, { output: ev.output })

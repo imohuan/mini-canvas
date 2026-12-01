@@ -63,6 +63,30 @@ describe('Agent 配置并发写', () => {
     expect(mcp.map((m) => m.name)).toContain('canvas')
   })
 
+  /**
+   * 改名迁移：旧 id 必须真的从配置里消失（用户口径 2026-12-01）。
+   *
+   * 只加新名字、不删旧名字的话，模型下拉里会并排出现「test模型」和「路由」，
+   * 两个功能一模一样 —— 用户会以为其中一个坏了。
+   */
+  it('改名迁移：旧 id 被删掉，只剩新名字', async () => {
+    await svc.ensureTestModel({ provider: 'test', modelId: 'test模型', baseUrl, apiKey: 'sk-test' })
+    const before = await svc.models()
+    expect(before.models.some((m) => m.provider === 'test' && m.modelId === 'test模型')).toBe(true)
+
+    await svc.ensureTestModel({
+      provider: 'test',
+      modelId: '路由',
+      baseUrl,
+      apiKey: 'sk-test',
+      removeModelIds: ['test模型'],
+    })
+    const after = await svc.models()
+    const testIds = after.models.filter((m) => m.provider === 'test').map((m) => m.modelId)
+    expect(testIds).toContain('路由')
+    expect(testIds).not.toContain('test模型')
+  })
+
   it('并发新增 6 个 MCP：全部留住，且不抛 EPERM', async () => {
     const names = ['smart', 'fs', 'git', 'db', 'web', 'shell']
     await Promise.all(

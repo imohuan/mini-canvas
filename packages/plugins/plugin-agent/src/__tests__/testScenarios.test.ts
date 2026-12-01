@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest'
 import {
   TEST_SCENARIOS,
   ROUTER_MODEL_ID,
+  LEGACY_ROUTER_MODEL_IDS,
   scenarioOfModelId,
   scenarioOfText,
   testModelIds,
@@ -34,6 +35,13 @@ describe('场景清单', () => {
     expect(ids[0]).toBe(ROUTER_MODEL_ID)
     expect(ids.length).toBe(1 + TEST_SCENARIOS.length)
     expect(ids).toContain(TEST_SCENARIOS[0].name)
+  })
+
+  it('路由模型叫「路由」，不再叫 test（用户口径 2026-12-01）', () => {
+    expect(ROUTER_MODEL_ID).toBe('路由')
+    expect(testModelIds()).not.toContain('test模型')
+    // 旧 id 要能被迁移清理掉
+    expect(LEGACY_ROUTER_MODEL_IDS).toContain('test模型')
   })
 })
 

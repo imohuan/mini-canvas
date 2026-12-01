@@ -190,6 +190,13 @@ export interface LiveSession {
   policy: ApprovalPolicy
   /** 这条会话有没有被显式指定过策略（没指定就跟着运行时的实时策略走） */
   policyOverridden: boolean
+    /**
+     * 这条会话用的是测试模型（provider = 'test'）。
+     *
+     * 为什么记在这里：测试模型的工具是真实内置工具，快得看不见执行过程；
+     * 只在测试模型下给工具结果补一段可感知的延迟，真实对话一点不受影响。
+     */
+    testModel?: boolean
   notify: (event: AgentChatEvent) => void
   contextLeft: number | null
   /**

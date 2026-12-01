@@ -112,6 +112,7 @@ describe('buildReply：自定义内容优先', () => {
   it('没有 ⇒ 回显（默认行为不变）', () => {
     const r = buildReply({ durationMs: null, gapMs: null, text: null, error: null }, '你好呀')
     expect(r).toContain('你好呀')
-    expect(r).toContain('test模型')
+      // 路由模型已改名（用户口径 2026-12-01）
+      expect(r).toContain('路由')
   })
 })

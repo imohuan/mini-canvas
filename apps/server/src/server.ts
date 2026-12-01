@@ -59,7 +59,7 @@ const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 import { makeFetchSelfBytes } from './tasks/selfFetch.js'
 import { branchStore } from '@plume-canvas/plugin-agent/server/agent/branchStore.js'
 import { testModelRoutes, testModelBaseUrl, TEST_PROVIDER, TEST_API_KEY, ensureScenarioAssets } from '@plume-canvas/plugin-agent/server/agent/testModel.js'
-import { testModelIds } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
+  import { testModelIds, LEGACY_ROUTER_MODEL_IDS } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
 import type { AgentServices } from '@plume-canvas/plugin-agent/server/agent/assembleAgent.js'
 import { buildRuntimeContext, runtimeContextSection } from '@plume-canvas/plugin-agent/server/agent/runtimeContext.js'
 import { listAgentPromptSections, runAgentMiddleware } from './serverFramework/agent.js'
@@ -1060,6 +1060,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         modelId: testModelIds(),
         baseUrl: testModelBaseUrl(origin),
         apiKey: TEST_API_KEY,
+          // 改名迁移：旧「test模型」从配置里删掉，下拉里只留「路由」
+          removeModelIds: LEGACY_ROUTER_MODEL_IDS,
       })
       .catch((err) => console.warn('[agent] test 模型登记失败：' + String(err))) ?? Promise.resolve())
 

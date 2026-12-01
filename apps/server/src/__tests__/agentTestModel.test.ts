@@ -44,7 +44,8 @@ describe('伪造回复的纯函数', () => {
   it('回显这一轮的用户文本（第一行）', () => {
     const reply = fakeReplyFor({ messages: [{ role: 'user', content: '你好呀\n第二行' }] })
     expect(reply).toContain('你好呀')
-    expect(reply).toContain('test模型')
+    // 路由模型已改名（用户口径 2026-12-01）：抬头用「路由」
+    expect(reply).toContain('路由')
   })
 
   it('多模态分片 content 也能取到文本', () => {
@@ -53,7 +54,7 @@ describe('伪造回复的纯函数', () => {
   })
 
   it('SSE：分片 + finish_reason + usage + [DONE]', () => {
-    const sse = sseBodyFor('test模型', 'abcdef')
+    const sse = sseBodyFor('路由', 'abcdef')
     expect(sse).toContain('data: ' )
     expect(sse).toContain('"object":"chat.completion.chunk"')
     expect(sse).toContain('"finish_reason":"stop"')
@@ -68,7 +69,7 @@ describe('假端点 /api/test-model/v1/chat/completions', () => {
       new Request('http://localhost/api/test-model/v1/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model: 'test模型', messages: [{ role: 'user', content: 'ping-1234' }] }),
+        body: JSON.stringify({ model: TEST_MODEL_ID, messages: [{ role: 'user', content: 'ping-1234' }] }),
       }),
     )
     expect(res.status).toBe(200)
@@ -92,7 +93,7 @@ describe('假端点 /api/test-model/v1/chat/completions', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: 'test模型',
+          model: TEST_MODEL_ID,
           // 自定义内容放长一点 → 多分片；给 600ms 让「拖时间」可观测
           messages: [{ role: 'user', content: '::test 时长=600ms 内容=自定义回复内容要够长才有分片::' }],
         }),
@@ -112,7 +113,7 @@ describe('假端点 /api/test-model/v1/chat/completions', () => {
   })
 })
 
-describe('自动登记 test模型', () => {
+describe('自动登记路由模型', () => {
   it('GET /api/agent/config 里有它，且有密钥、base_url 指向假端点', async () => {
     const cfg = await call('GET', '/api/agent/config')
     const m = cfg.json.models.find((x: { provider: string }) => x.provider === TEST_PROVIDER)
@@ -128,5 +129,7 @@ describe('自动登记 test模型', () => {
       .filter((x: { provider: string }) => x.provider === TEST_PROVIDER)
       .map((x: { modelId: string }) => x.modelId)
     for (const s of TEST_SCENARIOS) expect(ids).toContain(s.name)
+    // 旧名字不能再出现在下拉里（改名迁移）
+    expect(ids).not.toContain('test模型')
   })
 })

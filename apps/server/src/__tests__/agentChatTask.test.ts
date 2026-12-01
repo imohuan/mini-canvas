@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server.js'
 import { AGENT_CHAT_ACTION_ID } from '../tasks/agentChatProvider.js'
+import { ROUTER_MODEL_ID } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
 
 let dir: string
 let srv: CloudServer
@@ -83,7 +84,7 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
       actionId: AGENT_CHAT_ACTION_ID,
       prompts: [{ type: 'prompt', value: '数到五' }],
       // test 模型：让它慢慢吐字，好观察「边生成边写」
-      values: { agentModel: 'test模型', agentProvider: 'test', duration: 1500 },
+      values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test', duration: 1500 },
     })
     expect(r.status).toBe(200)
     expect(typeof r.json.jobId).toBe('string')
@@ -163,7 +164,7 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
       nodeId,
       actionId: AGENT_CHAT_ACTION_ID,
       prompts: [{ type: 'prompt', value: '你好' }],
-      values: { agentModel: 'test模型', agentProvider: 'test' },
+      values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test' },
     })
     const jobId = String(r.json.jobId)
     const job = await waitFor(
@@ -189,7 +190,7 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
       actionId: AGENT_CHAT_ACTION_ID,
       prompts: [{ type: 'prompt', value: '数到一百' }],
       // 慢速生成，好在中途取消
-      values: { agentModel: 'test模型', agentProvider: 'test', duration: 6000 },
+      values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test', duration: 6000 },
     })
     const jobId = String(r.json.jobId)
 

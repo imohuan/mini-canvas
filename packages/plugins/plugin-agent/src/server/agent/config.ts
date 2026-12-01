@@ -181,7 +181,21 @@ export class AgentConfigService extends AgentConfigBase {
    * 为什么把登记交给 config 而不是直接调 SDK：本项目所有模型写入都收在这一层
    * （密钥不回传、base_url 校验那两条口径都在这里），散出去必然漂移。
    */
-  async ensureTestModel(input: { provider: string; modelId: string | string[]; baseUrl: string; apiKey: string }): Promise<void> {
+  /**
+   * 登记测试 / 场景模型，并清掉**已经改名**的旧条目。
+   *
+   * 用户口径（2026-12-01）：路由模型从「test模型」改名成「路由」。
+   * 旧 id 如果留在配置里，模型下拉会出现两个功能一模一样的条目，用户会以为
+   * 「第一次能用、第二次就不灵」。所以这里顺带把旧 id 删掉。
+   */
+  async ensureTestModel(input: {
+    provider: string
+    modelId: string | string[]
+    baseUrl: string
+    apiKey: string
+    /** 要一并从配置里删除的旧模型 id（改名遗留） */
+    removeModelIds?: string[]
+  }): Promise<void> {
     await this.withConfigLock(() => this.writeEnsureTestModel(input))
   }
 
@@ -192,6 +206,8 @@ export class AgentConfigService extends AgentConfigBase {
     modelId: string | string[]
     baseUrl: string
     apiKey: string
+    /** 旧模型 id：存在就从配置里删掉（改名迁移） */
+    removeModelIds?: string[]
   }): Promise<void> {
     const provider = input.provider.trim()
     const modelIds = (Array.isArray(input.modelId) ? input.modelId : [input.modelId])
@@ -214,6 +230,14 @@ export class AgentConfigService extends AgentConfigBase {
         context_window: 200000,
         vision: true,
       })
+    }
+    // 改名迁移：把旧 id 删掉（只动本 provider，别的渠道 / 用户自配模型一个不碰）
+    const stale = (input.removeModelIds ?? []).map((m) => m.trim()).filter(Boolean)
+    for (const oldId of stale) {
+      if (modelIds.includes(oldId)) continue
+      const exists = cfg.models.some((m) => m.provider === provider && m.model_id === oldId)
+      if (!exists) continue
+      await removeModel(this.sdkRoot, AGENT_PROJECT_ID, { provider, model_id: oldId })
     }
   }
 

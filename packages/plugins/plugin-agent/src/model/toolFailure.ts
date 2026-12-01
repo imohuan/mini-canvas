@@ -14,8 +14,18 @@ export interface ToolFailure {
 }
 
 /** 这些字样出现在第一行 = 命令 / 工具失败的常见形态 */
-/** 常见失败前缀；TypeError / RangeError 这类「XxxError:」也要认 */
-const FAIL_RE = /^(error|fatal|exception|traceback|eperm|enoent|eacces|epipe|command failed|failed|错误|失败)\b|^[A-Za-z]*Error\s*:/i
+/**
+ * 常见失败前缀；TypeError / RangeError 这类「XxxError:」也要认。
+ *
+ * 2026-12-01 补两条（真机：读了不存在的文件，卡片却显示成功）：
+ *  - `File not found: "…"` / `Failed to read "…"` / `Failed to read image`
+ *    —— SDK 的 read_file 失败文案，第一条就是它，以前完全匹配不上；
+ *  - `not a file` / `is a directory` 这类后缀同样算失败。
+ */
+const FAIL_RE = /^(error|fatal|exception|traceback|eperm|enoent|eacces|epipe|command failed|failed|file not found|failed to read|错误|失败)\b|^[A-Za-z]*Error\s*:/i
+
+/** 首行里出现这些短语也算失败（SDK 把它们拼在句子中间，不以它们开头） */
+const FAIL_HINT_RE = /\b(\d+\s*)?(is not a file|is a directory|does not exist|no such file)\b/i
 
 function firstLine(text: string): string {
   return text.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? ''
@@ -50,6 +60,7 @@ function detect(text: string): { failed: boolean; message?: string } {
 
   const line = firstLine(trimmed)
   if (FAIL_RE.test(line)) return { failed: true, message: line }
+  if (FAIL_HINT_RE.test(line)) return { failed: true, message: line }
 
   return { failed: false }
 }

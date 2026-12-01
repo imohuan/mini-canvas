@@ -36,7 +36,13 @@ interface ProbeResult {
   done: boolean
 }
 
-/** 已发过几条工具调用的对话（模拟 SDK 的回灌：assistant.tool_calls + tool 结果） */
+/**
+ * **这一轮**里已发过几条工具调用的对话（模拟 SDK 的回灌：assistant.tool_calls + tool 结果）。
+ *
+ * 形状必须是「user → (assistant.tool_calls → tool) × N」：假端点按
+ * 「最近一条 user 之后有没有 tool 结果」判断是不是收尾轮（2026-12-01 修正），
+ * 缺了开头那条 user，就等于声明「本轮已收到结果」。
+ */
 function historyWithTools(rounds: number): unknown[] {
   const out: unknown[] = [{ role: 'user', content: '跑一下' }]
   for (let i = 1; i <= rounds; i++) {
@@ -48,6 +54,17 @@ function historyWithTools(rounds: number): unknown[] {
     out.push({ role: 'tool', tool_call_id: 'c' + i, content: 'ok' })
   }
   return out
+}
+
+/** 上一个**已经跑完**的轮次（全部工具都已结果回灌），后面接一条新的 user 消息 */
+function historyAfterFinishedTurn(): unknown[] {
+  return [
+    { role: 'user', content: '第一轮' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'p1', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'p1', content: 'ok' },
+    { role: 'assistant', content: '上一轮的收尾说明' },
+    { role: 'user', content: '第二轮：再来一次' },
+  ]
 }
 
 async function probe(model: string, messages: unknown[]): Promise<ProbeResult> {
@@ -100,6 +117,35 @@ describe('场景脚本真实产出', () => {
     expect(r.tools).toHaveLength(0)
     expect(r.done).toBe(true)
     expect(r.text.length).toBeGreaterThan(0)
+  }, 20000)
+
+  /**
+   * 同一会话里**第二次**发消息，必须重新完整跑一遍场景（用户口径 2026-12-01）。
+   *
+   * 真缺陷：第一次正常跑多工具，第二次只回一句「工具执行完了」。
+   * 根因是「有没有工具结果」查的是**整段历史** —— 上一轮的结果让新一轮一上来
+   * 就被误判成收尾轮。现在只看最近一条 user 之后那一段。
+   */
+  it('同一会话第二次发送：仍然发三条工具（不被上一轮的结果影响）', async () => {
+    const s = TEST_SCENARIOS.find((x) => x.key === 'multi-tool')!
+    const r = await probe(s.name, historyAfterFinishedTurn())
+    expect(r.tools).toHaveLength(3)
+  }, 20000)
+
+  it('读取图片 / 工具失败：同一会话第二轮同样重新跑', async () => {
+    for (const key of ['image-read', 'tool-failure']) {
+      const s = TEST_SCENARIOS.find((x) => x.key === key)!
+      const r = await probe(s.name, historyAfterFinishedTurn())
+      expect(r.tools.length).toBe(1)
+      expect(r.tools[0].name).toBe('read_file')
+    }
+  }, 20000)
+
+  it('工具失败场景：读一个不存在的路径（真的会失败，而不是只回一段说明）', async () => {
+    const s = TEST_SCENARIOS.find((x) => x.key === 'tool-failure')!
+    const r = await probe(s.name, [{ role: 'user', content: '失败一下' }])
+    expect(r.tools).toHaveLength(1)
+    expect(r.tools[0].args).toContain('not-exists.txt')
   }, 20000)
 
   it('读取图片：素材图真的写进磁盘，且 read_file 指向它', async () => {

@@ -54,8 +54,29 @@ export const TEST_SCENARIOS: TestScenario[] = [
   },
 ]
 
-/** 通用路由模型（原 test模型）的 id：保留它，作为「按文本解析」的入口 */
-export const ROUTER_MODEL_ID = 'test模型'
+/**
+ * 通用路由模型的 id：保留它，作为「按文本解析场景」的入口。
+ *
+ * 用户口径（2026-12-01）：名字不要叫 test，改成「路由」—— 它干的就是按文本把请求
+ * 分派到某个场景上。旧 id 仍认（见 LEGACY_ROUTER_MODEL_IDS），避免老配置里的会话失效。
+ */
+export const ROUTER_MODEL_ID = '路由'
+
+/**
+ * 测试模型所在的渠道名（配置里的 provider）。
+ *
+ * 放这里而不是 testModel.ts：运行时（runtime）要判断「这条会话是不是测试模型」，
+ * 它不该 import 假端点模块（那个模块会拉 Hono 进来）。
+ */
+export const TEST_PROVIDER_ID = 'test'
+
+/** 旧的路由模型 id：启动时从配置里清掉，界面上只留新名字 */
+export const LEGACY_ROUTER_MODEL_IDS = ['test模型']
+
+/** 所有「由本插件维护」的模型 id（新名字 + 旧名字），供配置清理用 */
+export function managedTestModelIds(): string[] {
+  return [ROUTER_MODEL_ID, ...LEGACY_ROUTER_MODEL_IDS]
+}
 
 /** 按模型 id 找场景（独立模型入口）；找不到返回 undefined */
 export function scenarioOfModelId(modelId: string): TestScenario | undefined {

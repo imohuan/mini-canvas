@@ -59,6 +59,14 @@ export const TEST_API_KEY = "test-model-local"
 export const DEFAULT_GAP_MS = 120
 /** 一片最多多少字符（决定分片数） */
 export const CHUNK_SIZE = 6
+/**
+ * 场景里「工具正在执行」的可见时长（毫秒）。
+ *
+ * 用户口径（2026-12-01）：真实的 read_file 只要几毫秒，界面上工具是一瞬间完成的，
+ * 转圈 / 加载态根本看不到。这里在**发完工具调用之后**空等这段时间，让
+ * 「组内还有工具在跑」有肉眼可见的长度。只影响测试模型，不影响真实对话。
+ */
+export const SCENARIO_TOOL_DELAY_MS = 1800
 /** 单次流的上限（毫秒）—— 防手滑写出 `时长=99999` 把服务占死 */
 export const MAX_DURATION_MS = 120_000
 
@@ -129,25 +137,42 @@ function userTexts(body: unknown): string[] {
 }
 
 /**
- * 请求里是否已经有**工具结果**（role: 'tool'）。
+ * 从**消息尾部**往前找「这一轮」的工具结果，判断当前是不是收尾轮。
  *
- * 场景模型只应该发一次工具调用：SDK 执行完会把结果塞回对话再来请求一次，
- * 这时若还重放工具调用就会无限循环。这一个判定就是「现在已经到了收尾那一轮」。
+ * 为什么不能直接看「整段历史里有没有 role:'tool'」（用户口径 2026-12-01 报的 bug）：
+ * 同一个会话里第二次发消息时，历史里**一定**已经有上一轮留下的工具结果 ——
+ * 只看全局就会把新一轮误判成「已经收过结果」，直接跳去结尾说明，一个工具都不发。
+ * 真机现象：第一次正常跑多工具，第二次只回一句「工具执行完了」。
+ *
+ * 正确判据：从尾部往回扫到**最近一条 user 消息**为止，这之间出现过 tool 结果
+ * 才算「本轮已收结果」。新的一轮 = 新的 user 消息之后，那段里还没有 tool。
  */
-function hasToolResult(body: unknown): boolean {
+function hasToolResultThisTurn(body: unknown): boolean {
   const messages = (body as { messages?: unknown } | null)?.messages
   if (!Array.isArray(messages)) return false
-  return messages.some((m) => (m as { role?: unknown } | null)?.role === "tool")
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const role = (messages[i] as { role?: unknown } | null)?.role
+    if (role === "user") return false
+    if (role === "tool") return true
+  }
+  return false
 }
 
-/** 历史里模型已经发过几轮工具调用（每条 assistant 消息最多算一轮） */
+/**
+ * **这一轮**里模型已经发过几轮工具调用（每条 assistant 消息最多算一轮）。
+ *
+ * 同样只看「最近一条 user 消息之后」：跨轮累计会让第二次对话直接跳到收尾。
+ */
 function countToolRounds(body: unknown): number {
   const messages = (body as { messages?: unknown } | null)?.messages
   if (!Array.isArray(messages)) return 0
-  return messages.filter((m) => {
-    const o = m as { role?: unknown; tool_calls?: unknown } | null
-    return o?.role === "assistant" && Array.isArray(o.tool_calls) && o.tool_calls.length > 0
-  }).length
+  let count = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const o = messages[i] as { role?: unknown; tool_calls?: unknown } | null
+    if (o?.role === "user") break
+    if (o?.role === "assistant" && Array.isArray(o.tool_calls) && o.tool_calls.length > 0) count++
+  }
+  return count
 }
 
 /** 把一段 `::test …::` 里的键值对拆出来 */
@@ -223,10 +248,11 @@ function echoReply(cleanText: string): string {
   const firstLine = cleanText.split(/\r?\n/)[0] ?? ""
   const echo = firstLine.length > 160 ? firstLine.slice(0, 160) + "…" : firstLine
   return [
-    "【test模型 · 本地伪造回复】",
+    // 路由模型已改名（用户口径 2026-12-01）：回复抬头不再出现 test 字样
+    "【路由 · 本地模拟回复】",
     echo ? "收到：" + echo : "收到：（这一轮没有用户文本）",
     "",
-    "以上由本地 test 模型伪造，没有请求任何真实后台。",
+    "以上由本地「路由」模型模拟生成，没有请求任何真实后台。",
   ].join("\n")
 }
 
@@ -472,7 +498,11 @@ async function scenarioSteps(
 
   if (scenario.key === "multi-tool") {
     await ensureScenarioAssets(root)
-    // 工具本身由 multiToolRound 按轮次发出（这里只准备素材）
+    /**
+     * 工具本身由 multiToolRound 按轮次发出（这里只准备素材）。
+     * 2026-12-01：开头那句之后**保持沉默很久**，让「组内还在跑」有肉眼可见的长度
+     * （以前工具几乎瞬间完成，测试不出加载态）。
+     */
     return steps
   }
 
@@ -481,16 +511,23 @@ async function scenarioSteps(
     push(150, toolCallFrames(ctx, [
       { id: "call_test_img_read", name: "read_file", args: { file_path: dir + "/sample.png" } },
     ]))
-    hold(1200)
+    // 读图本身很快；这段时间是「工具正在执行」的可见窗口（用户口径 2026-12-01）
+    hold(SCENARIO_TOOL_DELAY_MS)
     push(150, text("图片读完了：卡片里应显示缩略图，点开能看大图。"))
     return steps
   }
 
   if (scenario.key === "tool-failure") {
+    /**
+     * 失败场景要**真的失败**（用户口径 2026-12-01）：
+     * 以前只回一段说明文字、并不真的调工具。这里改成 read_file 一个不存在的路径 ——
+     * SDK 会真去读、真报 `File not found`，卡片走失败样式（红标 + Stack Trace）。
+     * 选不存在的路径而不是命令，是为了不触发审批弹窗。
+     */
     push(150, toolCallFrames(ctx, [
       { id: "call_test_fail", name: "read_file", args: { file_path: dir + "/not-exists.txt" } },
     ]))
-    hold(900)
+    hold(SCENARIO_TOOL_DELAY_MS)
     push(150, text("这是一条失败的工具调用：看红色状态与错误信息。"))
     return steps
   }
@@ -561,7 +598,7 @@ function multiToolRound(ctx: FrameCtx, dir: string, round: number): ScenarioStep
       ]),
     },
     // 工具执行期间不再发任何东西：这个窗口就是「组内还有工具在跑」
-    { waitMs: 2200, frames: [] },
+    { waitMs: SCENARIO_TOOL_DELAY_MS, frames: [] },
   ]
 }
 
@@ -603,7 +640,7 @@ export function testModelRoutes(opts: { dataRoot?: string } = {}): Hono {
      * 执行完把结果作为 role:'tool' 的消息再请求一次模型。如果假端点每次都重放
      * 工具调用，就会「调用 → 结果 → 又调用」永远停不下来。
      */
-    const afterToolResult = hasToolResult(body)
+    const afterToolResult = hasToolResultThisTurn(body)
     /**
      * 已经发过几轮工具调用（按 assistant 消息里 tool_calls 的条数累计）。
      *
