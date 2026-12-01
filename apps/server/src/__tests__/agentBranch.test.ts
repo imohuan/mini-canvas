@@ -160,10 +160,11 @@ describe('分支注册表', () => {
       body: JSON.stringify({ afterText: '123', afterTs: 1000 }),
     })
     expect(res.status).toBe(200)
-    const created = await st.get('c1', (await res.json()).sessionId)
+    const forked = (await res.json()) as { sessionId: string }
+    const created = await st.get('c1', forked.sessionId)
     expect(created?.turns ?? []).toEqual([])
     const info = await app.request('/api/agent/canvases/c1/sessions/sd/branch-info')
-    const points = (await info.json()).points
+    const points = (await info.json() as { points: Array<{ point: string; userOrdinal?: number }> }).points
     expect(points).toHaveLength(1)
     expect(points[0].point).toBe('turn:0')
     expect(points[0].userOrdinal).toBe(0)
