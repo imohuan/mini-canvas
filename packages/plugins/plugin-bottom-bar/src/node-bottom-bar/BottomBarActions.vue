@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import type { ToolParamDef } from '@plume-canvas/kernel'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import type { AiActionConfig } from '../aiActions'
@@ -7,8 +7,6 @@ import type { ModelIcon } from './modelIcons'
 import { ICON_AI_MORE, ICON_AT } from './icons'
 import HtmlPanelFrame from './HtmlPanelFrame.vue'
 import { paramSummary as summaryOf } from './paramSummary'
-import { selectsBudget } from './selectsWidth'
-import { resolveBottomRow } from './bottomRowLayout'
 
 const props = defineProps<{
   id: string
@@ -74,284 +72,6 @@ const emit = defineEmits<{
   /** HTML 参数面板要提示一句 */
   panelNotify: [payload: { level: 'info' | 'success' | 'error'; message: string }]
 }>()
-
-/**
- * 两个下拉那一行的“宽度预算”（用户 2026-11-16）：
- * 整行可用宽 − 右侧按钮区宽 → 才轮到两个下拉分。
- *
- * 为什么要真的量：右侧按钮数随动作变（有的动作有翻译/优化两个 AI 按钮，有的没有），
- * 写死 px 就会在按钮多时把下拉挤成省略号。量完写进 CSS 变量，两格的 max-width 用它。
- */
-const bottomRow = ref<HTMLElement | null>(null)
-const actionsBox = ref<HTMLElement | null>(null)
-const selectsBox = ref<HTMLElement | null>(null)
-const modelMax = ref(280)
-const paramMax = ref(240)
-const paramMin = ref(0)
-/** 模型那格的下限：读得清的最短宽，与 paramMin 一起决定「换行还是压缩」 */
-const modelMin = ref(0)
-/**
- * 这一行是「左右同排」还是「右侧换到第二行」（用户 2026-11-18）。
- *
- * 以前是想让 flex 自己 wrap：结果空间明明够，也会因为各种 min-width 打架而折行；
- * 空间不够时又先压字。现在由 JS 算一次「放得下吗」，只在这两种模式之间切。
- */
-const stacked = ref(false)
-/**
- * 左侧「@ + 模型 + 参数 + 预设」这一组**至少要占多宽**。
- *
- * 用它当 .nb-selects 的 min-width（用户 2026-11-17）：
- * 右侧 AI 按钮再多，也只能换到下一行，绝不能把这里的字压成「GPT Imag…」。
- */
-const selectsMin = ref(240)
-/**
- * 两个下拉**当前显示的原文**（用户 2026-11-17）。
- *
- * 宽度预算要用「文字本身有多长」来算，而不是量当前布局 ——
- * 量布局会和算出来的宽形成循环，越算越窄。
- */
-const modelTriggerText = computed(() => {
-  const hit = props.actionOptions.find((o) => o.value === props.currentId)
-  return hit?.label ?? props.currentActionLabel ?? ''
-})
-let budgetObserver: ResizeObserver | null = null
-/** 观察右侧按钮区里每个子元素（AI 按钮 / 更多 / 字数 / 发送）的宽高变化 */
-let actionsChildrenObserver: ResizeObserver | null = null
-/** 右侧按钮区的子节点增删（AI 按钮开关、更多菜单出现/消失） */
-let actionsMutationObserver: MutationObserver | null = null
-
-/**
- * 换行状态下右侧整块是 **flex-basis:100%**，它的盒子宽恒等于整行 ——
- * 于是只观察 .nb-actions 本身，永远收不到「右侧内容变少、可以回到一行」的信号。
- * 用户 2026-11-20 截图：错误短句消失后，底栏仍停在两行。
- *
- * 这里额外盯住右侧的每个子元素与子节点增删，任何一处变化都重新算一次预算。
- */
-function observeActionsChildren(): void {
-  actionsChildrenObserver?.disconnect()
-  actionsMutationObserver?.disconnect()
-  const box = actionsBox.value
-  if (!box) return
-  if (typeof ResizeObserver !== 'undefined') {
-    actionsChildrenObserver ??= new ResizeObserver(() => measureBudget())
-    for (const child of Array.from(box.children)) actionsChildrenObserver.observe(child)
-  }
-  const MO = (globalThis as { MutationObserver?: typeof MutationObserver }).MutationObserver
-  if (MO) {
-    actionsMutationObserver ??= new MO(() => {
-      observeActionsChildren()
-      measureBudget()
-    })
-    actionsMutationObserver.observe(box, { childList: true })
-  }
-}
-
-/**
- * 一个元素「不被压缩时」的宽。
- *
- * 为什么不能只用 getBoundingClientRect：右侧按钮区是 flex:0 1 auto，
- * 被左侧挤扁时 rect.width 会变成 0，于是下一轮算出「右侧不占地方」，
- * 左侧就更大 —— 越算越糟（用户 2026-11-18 现场：actions 宽 0）。
- * scrollWidth 记录的是内容本身要的宽，压扁了也不会变小。
- */
-function naturalWidth(el: Element | null | undefined): number {
-  if (!(el instanceof HTMLElement)) return 0
-  return Math.max(0, el.getBoundingClientRect().width, el.scrollWidth)
-}
-
-/** 容器里所有直接子元素自然宽之和 + 它们之间的 gap */
-function rowChildrenWidth(box: HTMLElement): number {
-  const style = getComputedStyle(box)
-  const gap = Number.parseFloat(style.columnGap || style.gap || '0') || 0
-  const kids = Array.from(box.children) as HTMLElement[]
-  let sum = 0
-  for (const el of kids) sum += naturalWidth(el)
-  return sum + Math.max(0, kids.length - 1) * gap
-}
-
-/**
- * 行内**不由两个下拉分享**的固定宽度：最左侧的 @ 按钮、两条分隔线、以及它们之间的 gap。
- *
- * 量真实元素而不是写常数：按钮尺寸、分隔线间距都跟着主题走，
- * 写死 30 / 1 / 4 这种数字，换个主题就会少扣或多扣（用户 2026-11-17 实测被裁 50px）。
- */
-function fixedChromeWidth(): number {
-  const selects = selectsBox.value
-  if (!selects) return 0
-  /*
-   * 只累加**两格之外**的东西（预设按钮）+ 子元素之间的 gap。
-   *
-   * 从前是「selects 总宽 − 两格宽」：而 selects 是 flex:1，会把整行的余量
-   * 都算成"固定件"，于是 min-width 一路涨到整行、把右侧挤没（用户 2026-11-18）。
-   */
-  const style = getComputedStyle(selects)
-  const innerGap = Number.parseFloat(style.columnGap || style.gap || '0') || 0
-  const kids = Array.from(selects.children) as HTMLElement[]
-  let insideSelects = Math.max(0, kids.length - 1) * innerGap
-  for (const el of kids) {
-    if (el.classList.contains('nb-field')) continue
-    insideSelects += naturalWidth(el)
-  }
-  /*
-   * 还要加上**.nb-selects 之外**的固定件（最左侧 @ 按钮）。
-   *
-   * 漏掉它时预算多算 30px：两个下拉都按「够用」给宽，实际放不下就折行
-   *（用户 2026-11-17 截图：模型一行、参数一行，底栏无谓变高）。
-   */
-  const at = bottomRow.value?.querySelector(':scope > .nb-at-btn')
-  const atWidth = naturalWidth(at)
-  /*
-   * 只有「@ 按钮确实和这一行同排」时才扣它。
-   *
-   * 实测（用户 2026-11-17）：切换动作 / 窗口尺寸时 @ 按钮可能被挤到别的行，
-   * 这时再扣它 30px 就会算少 —— 模型名于是被压到 120px 只剩「GPT I…」。
-   */
-  const atSameRow = at instanceof HTMLElement && bottomRow.value instanceof HTMLElement
-    ? Math.abs(at.getBoundingClientRect().top - bottomRow.value.getBoundingClientRect().top) < 8
-    : false
-  if (!atSameRow || atWidth <= 0) return insideSelects
-  // @ 按钮与 selects 之间的行内 gap（.nb-bottom 的 column-gap）也要扣
-  const rowStyle = getComputedStyle(bottomRow.value as HTMLElement)
-  const rowGap = Number.parseFloat(rowStyle.columnGap || rowStyle.gap || '0') || 0
-  return insideSelects + atWidth + rowGap
-}
-
-function measureBudget(): void {
-  const row = bottomRow.value
-  if (!row) return
-  /*
-   * 计算收在 bottomRowLayout.ts（纯函数，有单测覆盖各种宽度组合）：
-   * 这里只负责量「实际可用宽」并写进响应式变量。
-   */
-  const layout = resolveBottomRow({
-    rowWidth: row.clientWidth,
-    // 用「子元素自然宽之和」，被挤扁时不会量成 0（否则越算越窄）
-    actionsWidth: actionsBox.value ? rowChildrenWidth(actionsBox.value) : 0,
-    fixedWidth: fixedChromeWidth(),
-    /*
-     * 触发器上的**真实文字**（用户 2026-11-21）。
-     *
-     * 以前用 props 里的标题估算：Agent 的生成动作、带账号名的模型名都可能和
-     * 实际渲染出来的不一样，估少了就会把「本地多图」这种短名字也截成「本地…」。
-     * 现在优先量页面上真正渲染的文字，量不到才回落到 props。
-     */
-    modelText: liveTextOf('.nb-field--action .nb-model-trigger-label')
-      || modelTriggerText.value || props.currentActionLabel || '',
-    paramText: liveTextOf('.nb-field--params .tpg-text, .nb-field--params .nb-param-text')
-      || paramTriggerText.value || props.paramLabel || '',
-  })
-  // 值没变就不写回：避免 ResizeObserver 被自己的写入再触发一次
-  if (
-    layout.modelWidth === modelMin.value &&
-    layout.paramWidth === paramMin.value &&
-    layout.selectsMin === selectsMin.value &&
-    layout.stacked === stacked.value
-  ) return
-  modelMax.value = layout.modelWidth
-  modelMin.value = layout.modelWidth
-  paramMax.value = layout.paramWidth
-  paramMin.value = layout.paramWidth
-  selectsMin.value = layout.selectsMin
-  stacked.value = layout.stacked
-}
-
-/** 一个格子「内容不被裁时」需要的宽度（含内部 padding）；量不到返回 0 */
-/**
- * 一格「内容不被裁时」需要多宽（用户 2026-11-17）。
- *
- * 分两步：
- * 1. 有真实文字节点（下拉自己的 label / 参数标题）→ 量它的 scrollWidth；
- * 2. 没有（Agent 模型选择器那种复合按钮）→ 用文字估算：
- *    14px 字号的中文/英文混排，经验上每字约 7px，再加图标 / 箭头 / padding 的固定件。
- *
- * 估算只用在「没有可量对象」的兜底上，所以宁可给宽一点：
- * 给宽了只是右侧换行，给窄了就会裁字 —— 用户 2026-11-17 反复报的就是后者。
- */
-function measuredNeed(partSelector: string, fallbackText: string): number {
-  const box = selectsBox.value?.querySelector(partSelector)
-  if (!(box instanceof HTMLElement)) return 0
-  const measured = naturalWidthOf(box)
-  if (measured > 0) return measured
-  const estimate = Math.ceil(String(fallbackText ?? '').length * 7.2) + 54
-  return Math.max(0, estimate)
-}
-
-function naturalWidthOf(el: Element | null | undefined): number {
-  if (!(el instanceof HTMLElement)) return 0
-  const inner = el.querySelector<HTMLElement>('.tpg-trigger, .nb-param-trigger, [data-slot="select-trigger"]') ?? el
-  const extra = el.getBoundingClientRect().width - inner.getBoundingClientRect().width
-  /*
-   * 多留 4px 缓冲：scrollWidth 是整数、max-width 取整会向下，差 1px 就触发换行／裁字。
-   * 用户 2026-11-17 实测：「1.17积分」的最后一个字反复被吃掉。
-   */
-  /*
-   * 量**最内层文字**的真实宽，而不是外层按钮的 scrollWidth。
-   *
-   * 实测（用户 2026-11-17）：外层的 scrollWidth 把图标、箭头、padding 都算进去，
-   * 用它可以少给 / 多给；真正不能截断的是 .tpg-text 那一段（「4K · 1:1 · 1.17积分」）。
-   */
-  const text = inner.querySelector<HTMLElement>('.tpg-text, .nb-param-text, .nb-model-trigger-label')
-  if (text) {
-    /*
-     * 被压扁时 scrollWidth 才是「本来需要多宽」（clientWidth 是现在多宽）。
-     * 但 scrollWidth 对 white-space:nowrap 的 span 有时等于 clientWidth，
-     * 所以两种取大者。
-     */
-    const innerChrome = inner.getBoundingClientRect().width - text.getBoundingClientRect().width
-    return Math.max(0, text.scrollWidth + Math.max(0, innerChrome) + Math.max(0, extra) + 4)
-  }
-  return Math.max(0, inner.scrollWidth + Math.max(0, extra) + 4)
-}
-
-/**
- * 页面上「现在真正显示的那段文字」。
- *
- * 为什么不用 props：模型名可能带账号后缀、生成动作的标题来自 provider，
- * props 与真实渲染并不总是一致；宽度预算必须按看得见的那一行算。
- */
-function liveTextOf(selector: string): string {
-  const el = selectsBox.value?.querySelector(selector)
-  return el instanceof HTMLElement ? (el.textContent ?? '').trim() : ''
-}
-
-onMounted(() => {
-  measureBudget()
-  observeActionsChildren()
-  if (typeof ResizeObserver === 'undefined') return
-  budgetObserver = new ResizeObserver(() => measureBudget())
-  if (bottomRow.value) budgetObserver.observe(bottomRow.value)
-  if (actionsBox.value) budgetObserver.observe(actionsBox.value)
-  if (selectsBox.value) budgetObserver.observe(selectsBox.value)
-})
-onBeforeUnmount(() => {
-  budgetObserver?.disconnect()
-  budgetObserver = null
-  actionsChildrenObserver?.disconnect()
-  actionsChildrenObserver = null
-  actionsMutationObserver?.disconnect()
-  actionsMutationObserver = null
-})
-
-/**
- * 影响宽度的输入变了就重算一次（用户 2026-11-20：右侧内容变少后 UI 仍停在两行）。
- *
- * 换行时右侧整块的盒子宽恒等于整行，只靠 ResizeObserver 收不到「内容变少」；
- * 这里把真正决定宽度的 props 列出来，变化后下一帧再量。
- */
-watch(
-  () => [
-    props.aiButtons.map((a) => a.id).join('|'),
-    props.aiError,
-    props.aiRunningId,
-    props.aiVisibleCount,
-    props.charCount,
-    props.sendLabel,
-    props.paramLabel,
-    props.currentId,
-    props.currentActionLabel,
-  ],
-  () => void nextTick(() => measureBudget()),
-)
 
 /**
  * 参数摘要：只显示**改过默认值**的那些（用户 2026-11-16：没必要显示每一个选项的值）。
@@ -489,14 +209,7 @@ function pickAction(value: string): void {
 </script>
 
 <template>
-  <div class="nb-bottom" ref="bottomRow" :class="{ 'is-stacked': stacked }"
-    :style="{
-      '--nb-model-max': modelMax + 'px',
-      '--nb-model-min': modelMin + 'px',
-      '--nb-param-max': paramMax + 'px',
-      '--nb-param-min': paramMin + 'px',
-      '--nb-selects-min': selectsMin + 'px',
-    }">
+  <div class="nb-bottom">
     <!--
       最左侧的 @ 按钮（用户 2026-11-06 图 2）。
       只做一件事：往输入框光标处塞一个 @ 字符，@ 菜单由编辑器自己弹出。
@@ -518,7 +231,7 @@ function pickAction(value: string): void {
         <TooltipContent side="top" :arrow="true">插入 @ 引用素材</TooltipContent>
       </Tooltip>
     </TooltipProvider>
-      <div class="nb-selects" ref="selectsBox">
+      <div class="nb-selects">
       <div class="nb-field nb-field--action">
         <!-- 文本节点：模型来自 Agent 配置（用户 2026-11-07）；面板主体复用 Agent 的 ModelPicker -->
         <slot name="model-picker" />
@@ -637,7 +350,7 @@ function pickAction(value: string): void {
       <!-- 参数区之后的扩展位（预设提示词等按钮挂这里，见 BottomBarPresets） -->
       <slot name="presets" />
     </div>
-    <div class="nb-actions" ref="actionsBox">
+    <div class="nb-actions">
       <!--
         AI 按钮的说明走 shadcn Tooltip（用户 2026-11-18）。
 

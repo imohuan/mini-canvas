@@ -43,6 +43,20 @@ describe('ToolParamSlider：数值 + 单位', () => {
     expect(html).toContain('10')
     expect(html).toContain('秒')
   })
+
+  /**
+   * 手柄是 24px 宽、以中心定位在 0% / 100%；不给端点留位时左端会伸出面板
+   * （用户 2026-12-02 截图）。滑块必须包在带内边距的容器里，不能直接当一行的 flex 子项。
+   */
+  it('滑块外面有一层留出端点空间的容器（左右各 16px）', async () => {
+    const html = await render(ToolParamSlider, {
+      param: { key: 'durationSec', label: '时长', min: 4, max: 30, step: 1, unit: '秒' },
+      modelValue: 5,
+    })
+    expect(html).toContain('tps-slider-wrap')
+    // 手柄不能直接贴着行容器的左边缘：wrap 里才是 slider
+    expect(html).toMatch(/tps-slider-wrap[\s\S]*tps-slider/)
+  })
 })
 
 describe('ToolParamGroup：触发器给出参数摘要', () => {

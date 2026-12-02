@@ -83,16 +83,23 @@ function onSlider(value: number | number[] | undefined): void {
       左边滑块、右边「− 数值 +」。
     -->
     <div class="tps-row">
-      <Slider
-        class="tps-slider"
-        :model-value="[numberValue]"
-        :min="min"
-        :max="max"
-        :step="step"
-        :disabled="disabled"
-        :aria-label="param.label || param.key"
-        @update:model-value="onSlider"
-      />
+      <!--
+        滑块手柄是 24px 宽、以中心定位在 0% / 100%；直接贴边时两端会各伸出 12px
+        （用户 2026-12-02 截图：左侧超出面板）。外层留出手柄半径 + 悬停光晕（16px），
+        轨道缩进去，手柄就始终落在容器内。
+      -->
+      <div class="tps-slider-wrap">
+        <Slider
+          class="tps-slider"
+          :model-value="[numberValue]"
+          :min="min"
+          :max="max"
+          :step="step"
+          :disabled="disabled"
+          :aria-label="param.label || param.key"
+          @update:model-value="onSlider"
+        />
+      </div>
       <NumberField
         class="tps-number-field"
         :model-value="numberValue"
@@ -171,6 +178,13 @@ function onSlider(value: number | number[] | undefined): void {
 .tps-slider {
   flex: 1;
   min-width: 120px;
+}
+/* 手柄半径 12 + 悬停光晕 4 = 16：两端永远不会伸到面板外 */
+.tps-slider-wrap {
+  flex: 1 1 auto;
+  min-width: 120px;
+  box-sizing: border-box;
+  padding-inline: 16px;
 }
 .tps-number-field {
   flex: 0 0 auto;

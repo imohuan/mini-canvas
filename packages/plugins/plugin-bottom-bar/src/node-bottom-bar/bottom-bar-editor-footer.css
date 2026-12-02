@@ -476,50 +476,23 @@
   align-items: center;
   justify-content: flex-end;
   /*
-   * 默认**不折行**：能不能同排由 JS 算好后加 .is-stacked 决定（用户 2026-11-18）。
-   *
-   * 从前这里写 flex-wrap: wrap，于是是否折行由浏览器按当下的 min-width 自己判；
-   * 那些 min-width 是上一帧算出来的，改宽一次就互相追着变 ——
-   * 结果就是用户截图里「明明放得下却换行」。
+   * 交给浏览器自己排（用户 2026-12-02）：按钮随内容宽、到上限才省略；
+   * 真放不下时右侧整块换到第二行，而不是把模型名挤成「MAGI…」。
    */
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px 8px;
   margin-top: auto;
   min-height: 36px;
-}
-/*
- * 只有当 JS 判定「一行放不下」时才允许右侧换到第二行。
- * 这条类名是唯一的换行开关，写死在这里、别处不要再加 wrap。
- */
-.nb-bottom.is-stacked {
-  flex-wrap: wrap;
-}
-.nb-bottom.is-stacked .nb-actions {
-  flex-basis: 100%;
 }
 .nb-selects {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  /*
-   * 240 是「@ + 模型 + 参数」能读清的底线。
-   *
-   * 从前是 flex: 1 1 auto 且右侧按钮区 flex:none —— 右侧按钮一多，
-   * 左侧被一路压到 0，模型名只剩省略号（用户实测截图）。
-   * 给一个 flex-basis 底线后，放不下时 .nb-bottom 会整体折行，
-   * 而不是把左边挤没。
-   */
-  flex: 1 1 240px;
+  /* 内容多宽就多宽（按钮自己按文本自适应），只保留一个可读下限 */
+  flex: 0 1 auto;
   margin-right: auto;
-  /*
-   * 左组的下限（用户 2026-11-17）。
-   *
-   * 由 JS 按「@ + 模型底线 + 参数所需」算好写进 --nb-selects-min。
-   * 有了它，右侧按钮多到放不下时只会**换行**，不会把模型名压成「GPT Imag…」。
-   */
-  min-width: var(--nb-selects-min, 240px);
-  /* 左组内部不折行：两格的宽由 JS 给死（min = max），不需要浏览器再分配 */
+  min-width: 0;
   flex-wrap: nowrap;
 }
 .nb-divider {
@@ -547,17 +520,11 @@
  */
 .nb-field--action {
   min-width: 0;
-  /* 上限由 JS 按「整行可用宽 − 右侧按钮区」算好写进 --nb-model-max（用户 2026-11-16） */
-  max-width: var(--nb-model-max, 220px);
-  /* 模型名再挤也要读得出是哪个模型（用户 2026-11-17：被压成「GPT Ima…」） */
-  min-width: var(--nb-model-min, 0px);
   /*
-   * 不再被 flex 压缩（用户 2026-11-17）。
-   *
-   * 从前是 flex: none（不压缩）+ 内容宽；现在宽由 JS 给死（min = max），
-   * 再允许压缩的话 flex 会把 203px 压到 120px —— 模型名跟着被裁。
-   * 放不下时交给 .nb-selects / .nb-bottom 换行，这是唯一会「变高不变形」的解法。
+   * 宽度 = 内容（用户 2026-12-02 的口径）：按钮按文字自适应，
+   * 只有超过这里的上限才用省略号截断。格子的上限交给触发器自己的 max-width。
    */
+  max-width: 100%;
   flex: 0 0 auto;
 }
 /*
@@ -570,7 +537,8 @@
   padding: 4px 8px;
   /* 用户 2026-11-10：最小宽度 148 太大，短模型名时右侧空一截；收到 85 并让宽度随内容自适应 */
   min-width: 85px;
-  max-width: var(--nb-model-max, 220px);
+  /* 长名字到这里才省略（用户 2026-12-02：短名字必须完整显示） */
+  max-width: var(--nb-model-max, 260px);
   width: auto;
   height: 28px;
   border-radius: 8px;
@@ -722,8 +690,8 @@
   align-items: center;
   gap: 4px;
   height: 32px;
-  /* 上限跟着参数那格一起算（用户 2026-11-16）；190 只是没算出来之前的兜底 */
-  max-width: var(--nb-param-max, 190px);
+  /* 按内容宽自适应，到上限才省略（用户 2026-12-02） */
+  max-width: var(--nb-param-max, 260px);
   padding: 0 8px;
   border-radius: 8px;
   border: 0;
@@ -764,6 +732,8 @@
 }
 .nb-param-text {
   min-width: 0;
+  /* 文本占满剩余宽度后再让箭头排在最后：不给 flex 时长标题会压到箭头下面（实测 2026-12-02） */
+  flex: 1 1 auto;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -870,16 +840,9 @@
  */
 .nb-field--params {
   flex: 0 1 auto;
-  /*
-   * 下限由 JS 按「provider 给的标题要占多宽」写进 --nb-param-min（用户 2026-11-17）。
-   *
-   * 从前是 0：模型名一长就把参数那格压到 83px，「1.17积分」末尾被裁。
-   * 现在给它一个真实所需的下限，超出的部分从模型那格扣（模型名自带省略号）。
-   */
-  min-width: var(--nb-param-min, 0px);
-  /* 上限同样是按可用空间算的（用户 2026-11-16），不再写死 240 */
-  max-width: var(--nb-param-max, 240px);
-  /* 与模型那格同理：宽由 JS 定死，不许 flex 再压（压了就少一个字） */
+  /* 内容多宽就多宽，超长才省略（用户 2026-12-02） */
+  min-width: 0;
+  max-width: var(--nb-param-max, 260px);
   flex: 0 0 auto;
 }
 /*
@@ -892,7 +855,12 @@
  * 保留可压缩：空间够时仍在同一行（用户 2026-11-17 要的默认表现），
  * 真正决定「压不压得动」的是 JS 给的下限（--nb-param-min / --nb-model-max）。
  */
-/* 触发器按内容宽（不拉满），与模型下拉之间保持一个分隔线；箭头仍在文字右侧 */
+/*
+ * 参数触发器**按内容宽自适应**（用户 2026-12-02 第二次口径：宽度自适应就行）。
+ *
+ * 格子宽由 JS 按「这段文字需要多宽」算好写进 --nb-param-min/max：值短就窄、
+ * 值长就宽（到 220 封顶），超长再由 .tpg-text 的省略号收住。
+ */
 .nb-field--params .tpg-root {
   width: auto;
 }
@@ -921,7 +889,7 @@
 .nb-field--params:has(.tpg-inline) {
   flex: none;
   min-width: 80px;
-  max-width: var(--nb-param-max, 220px);
+  max-width: var(--nb-param-max, 260px);
 }
 
 .nb-actions {

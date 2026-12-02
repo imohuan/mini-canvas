@@ -32,11 +32,11 @@ describe('参数区内联下拉：按内容宽而不是固定宽', () => {
     expect(body, '不该再写 flex: 1 1 0（那会把两格拉满）').not.toMatch(/flex:\s*1 1 0/)
   })
 
-  it('下限 80、上限 220', () => {
+  it('下限 80、上限按变量给（默认 260，长名字才省略）', () => {
     const body = blockOf('.nb-field--params:has(.tpg-inline)')
     expect(body).toMatch(/min-width:\s*80px/)
-    // 上限不再写死：按「整行可用宽 − 右侧按钮区」算（用户 2026-11-16），220 只是兜底
-    expect(body).toMatch(/max-width:\s*var\(--nb-param-max,\s*220px\)/)
+    // 用户 2026-12-02：按钮随内容自适应，到上限才省略；默认上限 260
+    expect(body).toMatch(/max-width:\s*var\(--nb-param-max,\s*260px\)/)
   })
 
   /**
@@ -48,7 +48,8 @@ describe('参数区内联下拉：按内容宽而不是固定宽', () => {
   it('模型下拉那格只留上限，不设下限', () => {
     const body = blockOf('.nb-field--action')
     expect(body).toMatch(/min-width:\s*0/)
-    expect(body).toMatch(/max-width:\s*var\(--nb-model-max,\s*220px\)/)
+    // 宽度交给触发器自己（按内容自适应），格子本身不再写死上限
+    expect(body).toMatch(/max-width:\s*100%/)
     expect(body).not.toMatch(/min-width:\s*148px/)
   })
 
@@ -56,7 +57,7 @@ describe('参数区内联下拉：按内容宽而不是固定宽', () => {
     const body = blockOf('.nb-model-trigger')
     expect(body).toMatch(/min-width:\s*85px/)
     expect(body).toMatch(/width:\s*auto/)
-    expect(body).toMatch(/max-width:\s*var\(--nb-model-max,\s*220px\)/)
+    expect(body).toMatch(/max-width:\s*var\(--nb-model-max,\s*260px\)/)
   })
 
   /* 触发器填满那一格：格子宽度已由 max-content + 80/220 定死，触发器缩会窄出一圈 */
@@ -71,6 +72,19 @@ describe('参数区内联下拉：按内容宽而不是固定宽', () => {
 
   it('摘要按钮那一格不受影响（仍按内容收缩）', () => {
     expect(blockOf('.nb-field--params')).toMatch(/flex:\s*0 1 auto/)
+  })
+
+  /**
+   * 用户 2026-12-02 口径：参数下拉**宽度自适应**，值短就窄、值长才宽。
+   *
+   * 不要写 width: 100%（那会把「参数」两个字的按钮拉成一大格空白）；
+   * 也不要给文字加 flex: 1（同样会把短值推离图标）。
+   */
+  it('参数触发器按内容宽自适应，不被拉满整格', () => {
+    const body = blockOf('.nb-field--params .tpg-trigger')
+    expect(body).toMatch(/width:\s*auto/)
+    expect(body).not.toMatch(/width:\s*100%/)
+    expect(CSS).not.toMatch(/\.nb-field--params \.tpg-trigger \.tpg-text\s*\{[^}]*flex:\s*1 1 auto/)
   })
 })
 

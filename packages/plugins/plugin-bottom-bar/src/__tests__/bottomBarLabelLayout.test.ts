@@ -32,23 +32,19 @@ function blockOf(selector: string): string {
 
 describe('底栏底部行：任何情况都不重叠', () => {
   /**
-   * 折行不再是 CSS 自己决定的（用户 2026-11-18：「明明放得下却换行」）。
-   *
-   * 现在默认 nowrap，只有 JS 算出「一行放不下」时加 .is-stacked 才折行 ——
-   * 那条类名的规则必须真的存在，否则窄屏会被压扁。
+   * 用户 2026-12-02 的口径：按钮随文字宽自适应，到上限才用省略号；
+   * 放宽到 .nb-bottom 这一层，用浏览器自己的 wrap 兜住窄屏 ——
+   * 不要再回到「按估算宽度写死 px」那套（短名字会被多截两个字符）。
    */
-  it('.nb-bottom 默认不折行，只有 .is-stacked 时才折行', () => {
-    expect(blockOf('.nb-bottom')).toMatch(/flex-wrap:\s*nowrap/)
-    expect(blockOf('.nb-bottom.is-stacked')).toMatch(/flex-wrap:\s*wrap/)
+  it('.nb-bottom 允许折行（放不下时右侧落到下一行，而不是把名字压没）', () => {
+    expect(blockOf('.nb-bottom')).toMatch(/flex-wrap:\s*wrap/)
   })
 
-  it('.nb-selects 有下限，不会被右侧按钮压成 0', () => {
+  it('.nb-selects 不被右侧按钮压成 0，宽度交给内容', () => {
     const body = blockOf('.nb-selects')
     expect(body).toMatch(/min-width:\s*0/)
-    // 关键：flex-basis 给了可读下限，而不是 flex: 1 1 auto（那会一路压到 0）
-    expect(body).toMatch(/flex:\s*1 1 (\d+)px/)
-    const basis = Number(/flex:\s*1 1 (\d+)px/.exec(body)?.[1] ?? 0)
-    expect(basis).toBeGreaterThanOrEqual(200)
+    // 不要再用 flex: 1 1 <px> 去抢剩余宽：那会把短名字的下拉撑宽、把长名字压窄
+    expect(body).not.toMatch(/flex:\s*1 1 \d+px/)
   })
 
   /**
