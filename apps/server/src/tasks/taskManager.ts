@@ -18,6 +18,11 @@ import type { ActionDef, JobInput, Provider } from '../providers/types.js'
 import type { HistoryStore } from './history.js'
 import type { HistoryEntry, Job } from './types.js'
 import {
+  runWithProviderCalls,
+  type ProviderCallLog,
+  type ProviderCallRecord,
+} from '../providers/requestLog.js'
+import {
   imageSizeFromBytes,
   videoSizeFromBytes,
   mediaKindFromName,
@@ -69,6 +74,14 @@ export interface TaskDeps {
    * 省略时 TaskManager 退回查自己内存里的任务表（单实例足够）。
    */
   activeJob?: (canvasId: string, nodeId: string) => { id: string } | undefined
+  /**
+   * provider 原始 HTTP 调用记录（可选）。
+   *
+   * 给了之后，provider 里发出的每一次 fetch 都会记进 <数据根>/provider-calls/<jobId>.json：
+   * 原始请求体（参考素材只留摘要）、响应体、状态码、耗时。排障时不必再重复花钱打接口
+   * （用户 2026-12-02）。省略 = 不记录。
+   */
+  providerCalls?: ProviderCallLog
   onError?: (message: string, err?: unknown) => void
 }
 
@@ -114,6 +127,8 @@ export class TaskManager {
   private readonly settled = new Set<string>()
   /** 在跑的后台循环（dispose 要等它们退干净，否则关停后还有人在写盘） */
   private readonly running = new Set<Promise<void>>()
+  /** jobId → provider 调用记录（终态时收尾用；不记录时不放） */
+  private readonly callRecords = new Map<string, ProviderCallRecord>()
 
   constructor(private readonly deps: TaskDeps) {}
 
@@ -207,7 +222,36 @@ export class TaskManager {
     // 后台跑（不阻塞 createJob 返回）
     // resolveInput 要读资源字节（异步）→ 先把它算出来再交给后台循环
     const resolved = await this.resolveInput(job.canvasId, input)
-    const loop = this.run(job, provider, action, resolved, ctrl.signal)
+    /**
+     * 原始 HTTP 记录（用户 2026-12-02）：动作 id / 提示词 / 可视化参数 / 素材元信息先存一份，
+     * 之后 provider 的每一次 fetch 都由 installFetchRecorder 追加进同一个文件。
+     * 素材只记「类型 + 名字 + 画布内地址」，不记解析后的 data URL（那是几十 MB 的内嵌字节）。
+     */
+    const callRecord: ProviderCallRecord | undefined = this.deps.providerCalls?.newRecord({
+      jobId: job.id,
+      canvasId: job.canvasId,
+      nodeId: job.nodeId,
+      actionId: action.id,
+      providerId: provider.id,
+      ...(action.title ? { title: action.title } : {}),
+      input: {
+        ...(input.prompts ? { prompts: input.prompts } : {}),
+        ...(input.values ? { values: input.values } : {}),
+        ...(input.resources && input.resources.length > 0
+          ? {
+              resources: input.resources.map((r) => ({
+                ...(r.id ? { id: r.id } : {}),
+                kind: r.kind,
+                ...(r.name ? { name: r.name } : {}),
+                ...(r.url ? { url: r.url } : {}),
+                ...(typeof r.value === 'string' ? { value: r.value } : {}),
+              })),
+            }
+          : {}),
+      },
+    })
+    if (callRecord) this.callRecords.set(job.id, callRecord)
+    const loop = this.run(job, provider, action, resolved, ctrl.signal, callRecord)
     this.running.add(loop)
     void loop.finally(() => this.running.delete(loop))
     return job
@@ -290,27 +334,13 @@ export class TaskManager {
   }
 
   /**
-   * 产物该写进节点的哪个字段 —— 按节点类型决定（与前端 applier 同一套映射）。
-   * 认不出类型时退回 imageUrl（图片是最常见的产物）。
+   * 产物该写进节点的哪个字段。
    *
-   * `image-compare` 必须写 `leftImageUrl`：它只读左右两槽，写 imageUrl 等于没写
-   *（任务「成功」但对比窗口还是空的）。与 canvas-data 的 mediaUrlFieldsOf 同一张表。
+   * 用户 2026-12-02：**所有类型统一写 `url`**，不再按节点类型查表 ——
+   * 新增节点类型（3D / 新多媒体…）不用改这里。
    */
-  private mediaFieldFor(type: string | undefined): string {
-    switch (type) {
-      case 'ui':
-        return 'uiOutputUrl'
-      case 'audio':
-        return 'audioUrl'
-      case 'video':
-        return 'videoUrl'
-      case 'image-compare':
-        return 'leftImageUrl'
-      case '3d-preview':
-      case 'image':
-      default:
-        return 'imageUrl'
-    }
+  private mediaFieldFor(_type: string | undefined): string {
+    return 'url'
   }
 
   /**
@@ -337,7 +367,7 @@ export class TaskManager {
    * 产物要落到**这个节点自己**的哪种地址字段。
    *
    * 为什么读节点而不是只看动作声明：同一个动作可以被不同节点类型接住 —— 比如可视化节点
-   * （type=ui）也能接生成任务，它的产物地址统一存在 `uiOutputUrl`。只按动作的 nodeTypes 猜，
+   * （type=ui）也能接生成任务，它的产物地址统一存在 `url`。只按动作的 nodeTypes 猜，
    * 会把地址写进一个该节点根本不读的字段（表现就是「任务成功了，卡片还是空的」）。
    * 读不到节点（已被删除 / 读盘失败）时退回动作声明。
    */
@@ -358,7 +388,7 @@ export class TaskManager {
    * 与前端 plugin-node-ui 的 outputTypeForName 同一套口径：按产物扩展名认，
    * 认不出再看实测到的媒体类型（有些平台给 .bin，扩展名不可靠）。
    */
-  private uiOutputTypeOf(fileName: string | undefined, media: MediaProbe): 'image' | 'video' | 'audio' | 'text' {
+  private outputTypeOf(fileName: string | undefined, media: MediaProbe): 'image' | 'video' | 'audio' | 'text' {
     const ext = (String(fileName ?? '').match(/\.([a-z0-9]+)(?:\?|$)/i)?.[1] ?? '').toLowerCase()
     if (ext === 'mp4' || ext === 'webm' || ext === 'mov') return 'video'
     if (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') return 'audio'
@@ -460,8 +490,8 @@ export class TaskManager {
         ? { [artifact.sizeFields.w]: artifact.size.width, [artifact.sizeFields.h]: artifact.size.height }
         : {}),
     }
-    // UI 节点还要定「这次产物是哪一类」：右侧端口类型与下游能不能连都读它。
-    if (targetType === 'ui') fields.uiOutputType = this.uiOutputTypeOf(artifact.fileName, artifact.media)
+    // 可视化节点还要定「这次产物是哪一类」：右侧端口类型与下游能不能连都读它。
+    if (targetType === 'ui') fields.outputType = this.outputTypeOf(artifact.fileName, artifact.media)
     return fields
   }
 
@@ -657,7 +687,14 @@ export class TaskManager {
   }
 
   /** 后台推进：提交 → 轮询 → 终态 → 归档 */
-  private async run(job: Job, provider: Provider, action: ActionDef, input: JobInput, signal: AbortSignal): Promise<void> {
+  private async run(
+    job: Job,
+    provider: Provider,
+    action: ActionDef,
+    input: JobInput,
+    signal: AbortSignal,
+    callRecord?: ProviderCallRecord,
+  ): Promise<void> {
     const interval = action.pollIntervalMs ?? DEFAULT_INTERVAL
     const timeoutMs = action.pollTimeoutMs ?? DEFAULT_TIMEOUT
     const startedAt = this.now()
@@ -674,9 +711,17 @@ export class TaskManager {
     try {
       // 取消信号透传给 provider：长跑型（Agent 对话）靠它响应节点上的「取消」
       // 动作自带的投递函数优先（一个 provider 里多条动作各用各的），没声明才回落到 provider 级
-      const submitted = action.submit
-        ? await action.submit({ action, input }, signal)
-        : await provider.submit(action, input, signal)
+      /**
+       * 把这段 provider 调用包进记录上下文：provider 里的 fetch 会走 installFetchRecorder
+       * 装的审计版，记到这条任务下面（cancel / poll 也一起记）。
+       */
+      const callScoped = <T>(fn: () => Promise<T>): Promise<T> =>
+        callRecord && this.deps.providerCalls
+          ? runWithProviderCalls(this.deps.providerCalls, callRecord, fn)
+          : fn()
+      const submitted = await callScoped(() =>
+        action.submit ? action.submit({ action, input }, signal) : provider.submit(action, input, signal),
+      )
 
       // 提交即完成（同步生成）
       if ('done' in submitted) {
@@ -714,9 +759,9 @@ export class TaskManager {
         }
 
         const poll = action.poll
-          ? await action.poll(submitted.taskId, { action })
+          ? await callScoped(() => action.poll!(submitted.taskId, { action }))
           : provider.poll
-            ? await provider.poll(submitted.taskId, action)
+            ? await callScoped(() => provider.poll!(submitted.taskId, action))
             : { status: 'running' as const }
         // 这一拍如果是「等外部条件」（过验证码 / 换号退避），把它耗掉的时间记进 waitingMs
         if (poll.waiting) waitingMs += Math.max(0, this.now() - lastPollAt)
@@ -797,7 +842,7 @@ export class TaskManager {
     // 反过来的话，别人一看到 status 变了就来读节点，可能读到的还是上一帧
     // （测试里实测过这个竞态）。
     const finishedAt = this.now()
-    // 产物落到节点的**媒体字段**（imageUrl / audioUrl / videoUrl）—— 这一步不能少：
+    // 产物落到节点的**媒体字段** `data.url`（所有类型共用）—— 这一步不能少：
     // 节点只有在「有产物字段」时才把图/音频显示出来；只写 runState.urls 的话画布上是空的。
     // 前端那条路是靠底栏的 applier 写这个字段；MCP 下的单没有底栏，必须由后台补写。
     // 写之前先把字节收进画布资源目录（见 localizeArtifact），写的是**确实存在**的同源地址。
@@ -898,6 +943,16 @@ export class TaskManager {
     job.progress = result.ok ? 100 : job.progress
     job.result = { ...result, taskId: job.id, ...(resourceId ? { resourceId } : {}) }
     job.finishedAt = finishedAt
+    // provider 原始调用记录收尾：终态与错误原因一起落盘（排障时一条记录看到底）
+    const callRecord = this.callRecords.get(job.id)
+    if (callRecord && this.deps.providerCalls) {
+      this.callRecords.delete(job.id)
+      await this.deps.providerCalls.finish(
+        callRecord,
+        result.ok ? 'done' : 'error',
+        result.ok ? undefined : (result.error ?? '任务失败'),
+      )
+    }
   }
 
   /** 从动作声明推断产物类型（前端按它分组 / 计数） */

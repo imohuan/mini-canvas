@@ -28,6 +28,7 @@ import { mcpRoutes } from './routes/mcp.js'
 import { createServerFramework } from './serverFramework/index.js'
 import { BUILTIN_PLUGINS } from './plugins/builtin/routes.js'
 import { PluginPresence } from './plugins/pluginPresence.js'
+import { createProviderCallLog, installFetchRecorder } from './providers/requestLog.js'
 import { loadServerPluginsFromPluginDirs } from './serverFramework/pluginLoader.js'
 import { bindHotLoadedTracking } from './serverFramework/hotLoad.js'
 import { listPluginMcpTools } from './serverFramework/mcp.js'
@@ -234,6 +235,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   // ==================== 任务与历史 ====================
   const history = new HistoryStore(dataDir)
   /**
+   * provider 原始调用记录（用户 2026-12-02）：每条任务一个文件，存原始请求 / 响应。
+   * fetch 审计在第一次提交任务前装上即可；装一次，进程内全局生效。
+   */
+  const providerCalls = createProviderCallLog(path.join(dataDir, 'provider-calls'))
+  installFetchRecorder()
+  /**
    * 实际监听端口（start() 之后才有真值；port=0 时由系统分配）。
    * 「自己取字节」要靠它判断"是不是本服务的地址"，所以延迟到调用时再读。
    */
@@ -273,6 +280,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     docForCanvas: (canvasId) => docPool.for(canvasId),
     registry,
     history,
+    providerCalls,
     /**
      * 生成成功 → 把产物登记进**资产目录**（用户口径：资产 = 所有生成过的产物）。
      *
@@ -757,6 +765,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   host.ctx.inject('providerRegistry', registry)
   host.ctx.inject('taskManager', tasks)
   host.ctx.inject('history', history)
+  host.ctx.inject('providerCalls', providerCalls)
   host.ctx.inject('pluginsDir', pluginsDir)
   // 清单/资源层要按「全局优先 + 随包兜底」解析插件，故把两个根一起上架。
   host.ctx.inject('pluginRoots', pluginRoots)
@@ -788,17 +797,18 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    * 那是界面本身，让脚本改它等于让脚本给自己换一套代码（审查 M1）。
    */
   /**
-   * `resourceId` 与 `uiOutputType` 也必须放行（用户口径 2026-11-20）：
-   * 产物要先有**引用**，地址才是它的投影；UI 节点还要靠 uiOutputType 决定右侧端口类型。
-   * 早先漏了这两项，UI 节点交产物时整批被拒（403），节点数据里只剩半截。
+   * 产物地址统一写 `url`（用户 2026-12-02），尺寸写 `imageWidth/imageHeight` 或
+   * `videoWidth/videoHeight`（图片与视频各一套，供底栏读取），可视化节点的输出类型写 `outputType`。
+   * `resourceId` 也必须放行（用户口径 2026-11-20）：产物要先有引用，地址才是它的投影。
    */
   const TASK_WRITABLE_NODE_FIELDS = new Set([
-    'uiOutputUrl',
-    'uiOutputType',
+    'url',
+    'imageWidth',
+    'imageHeight',
+    'videoWidth',
+    'videoHeight',
+    'outputType',
     'resourceId',
-    'imageUrl',
-    'videoUrl',
-    'audioUrl',
     'text',
   ])
   host.ctx.inject(

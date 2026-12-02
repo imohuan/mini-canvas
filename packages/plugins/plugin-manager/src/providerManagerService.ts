@@ -58,6 +58,53 @@ export interface ProviderRow {
   disabledModels?: string[]
 }
 
+/** 调用记录列表项（与后台 providers/requestLog.ts 同形） */
+export interface ProviderCallSummary {
+  jobId: string
+  canvasId: string
+  nodeId: string
+  actionId: string
+  title?: string
+  providerId: string
+  startedAt: string
+  finishedAt?: string
+  status?: string
+  callCount: number
+  error?: string
+  hosts: string[]
+}
+
+export interface ProviderCall {
+  seq: number
+  at: string
+  method: string
+  url: string
+  requestHeaders?: Record<string, string>
+  requestBody?: string
+  requestTruncated?: boolean
+  status?: number
+  responseHeaders?: Record<string, string>
+  responseBody?: string
+  responseTruncated?: boolean
+  durationMs?: number
+  error?: string
+}
+
+export interface ProviderCallRecord {
+  jobId: string
+  canvasId: string
+  nodeId: string
+  actionId: string
+  providerId: string
+  title?: string
+  startedAt: string
+  finishedAt?: string
+  input?: unknown
+  calls: ProviderCall[]
+  status?: string
+  error?: string
+}
+
 /** 一个账号的草稿（编辑中的副本，保存前不动真身） */
 export interface AccountDraft {
   id: string
@@ -85,6 +132,13 @@ export interface ProviderManagerState {
   editingSharedOf: string | null
   /** 编辑中：这个平台里被关掉的模型（动作 id） */
   disabledModels: string[]
+  /** 顶层视图：平台列表 / 调用记录（用户 2026-12-02） */
+  view: 'platforms' | 'calls'
+  calls: ProviderCallSummary[]
+  callsLoading: boolean
+  callsError: string
+  /** 正在看的那条记录（null = 列表） */
+  callDetail: ProviderCallRecord | null
 }
 
 /** 确认框（只用那一个方法；命名避开裸 confirm，见 noNativeDialogs 守卫） */
@@ -124,6 +178,11 @@ export function createProviderManagerService(ctx: Context, feedback?: ConfirmLik
     expanded: [],
     editingSharedOf: null,
     disabledModels: [],
+    view: 'platforms',
+    calls: [],
+    callsLoading: false,
+    callsError: '',
+    callDetail: null,
   })
 
   async function refresh(): Promise<void> {
@@ -373,9 +432,52 @@ export function createProviderManagerService(ctx: Context, feedback?: ConfirmLik
   const offSettings = settings?.onChange?.(() => void refresh())
   ctx.effect(() => () => offSettings?.dispose())
 
+  /**
+   * 调用记录（只读）：每次生成到底发了什么、对方回了什么。
+   * 默认只拉最近 100 条；点开一条才拉详情（体可能很大）。
+   */
+  async function refreshCalls(): Promise<void> {
+    state.callsLoading = true
+    state.callsError = ''
+    try {
+      const res = await call('/api/provider-calls?limit=100')
+      if (!res.ok) throw new Error('拉调用记录失败 ' + res.status)
+      const body = (await res.json()) as { items?: ProviderCallSummary[] }
+      state.calls = Array.isArray(body.items) ? body.items : []
+    } catch (err) {
+      state.callsError = err instanceof Error ? err.message : String(err)
+    } finally {
+      state.callsLoading = false
+    }
+  }
+
+  async function openCall(jobId: string): Promise<void> {
+    try {
+      const res = await call('/api/provider-calls/' + encodeURIComponent(jobId))
+      if (!res.ok) throw new Error('读记录失败 ' + res.status)
+      const body = (await res.json()) as { record?: ProviderCallRecord }
+      state.callDetail = body.record ?? null
+    } catch (err) {
+      state.callsError = err instanceof Error ? err.message : String(err)
+    }
+  }
+
+  function closeCall(): void {
+    state.callDetail = null
+  }
+
+  function setView(view: 'platforms' | 'calls'): void {
+    state.view = view
+    if (view === 'calls') void refreshCalls()
+  }
+
   return {
     state,
     refresh,
+    refreshCalls,
+    openCall,
+    closeCall,
+    setView,
     titleOf,
     openEdit,
     closeEdit,

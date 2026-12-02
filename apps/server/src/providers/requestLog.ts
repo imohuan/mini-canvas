@@ -1,0 +1,387 @@
+/**
+ * provider 的原始 HTTP 调用记录 —— 「每次生成到底发了什么、对方回了什么」。
+ *
+ * 为什么在宿主里抓，而不是让每个 provider 自己写：provider 跑在 data: URL 里，
+ * 拿不到宿主的数据根；而排障最需要的是原始请求体与响应体（含参考素材、错误码、上游任务号），
+ * 各写各的格式很容易漏字段。
+ *
+ * 抓法：宿主把全局 fetch 换成一个审计版，用 AsyncLocalStorage 把当前任务带进去，
+ * provider 里所有 fetch(...) 都会经过它，一行 provider 代码都不用改。
+ *
+ * 落盘：<数据根>/provider-calls/<jobId>.json（一条任务一个文件）。
+ * 请求头里的 Authorization / x-api-key 一律打码；体里的 base64 只留摘要。
+ */
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+
+/** 一次 HTTP 调用（请求 + 响应） */
+export interface ProviderCall {
+  seq: number
+  at: string
+  method: string
+  url: string
+  requestHeaders?: Record<string, string>
+  requestBody?: string
+  requestTruncated?: boolean
+  status?: number
+  responseHeaders?: Record<string, string>
+  responseBody?: string
+  responseTruncated?: boolean
+  durationMs?: number
+  error?: string
+}
+
+/** 一条任务的完整记录 */
+export interface ProviderCallRecord {
+  jobId: string
+  canvasId: string
+  nodeId: string
+  actionId: string
+  providerId: string
+  title?: string
+  startedAt: string
+  finishedAt?: string
+  /** 用户输入：提示词分段 / 可视化参数 / 素材元信息 */
+  input?: unknown
+  calls: ProviderCall[]
+  status?: 'running' | 'done' | 'error'
+  error?: string
+}
+
+/** 列表项（不带大字段） */
+export interface ProviderCallSummary {
+  jobId: string
+  canvasId: string
+  nodeId: string
+  actionId: string
+  title?: string
+  providerId: string
+  startedAt: string
+  finishedAt?: string
+  status?: string
+  callCount: number
+  error?: string
+  hosts: string[]
+}
+
+const MAX_BODY_CHARS = 256 * 1024
+const MAX_FILE_CHARS = 8 * 1024 * 1024
+const MAX_CALLS = 200
+/** 只保留最近这么多个任务文件 */
+const KEEP_FILES = 500
+const SECRET_HEADERS = new Set([
+  'authorization',
+  'x-api-key',
+  'api-key',
+  'x-goog-api-key',
+  'cookie',
+  'set-cookie',
+])
+
+interface Scope {
+  record: ProviderCallRecord
+  dir: string
+  tail: Promise<void>
+  dirty: boolean
+}
+
+const storage = new AsyncLocalStorage<Scope>()
+
+function shortHash(s: string): string {
+  return createHash('sha1').update(s).digest('hex').slice(0, 10)
+}
+
+function maskHeader(name: string, value: string): string {
+  const k = name.toLowerCase()
+  if (!SECRET_HEADERS.has(k)) return value
+  if (!value) return ''
+  if (value.length <= 10) return value.slice(0, 2) + '…'
+  return value.slice(0, 6) + '…' + value.slice(-4) + '（已打码）'
+}
+
+/** 把体里的内嵌素材压成摘要：只留「确实带了一张图、什么类型、多少字节」 */
+export function shrinkBody(text: string, limit = MAX_BODY_CHARS): { body: string; truncated: boolean } {
+  let out = text.replace(
+    /data:([a-z0-9.+\-]+\/[a-z0-9.+\-]+);base64,[A-Za-z0-9+/=]{200,}/gi,
+    (m, mime: string) => {
+      const marker = m.indexOf('base64,') + 7
+      const bytes = Math.round(((m.length - marker) * 3) / 4)
+      return 'data:' + mime + ';base64,<已省略 ' + bytes + ' 字节，' + shortHash(m) + '>'
+    },
+  )
+  out = out.replace(/[A-Za-z0-9+/]{4096,}={0,2}/g, (m) => '<base64 省略 ' + m.length + ' 字符，' + shortHash(m) + '>')
+  if (out.length <= limit) return { body: out, truncated: false }
+  return {
+    body: out.slice(0, limit) + '\n…（已截断，原始长度 ' + out.length + ' 字符）',
+    truncated: true,
+  }
+}
+
+/** 请求体可能是 string / FormData / URLSearchParams / Blob / 流，统一成可读文本 */
+async function bodyTextOf(body: unknown): Promise<string | undefined> {
+  if (body === undefined || body === null) return undefined
+  if (typeof body === 'string') return body
+  if (body instanceof Uint8Array) return '[二进制 ' + body.byteLength + ' 字节]'
+  if (body instanceof ArrayBuffer) return '[二进制 ' + body.byteLength + ' 字节]'
+  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return body.toString()
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    const parts: string[] = []
+    for (const [k, v] of body.entries()) {
+      if (typeof v === 'string') parts.push(k + '=' + v)
+      else parts.push(k + '=[文件 ' + (v as File).name + ' ' + (v as File).size + ' 字节]')
+    }
+    return '[multipart/form-data] ' + parts.join(' & ')
+  }
+  if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) return '[流式请求体]'
+  try {
+    return JSON.stringify(body)
+  } catch {
+    return String(body)
+  }
+}
+
+/** 读响应体（读 clone，不影响 provider 消费）；非文本响应只记类型 */
+async function readResponseBody(res: Response, limit: number): Promise<{ text: string; truncated: boolean }> {
+  const type = (res.headers.get('content-type') || '').toLowerCase()
+  if (!type.includes('json') && !type.includes('text')) {
+    return { text: '[非文本响应 ' + (type || '未知类型') + ']', truncated: false }
+  }
+  // 响应特别大（内嵌 base64 的图片）只记头，避免把内存/磁盘撑爆
+  const length = Number(res.headers.get('content-length') ?? 0)
+  if (Number.isFinite(length) && length > 4 * 1024 * 1024) {
+    return { text: '[响应体 ' + length + ' 字节，已省略]', truncated: true }
+  }
+  const text = await res.clone().text()
+  const shrunk = shrinkBody(text, limit)
+  return { text: shrunk.body, truncated: shrunk.truncated }
+}
+
+async function writeScope(scope: Scope): Promise<void> {
+  if (!scope.dirty) return
+  scope.dirty = false
+  const record = scope.record
+  if (record.calls.length > MAX_CALLS) record.calls = record.calls.slice(0, MAX_CALLS)
+  const file = path.join(scope.dir, record.jobId + '.json')
+  let text = JSON.stringify(record, null, 2)
+  if (text.length > MAX_FILE_CHARS) {
+    record.calls = record.calls.slice(0, Math.max(1, record.calls.length - 1))
+    text = JSON.stringify(record, null, 2)
+  }
+  try {
+    await fs.mkdir(scope.dir, { recursive: true })
+    const tmp = file + '.tmp-' + process.pid
+    await fs.writeFile(tmp, text, 'utf8')
+    await fs.rename(tmp, file)
+  } catch (err) {
+    console.warn('[provider-calls] 写记录失败（已忽略）：' + file, err)
+  }
+}
+
+export interface ProviderCallLog {
+  dir: string
+  newRecord(input: Omit<ProviderCallRecord, 'startedAt' | 'calls'>): ProviderCallRecord
+  append(record: ProviderCallRecord, call: ProviderCall): Promise<void>
+  finish(record: ProviderCallRecord, status: 'done' | 'error', error?: string): Promise<void>
+  list(limit?: number): Promise<ProviderCallSummary[]>
+  read(jobId: string): Promise<ProviderCallRecord | undefined>
+}
+
+export function createProviderCallLog(dir: string): ProviderCallLog {
+  const scopes = new WeakMap<ProviderCallRecord, Scope>()
+
+  function scopeOf(record: ProviderCallRecord): Scope {
+    let s = scopes.get(record)
+    if (!s) {
+      s = { record, dir, tail: Promise.resolve(), dirty: false }
+      scopes.set(record, s)
+    }
+    return s
+  }
+
+  function flush(record: ProviderCallRecord): Promise<void> {
+    const s = scopeOf(record)
+    s.dirty = true
+    s.tail = s.tail.then(() => writeScope(s)).catch(() => undefined)
+    return s.tail
+  }
+
+  async function prune(): Promise<void> {
+    try {
+      const names = (await fs.readdir(dir)).filter((n) => n.endsWith('.json'))
+      if (names.length <= KEEP_FILES) return
+      const stats = await Promise.all(
+        names.map(async (n) => ({ n, t: (await fs.stat(path.join(dir, n))).mtimeMs })),
+      )
+      stats.sort((a, b) => a.t - b.t)
+      for (const one of stats.slice(0, stats.length - KEEP_FILES)) {
+        await fs.rm(path.join(dir, one.n), { force: true })
+      }
+    } catch {
+      /* 修剪只是清理，失败不影响任务 */
+    }
+  }
+
+  return {
+    dir,
+    newRecord(input) {
+      const record: ProviderCallRecord = { ...input, startedAt: new Date().toISOString(), calls: [] }
+      scopeOf(record)
+      return record
+    },
+    async append(record, call) {
+      if (record.calls.length >= MAX_CALLS) return
+      record.calls.push(call)
+      await flush(record)
+    },
+    async finish(record, status, error) {
+      record.status = status
+      record.finishedAt = new Date().toISOString()
+      if (error) record.error = error
+      await flush(record)
+      void prune()
+    },
+    async list(limit = 100) {
+      let names: string[]
+      try {
+        names = await fs.readdir(dir)
+      } catch {
+        return []
+      }
+      const metas = await Promise.all(
+        names
+          .filter((n) => n.endsWith('.json'))
+          .map(async (n) => {
+            try {
+              const st = await fs.stat(path.join(dir, n))
+              return { n, t: st.mtimeMs }
+            } catch {
+              return undefined
+            }
+          }),
+      )
+      const sorted = metas.filter((m): m is { n: string; t: number } => !!m).sort((a, b) => b.t - a.t)
+      const out: ProviderCallSummary[] = []
+      for (const m of sorted.slice(0, limit)) {
+        try {
+          const r = JSON.parse(await fs.readFile(path.join(dir, m.n), 'utf8')) as ProviderCallRecord
+          const hosts = [
+            ...new Set(
+              r.calls.map((c) => {
+                try {
+                  return new URL(c.url).host
+                } catch {
+                  return c.url
+                }
+              }),
+            ),
+          ]
+          out.push({
+            jobId: r.jobId,
+            canvasId: r.canvasId,
+            nodeId: r.nodeId,
+            actionId: r.actionId,
+            ...(r.title ? { title: r.title } : {}),
+            providerId: r.providerId,
+            startedAt: r.startedAt,
+            ...(r.finishedAt ? { finishedAt: r.finishedAt } : {}),
+            ...(r.status ? { status: r.status } : {}),
+            callCount: r.calls.length,
+            ...(r.error ? { error: r.error } : {}),
+            hosts,
+          })
+        } catch {
+          /* 坏文件跳过 */
+        }
+      }
+      return out
+    },
+    async read(jobId) {
+      if (!/^[A-Za-z0-9_-]+$/.test(jobId)) return undefined
+      try {
+        const text = await fs.readFile(path.join(dir, jobId + '.json'), 'utf8')
+        return JSON.parse(text) as ProviderCallRecord
+      } catch {
+        return undefined
+      }
+    },
+  }
+}
+
+/** 把一条 record 挂进 async 上下文：provider 里的 fetch 全部记到它下面 */
+export function runWithProviderCalls<T>(
+  log: ProviderCallLog,
+  record: ProviderCallRecord,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const scope: Scope = { record, dir: log.dir, tail: Promise.resolve(), dirty: false }
+  return storage.run(scope, fn)
+}
+
+/**
+ * 装一层 fetch 审计（全局替换；只在宿主进程里装一次）。
+ * 返回还原函数（测试 / 关停用）。
+ */
+export function installFetchRecorder(): () => void {
+  const globalAny = globalThis as unknown as {
+    fetch: typeof fetch
+    __plumeFetchRecorderInstalled?: boolean
+  }
+  const original = globalAny.fetch.bind(globalThis)
+  const wrapped = (async (input: string | URL | Request, init?: RequestInit) => {
+    const scope = storage.getStore()
+    if (!scope) return original(input, init)
+    const started = Date.now()
+    const seq = scope.record.calls.length + 1
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    const method = (
+      init?.method ??
+      (typeof input === 'object' && 'method' in input ? input.method : 'GET') ??
+      'GET'
+    ).toUpperCase()
+    const call: ProviderCall = { seq, at: new Date().toISOString(), method, url }
+    try {
+      const headerSource =
+        init?.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined)
+      const headers = new Headers(headerSource as ConstructorParameters<typeof Headers>[0])
+      let hasHeaders = false
+      const masked: Record<string, string> = {}
+      for (const [k, v] of headers.entries()) {
+        hasHeaders = true
+        masked[k] = maskHeader(k, v)
+      }
+      if (hasHeaders) call.requestHeaders = masked
+      const bodyText = await bodyTextOf(init?.body)
+      if (bodyText !== undefined) {
+        const shrunk = shrinkBody(bodyText)
+        call.requestBody = shrunk.body
+        if (shrunk.truncated) call.requestTruncated = true
+      }
+      const res = await original(input, init)
+      call.status = res.status
+      const rh: Record<string, string> = {}
+      for (const [k, v] of res.headers.entries()) rh[k] = maskHeader(k, v)
+      call.responseHeaders = rh
+      const body = await readResponseBody(res, MAX_BODY_CHARS)
+      call.responseBody = body.text
+      if (body.truncated) call.responseTruncated = true
+      return res
+    } catch (err) {
+      call.error = err instanceof Error ? err.message : String(err)
+      throw err
+    } finally {
+      call.durationMs = Date.now() - started
+      scope.record.calls.push(call)
+      scope.dirty = true
+      scope.tail = scope.tail.then(() => writeScope(scope)).catch(() => undefined)
+    }
+  }) as typeof fetch
+  globalAny.fetch = wrapped
+  globalAny.__plumeFetchRecorderInstalled = true
+  return () => {
+    globalAny.fetch = original
+    delete globalAny.__plumeFetchRecorderInstalled
+  }
+}

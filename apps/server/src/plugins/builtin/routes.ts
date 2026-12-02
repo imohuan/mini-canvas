@@ -17,6 +17,7 @@ import { actionsRoutes } from '../../routes/actions.js'
 import { actionLabelsRoutes } from '../../routes/actionLabels.js'
 import { jobsRoutes } from '../../routes/jobs.js'
 import { historyRoutes } from '../../routes/history.js'
+import { providerCallsRoutes } from '../../routes/providerCalls.js'
 import { kvRoutes } from '../../routes/kv.js'
 import { canvasOpsRoutes } from '../../routes/canvasOps.js'
 import { pluginRoutes } from '../../static.js'
@@ -40,6 +41,7 @@ import type { HistoryStore } from '../../tasks/history.js'
 import type { ProjectStore } from '../../store/projectStore.js'
 import type { AssetStore } from '../../store/assetStore.js'
 import { providerAdminRoutes, type ProviderAdminService } from '../../routes/providerAdmin.js'
+import type { ProviderCallLog } from '../../providers/requestLog.js'
 import { authRoutes } from '../../routes/auth.js'
 import type { AuthAccount } from '../../authAccount.js'
 import type { AuthSession } from '../../authSession.js'
@@ -58,6 +60,7 @@ export const S = {
   providerRegistry: 'providerRegistry',
   taskManager: 'taskManager',
   history: 'history',
+  providerCalls: 'providerCalls',
   agentConfig: 'agentConfig',
   agentSessions: 'agentSessions',
   agentRuntime: 'agentRuntime',
@@ -264,6 +267,15 @@ export const historyPlugin: PluginModule = {
   },
 }
 
+/** provider 原始调用记录（只读）：排障时看每次任务到底发了什么、对方回了什么。 */
+export const providerCallsPlugin: PluginModule = {
+  name: 'provider-calls',
+  inject: [S.providerCalls],
+  apply(ctx) {
+    ctx.routes.adopt(providerCallsRoutes(need<ProviderCallLog>(ctx, S.providerCalls)))
+  },
+}
+
 export const kvPlugin: PluginModule = {
   name: 'kv',
   inject: [S.kvStore],
@@ -359,6 +371,7 @@ export const BUILTIN_PLUGINS: PluginModule[] = [
   providerAdminPlugin,
   jobsPlugin,
   historyPlugin,
+  providerCallsPlugin,
   kvPlugin,
   canvasOpsPlugin,
   pluginCatalogPlugin,

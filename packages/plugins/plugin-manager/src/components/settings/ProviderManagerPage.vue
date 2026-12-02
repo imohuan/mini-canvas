@@ -156,14 +156,117 @@ const enabledModelCount = computed(() => modelRows.value.filter((m) => svc.isMod
 function onSave(): void {
   void svc.saveEdit().then(fail)
 }
+
+/** 时间：显示到分钟即可（排障看先后顺序够用） */
+function fmtTime(iso: string | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())
+}
+
+/** JSON 美化；不是 JSON 就原样返回 */
+function pretty(v: unknown): string {
+  try {
+    return JSON.stringify(v, null, 2) ?? ''
+  } catch {
+    return String(v)
+  }
+}
+
+function prettyText(text: string | undefined): string {
+  if (!text) return ''
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return text
+  }
+}
 </script>
 
 <template>
   <div class="pmp">
     <p v-if="s.error" class="pmp-error" role="alert">{{ s.error }}</p>
+    <div class="pmp-tabs" role="tablist" aria-label="平台与调用记录">
+      <button type="button" role="tab" class="pmp-tab" :class="{ 'is-on': s.view === 'platforms' }"
+        :aria-selected="s.view === 'platforms'" @click="svc.setView('platforms')">平台</button>
+      <button type="button" role="tab" class="pmp-tab" :class="{ 'is-on': s.view === 'calls' }"
+        :aria-selected="s.view === 'calls'" @click="svc.setView('calls')">调用记录</button>
+    </div>
 
     <!-- ==================== 平台列表 ==================== -->
-    <template v-if="!editingRow">
+    <!-- ==================== 调用记录 ==================== -->
+    <template v-if="s.view === 'calls'">
+      <div class="pmp-hint-row">
+        <span class="pmp-hint">每次生成实际发出的 HTTP 请求与回复（Authorization 已打码，素材只留摘要）</span>
+        <span class="pmp-flex" />
+        <Button variant="outline" size="xs" type="button" :disabled="s.callsLoading" @click="() => void svc.refreshCalls()">
+          {{ s.callsLoading ? '刷新中…' : '刷新' }}
+        </Button>
+      </div>
+      <p v-if="s.callsError" class="pmp-error" role="alert">{{ s.callsError }}</p>
+
+      <template v-if="s.callDetail">
+        <div class="pmp-edit-head">
+          <Button variant="ghost" size="xs" type="button" @click="svc.closeCall()">← 返回记录列表</Button>
+        </div>
+        <div class="pmp-call-head">
+          <div class="pmp-call-title">{{ s.callDetail.title || s.callDetail.actionId }}</div>
+          <div class="pmp-call-meta">
+            {{ fmtTime(s.callDetail.startedAt) }} · {{ s.callDetail.providerId }} · {{ s.callDetail.calls.length }} 次请求
+            <span v-if="s.callDetail.status"> · {{ s.callDetail.status === 'done' ? '成功' : s.callDetail.status === 'error' ? '失败' : '进行中' }}</span>
+          </div>
+          <div v-if="s.callDetail.error" class="pmp-call-error">{{ s.callDetail.error }}</div>
+        </div>
+
+        <section v-if="s.callDetail.input" class="pmp-section">
+          <header class="pmp-section-head"><h4>下单参数</h4><span>提示词分段 / 可视化参数 / 参考素材（素材只存类型和名字）</span></header>
+          <pre class="pmp-json">{{ pretty(s.callDetail.input) }}</pre>
+        </section>
+
+        <section v-for="c in s.callDetail.calls" :key="c.seq" class="pmp-section">
+          <header class="pmp-section-head">
+            <h4>#{{ c.seq }} {{ c.method }} {{ c.status ?? '—' }}</h4>
+            <span>{{ c.durationMs ?? 0 }} ms</span>
+          </header>
+          <div class="pmp-call-url">{{ c.url }}</div>
+          <div v-if="c.error" class="pmp-call-error">{{ c.error }}</div>
+          <div v-if="c.requestBody !== undefined" class="pmp-call-block">
+            <div class="pmp-call-label">请求体<span v-if="c.requestTruncated">（已截断）</span></div>
+            <pre class="pmp-json">{{ prettyText(c.requestBody) }}</pre>
+          </div>
+          <div v-if="c.responseBody !== undefined" class="pmp-call-block">
+            <div class="pmp-call-label">响应体<span v-if="c.responseTruncated">（已截断）</span></div>
+            <pre class="pmp-json">{{ prettyText(c.responseBody) }}</pre>
+          </div>
+          <details v-if="c.requestHeaders" class="pmp-call-headers">
+            <summary>请求头</summary>
+            <pre class="pmp-json">{{ pretty(c.requestHeaders) }}</pre>
+          </details>
+        </section>
+      </template>
+
+      <template v-else>
+        <ul v-if="s.calls.length" class="pmp-list">
+          <li v-for="item in s.calls" :key="item.jobId" class="pmp-row pmp-call-row" @click="() => void svc.openCall(item.jobId)">
+            <span class="pmp-call-dot" :data-status="item.status" aria-hidden="true" />
+            <div class="pmp-row-main">
+              <div class="pmp-row-title">
+                <span class="pmp-name">{{ item.title || item.actionId }}</span>
+                <Badge v-if="item.status === 'error'" variant="outline">失败</Badge>
+              </div>
+              <div class="pmp-row-desc">{{ item.hosts.join(' · ') }}</div>
+              <div class="pmp-row-meta">{{ fmtTime(item.startedAt) }} · {{ item.callCount }} 次请求<span v-if="item.error"> · {{ item.error }}</span></div>
+            </div>
+            <span class="pmp-call-go" aria-hidden="true">›</span>
+          </li>
+        </ul>
+        <p v-else-if="!s.callsLoading" class="pmp-empty">还没有记录 —— 生成一次之后这里就会出现原始请求</p>
+      </template>
+    </template>
+
+    <template v-else-if="!editingRow">
       <div class="pmp-hint-row">
         <span class="pmp-hint">{{ s.rows.length }} 个平台</span>
         <span class="pmp-flex" />
@@ -389,6 +492,28 @@ function onSave(): void {
 .pmp :deep([data-slot='button'][data-size='xs']) { height: 28px; padding-inline: 8px; }
 .pmp :deep([data-slot='input']) { height: 32px; padding-block: 4px; }
 .pmp { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* 顶部视图切换：两枚胶囊，当前项用主色底（与底栏模型下拉的选中态同一套观感） */
+.pmp-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); align-self: flex-start; }
+.pmp-tab { border: 0; background: transparent; padding: 4px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--ui-ink-dim); cursor: pointer; }
+.pmp-tab:hover { color: var(--ui-ink); }
+.pmp-tab.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+
+/* 调用记录 */
+.pmp-call-row { cursor: pointer; }
+.pmp-call-dot { width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--ui-ink-mute, #8c95a3); }
+.pmp-call-dot[data-status='done'] { background: #16a34a; }
+.pmp-call-dot[data-status='error'] { background: var(--ui-danger, #ef4444); }
+.pmp-call-dot[data-status='running'] { background: #d97706; }
+.pmp-call-go { font-size: 18px; line-height: 1; color: var(--ui-ink-mute); }
+.pmp-call-head { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--ui-line, #e2e5ea); }
+.pmp-call-title { font-size: 14px; font-weight: 700; color: var(--ui-ink); }
+.pmp-call-meta { font-size: 10.5px; color: var(--ui-ink-mute); }
+.pmp-call-error { font-size: 11px; color: var(--ui-danger, #ef4444); }
+.pmp-call-url { padding: 6px 12px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--ui-ink-dim); word-break: break-all; }
+.pmp-call-block { padding: 6px 12px 0; }
+.pmp-call-label { font-size: 10.5px; font-weight: 600; color: var(--ui-ink-dim); }
+.pmp-call-headers { padding: 6px 12px 10px; font-size: 10.5px; color: var(--ui-ink-dim); }
+.pmp-json { margin: 4px 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; line-height: 1.5; color: var(--ui-ink); white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
 .pmp-hint-row { display: flex; align-items: center; gap: 8px; }
 .pmp-flex { flex: 1; }
 .pmp-hint { font-size: 10px; color: var(--ui-ink-dim); }
