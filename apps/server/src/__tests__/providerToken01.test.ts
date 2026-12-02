@@ -120,13 +120,53 @@ describe('token01 provider 的模型清单', () => {
     }
     const image = p.actions.find((a) => a.model === 'gpt-image-2.6')!
     const imageKeys = (image.fields ?? []).map((f) => f.key)
-    for (const key of ['size', 'quality', 'strict_reference', 'n']) {
+    for (const key of ['size', 'resolution', 'quality', 'strict_reference', 'output_format']) {
       expect(imageKeys, image.id + ' 缺参数 ' + key).toContain(key)
+    }
+    // 比例必须走「按真实宽高比画的网格」，档位 / 质量 / 格式走按钮网格（用户 2026-12-02）
+    const size = image.fields!.find((f) => f.key === 'size')!
+    expect(size.kind).toBe('ratio')
+    expect(size.columns).toBe(4)
+    for (const key of ['resolution', 'quality', 'output_format']) {
+      expect(image.fields!.find((f) => f.key === key)!.type, key).toBe('grid')
     }
   })
 })
 
 describe('token01 请求体拼装', () => {
+  it('图片参数下拉标题与人民币花费', async () => {
+    const p = await loadProvider()
+    const action = p.actions.find((a) => a.model === 'gpt-image-2.6')!
+    const base = { actionId: action.id, labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    expect(action.selectLabel?.({ ...base, values: { size: '16:9', resolution: '2K' } })).toBe('16:9 · 2K')
+    // 2.6 每张 0.05 元（站点定价页），默认无手续费
+    expect(action.sendLabel?.({ ...base, values: { size: '1:1', resolution: '2K' } })).toBe('¥0.05')
+    /*
+     * 变体（flare / sunburst）与主型号同价。以前价格表只写了主型号，
+     * 变体查不到 → 发送按钮上显示成横线（用户 2026-12-02 截图）。
+     */
+    for (const model of ['gpt-image-2.5', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst']) {
+      const one = p.actions.find((a) => a.model === model)!
+      expect(one.sendLabel?.({ ...base, actionId: one.id, values: { size: '1:1', resolution: '2K' } }), model).toBe('¥0.03')
+    }
+    for (const model of ['gpt-image-2.6', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst']) {
+      const one = p.actions.find((a) => a.model === model)!
+      expect(one.sendLabel?.({ ...base, actionId: one.id, values: { size: '1:1', resolution: '2K' } }), model).toBe('¥0.05')
+    }
+  })
+
+  it('视频参数下拉标题与人民币预估（按站点 video_pricing）', async () => {
+    const p = await loadProvider()
+    const base = { labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    const magi = p.actions.find((a) => a.model === 'magi-2')!
+    expect(magi.selectLabel?.({ ...base, actionId: magi.id, values: { duration: 8, resolution: '1080p', ratio: '16:9' } })).toBe('8s · 1080p · 16:9')
+    // magi-2：每秒 0.5 × 1.37 = 0.685 元
+    expect(magi.sendLabel?.({ ...base, actionId: magi.id, values: { duration: 10, resolution: '1080p', ratio: '16:9' } })).toBe('¥6.85')
+    const sd25 = p.actions.find((a) => a.model === 'Doubao-Seedance-2.5')!
+    // 5 秒 720p 16:9：1280×720×24×5/1024 ≈ 108000 token × 70 元/百万 ≈ ¥7.56
+    expect(sd25.sendLabel?.({ ...base, actionId: sd25.id, values: { duration: 5, resolution: '720p', ratio: '16:9' } })).toBe('¥7.56')
+  })
+
   it('图片：无参考图走 generations，尺寸 / 质量 / 严格参考原样发', async () => {
     const stub = stubFetch()
     try {
@@ -137,14 +177,15 @@ describe('token01 请求体拼装', () => {
         nodeId: 'n1',
         actionId: action.id,
         prompts: [{ type: 'prompt', value: '一只橘猫' }],
-        values: { size: '2K', quality: 'high', strict_reference: true },
+        values: { size: '16:9', resolution: '2K', quality: 'high', strict_reference: true },
       })
       expect(r).toEqual({ done: true, urls: ['https://img.test/a.png'] })
       expect(stub.calls[0].url.endsWith('/v1/images/generations')).toBe(true)
       expect(stub.calls[0].body).toMatchObject({
         model: 'gpt-image-2.6',
         prompt: '一只橘猫',
-        size: '2K',
+        // 16:9 + 2K：短边 2048，另一边 3641（每边 ≤ 4096）
+        size: '3641x2048',
         quality: 'high',
         strict_reference: true,
       })
@@ -167,7 +208,7 @@ describe('token01 请求体拼装', () => {
           { type: 'tag', value: 'r1' },
           { type: 'prompt', value: '改成夜景' },
         ],
-        values: { size: '1024x1536' },
+        values: { size: '2:3', resolution: '1K' },
         resources: [{ id: 'r1', kind: 'image', name: '参考', url: '/api/canvases/c1/resources/abc.png' }],
       })
       const call = stub.calls[0]
