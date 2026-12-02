@@ -28,6 +28,8 @@ export interface ActionLabelItem {
   values?: Record<string, unknown>
   labels?: Record<string, string>
   summary?: string
+  /** 用户当前输入的文字（按字数计价的音频模型要它） */
+  promptText?: string
   resources?: { image?: number; video?: number; audio?: number; text?: number }
   /** 素材地址：后台据此读字节、量尺寸（token 计价要用） */
   resourceItems?: Array<{ kind?: unknown; url?: unknown }>
@@ -59,6 +61,7 @@ function toInput(item: ActionLabelItem, details?: ResourceProbeResult[]): Action
     values: plainObject(item.values),
     labels,
     summary: typeof item.summary === 'string' ? item.summary : '',
+    ...(typeof item.promptText === 'string' && item.promptText.trim() !== '' ? { promptText: item.promptText } : {}),
     resources: {
       image: countOf(res.image),
       video: countOf(res.video),

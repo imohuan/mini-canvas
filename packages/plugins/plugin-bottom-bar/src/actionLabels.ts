@@ -20,6 +20,8 @@ export interface ActionLabelInput {
   values?: Record<string, unknown>
   labels?: Record<string, string>
   summary?: string
+  /** 用户当前输入的文字（按字数 / 秒数计价的音频模型要它报价） */
+  promptText?: string
   resources?: { image?: number; video?: number; audio?: number; text?: number }
   /**
    * 参考素材的地址（用户 2026-12-02）。
@@ -67,6 +69,7 @@ export function labelCacheKey(input: ActionLabelInput): string {
     input.values ?? {},
     input.labels ?? {},
     input.summary ?? '',
+    input.promptText ?? '',
     [res.image ?? 0, res.video ?? 0, res.audio ?? 0, res.text ?? 0],
     // 拖入 / 移除素材、换掉素材地址都要重新问价
     (input.resourceItems ?? []).map((r) => r.kind + ':' + (r.url ?? '')),

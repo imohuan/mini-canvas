@@ -48,6 +48,8 @@ export interface ActionLabelDeps {
   resourceCounts?: ComputedRef<{ image: number; video: number; audio: number; text: number }>
   /** 上游素材的地址（后台据此量尺寸算 token；不传就只按条数算） */
   resourceItems?: ComputedRef<Array<{ kind: string; url: string }>>
+  /** 用户当前输入的文字（按字数 / 秒数计价的音频模型要它报价） */
+  promptText?: ComputedRef<string>
 }
 
 export function useActionLabels(deps: ActionLabelDeps) {
@@ -86,6 +88,7 @@ export function useActionLabels(deps: ActionLabelDeps) {
       values: { ...(deps.values.value ?? {}) },
       labels: paramLabelMap({ fields, values: deps.values.value ?? {} }),
       summary: deps.summary.value,
+      ...(deps.promptText ? { promptText: deps.promptText.value } : {}),
       resources: deps.resourceCounts?.value ?? { image: 0, video: 0, audio: 0, text: 0 },
       ...(deps.resourceItems ? { resourceItems: deps.resourceItems.value } : {}),
     }
@@ -99,7 +102,13 @@ export function useActionLabels(deps: ActionLabelDeps) {
     custom.value = result[actionId] ?? {}
   }
 
-  watch([() => deps.currentAction.value?.id, () => deps.values.value, () => deps.paramDefs.value], () => {
+  watch([
+    () => deps.currentAction.value?.id,
+    () => deps.values.value,
+    () => deps.paramDefs.value,
+    // 改文字就要重新按字数报价（音频模型）
+    () => deps.promptText?.value ?? '',
+  ], () => {
     void refresh()
   }, { immediate: true, deep: true })
 

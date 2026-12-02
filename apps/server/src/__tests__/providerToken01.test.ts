@@ -72,7 +72,7 @@ function stubFetch(): { calls: Array<{ url: string; body: Record<string, unknown
 }
 
 describe('token01 provider 的模型清单', () => {
-  it('图片只有 GPT 系列，且音频动作全部移除', async () => {
+  it('图片只有 GPT 系列', async () => {
     const p = await loadProvider()
     const images = p.actions.filter((a) => a.nodeTypes?.includes('image'))
     expect(images.map((a) => a.model).sort()).toEqual([
@@ -83,15 +83,16 @@ describe('token01 provider 的模型清单', () => {
       'gpt-image-2.6-flare',
       'gpt-image-2.6-sunburst',
     ])
-    expect(p.actions.filter((a) => a.nodeTypes?.includes('audio'))).toEqual([])
   })
 
-  it('视频包含 magi-2 / Seedance 2.0 / 2.5 / 两个 chaofen', async () => {
+  it('视频包含 magi-2 / Seedance 2.0 / 2.5 / 两个 chaofen / MiniMax H3 两个', async () => {
     const p = await loadProvider()
     const videos = p.actions.filter((a) => a.nodeTypes?.includes('video'))
     expect(videos.map((a) => a.model).sort()).toEqual([
       'Doubao-Seedance-2.0',
       'Doubao-Seedance-2.5',
+      'MiniMax-H3',
+      'MiniMax-H3-Fast',
       'Seedance2.0-chaofen',
       'Seedance2.5-chaofen',
       'magi-2',
@@ -157,7 +158,7 @@ describe('token01 请求体拼装', () => {
 
   it('视频参数下拉标题与人民币预估（按站点 video_pricing）', async () => {
     const p = await loadProvider()
-    const base = { labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    const base = { values: {}, labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
     const magi = p.actions.find((a) => a.model === 'magi-2')!
     expect(magi.selectLabel?.({ ...base, actionId: magi.id, values: { duration: 8, resolution: '1080p', ratio: '16:9' } })).toBe('8s · 1080p · 16:9')
     // magi-2：每秒 0.5 × 1.37 = 0.685 元（无参考视频）
@@ -427,6 +428,122 @@ describe('token01 请求体拼装', () => {
     } finally {
       globalAny.fetch = original
     }
+  })
+})
+
+/*
+ * 用户 2026-12-02：音频和 MiniMax H3 之前被删掉了，现在按官方文档恢复。
+ * 这里锁住「参数齐全 + 请求体按文档拼 + 价格按站点口径算」三件事。
+ */
+describe('token01 恢复的音频与 MiniMax H3', () => {
+  it('音频四个模型齐全，参数可配', async () => {
+    const p = await loadProvider()
+    const audios = p.actions.filter((a) => a.nodeTypes?.includes('audio'))
+    expect(audios.map((a) => a.model).sort()).toEqual([
+      'IndexTTS-2-Emotion',
+      'seed-tts-2.0',
+      'speech-2.8-hd',
+      'speech-2.8-turbo',
+    ])
+    const minimax = audios.find((a) => a.model === 'speech-2.8-turbo')!
+    const keys = (minimax.fields ?? []).map((f) => f.key)
+    for (const key of ['voiceId', 'emotion', 'speed', 'pitch', 'format', 'sampleRate', 'outputMode']) {
+      expect(keys, minimax.id + ' 缺参数 ' + key).toContain(key)
+    }
+    const indextts = audios.find((a) => a.model === 'IndexTTS-2-Emotion')!
+    const emoKeys = (indextts.fields ?? []).map((f) => f.key)
+    // 文档里的八维情感权重一个都不能少
+    for (const key of ['emo_happy', 'emo_angry', 'emo_sad', 'emo_afraid', 'emo_disgusted', 'emo_melancholic', 'emo_surprised', 'emo_calm']) {
+      expect(emoKeys, indextts.id + ' 缺情感维度 ' + key).toContain(key)
+    }
+    expect(emoKeys).toContain('emoControl')
+  })
+
+  it('音频报价按字数 / 秒数随文字变化（不是写死的）', async () => {
+    const p = await loadProvider()
+    const base = { values: {}, labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    const turbo = p.actions.find((a) => a.model === 'speech-2.8-turbo')!
+    const empty = turbo.sendLabel!({ ...base, actionId: turbo.id, promptText: '' })
+    // 汉字算 2 个字符：1 万字 = 2 万字符 × 2 元/万字符… 取一段短文本验证「随字数增长」
+    const short = turbo.sendLabel!({ ...base, actionId: turbo.id, promptText: '你好' })
+    const long = turbo.sendLabel!({ ...base, actionId: turbo.id, promptText: '你好'.repeat(500) })
+    expect(empty).toBe('—')
+    expect(short).not.toBe('¥0.00')
+    expect(Number(long.slice(1))).toBeGreaterThan(Number(short.slice(1)))
+    // 2000 个汉字 = 4000 字符 → 0.4 万 × 2 元 = ¥0.80 量级
+    expect(Number(long.slice(1))).toBeGreaterThan(0.3)
+
+    const indextts = p.actions.find((a) => a.model === 'IndexTTS-2-Emotion')!
+    const shortTts = indextts.sendLabel!({ ...base, actionId: indextts.id, promptText: '你好' })
+    expect(shortTts).toMatch(/^¥/)
+  })
+
+  it('MiniMax H3：请求体按官方文档拼（size / metadata.parameters.ratio / 首帧）', async () => {
+    const stub = stubFetch()
+    try {
+      const p = await loadProvider()
+      const h3 = p.actions.find((a) => a.model === 'MiniMax-H3')!
+      await p.submit(h3, {
+        canvasId: 'c1',
+        nodeId: 'n1',
+        actionId: h3.id,
+        prompts: [{ type: 'prompt', value: '一只橘猫伸懒腰' }],
+        values: { duration: 6, resolution: '768p', ratio: '9:16', frameMode: 'first', seed: 7 },
+        resources: [{ kind: 'image', url: '/api/canvases/c1/resources/a.png' }],
+      })
+      const body = stub.calls[0].body as Record<string, unknown>
+      expect(body.model).toBe('MiniMax-H3')
+      expect(body.duration).toBe(6)
+      expect(body.size).toBe('768p')
+      expect(body.metadata).toEqual({ parameters: { ratio: '9:16' } })
+      expect(String(body.first_frame_url)).toMatch(/^data:image\//)
+      // 首帧模式不能带参考素材数组
+      expect(body.reference_images).toBeUndefined()
+      expect(body.audio_urls).toBeUndefined()
+    } finally {
+      stub.restore()
+    }
+  })
+
+  it('MiniMax H3：参考生成走 reference_images + audio_urls', async () => {
+    const stub = stubFetch()
+    try {
+      const p = await loadProvider()
+      const h3 = p.actions.find((a) => a.model === 'MiniMax-H3')!
+      await p.submit(h3, {
+        canvasId: 'c1',
+        nodeId: 'n1',
+        actionId: h3.id,
+        prompts: [{ type: 'prompt', value: '角色说话' }],
+        values: { duration: 5, resolution: '768p', ratio: '16:9', frameMode: 'reference' },
+        resources: [
+          { kind: 'image', url: '/api/canvases/c1/resources/a.png' },
+          { kind: 'audio', url: '/api/canvases/c1/resources/b.mp3' },
+        ],
+      })
+      const body = stub.calls[0].body as Record<string, any>
+      expect(Array.isArray(body.reference_images)).toBe(true)
+      expect(String(body.reference_images[0])).toMatch(/^data:image\//)
+      expect(Array.isArray(body.audio_urls)).toBe(true)
+      expect(body.first_frame_url).toBeUndefined()
+    } finally {
+      stub.restore()
+    }
+  })
+
+  it('MiniMax H3 报价随分辨率 / 时长 / 参考图变化', async () => {
+    const p = await loadProvider()
+    const base = { labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    const h3 = p.actions.find((a) => a.model === 'MiniMax-H3')!
+    const at = (values: Record<string, unknown>, resources = base.resources) =>
+      Number(h3.sendLabel!({ ...base, actionId: h3.id, values, resources }).slice(1))
+    const five = at({ duration: 5, resolution: '768p' })
+    expect(five).toBeCloseTo(2.5, 2)
+    expect(at({ duration: 10, resolution: '768p' })).toBeGreaterThan(five)
+    expect(at({ duration: 5, resolution: '2k' })).toBeGreaterThan(five)
+    // 前 5 张参考图免费，第 6 张开始每张 0.2 元
+    expect(at({ duration: 5, resolution: '768p' }, { ...base.resources, image: 5 })).toBeCloseTo(five, 2)
+    expect(at({ duration: 5, resolution: '768p' }, { ...base.resources, image: 6 })).toBeCloseTo(five + 0.2, 2)
   })
 })
 

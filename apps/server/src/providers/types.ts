@@ -31,6 +31,13 @@ export interface ActionTextInput {
   labels: Record<string, string>
   /** 已按「只显示改过默认值的」规则拼好的摘要（默认表现就是它） */
   summary: string
+  /**
+   * 用户当前输入的文字（用户 2026-12-02）。
+   *
+   * 按字数 / 秒数计价的音频模型要它才能报价（`sendLabel` 里算字符数）。
+   * 视频 / 图片用不到，但不传也不影响。
+   */
+  promptText?: string
   /** 上游连进来的素材条数（按 kind 分） */
   resources: { image: number; video: number; audio: number; text: number }
   /**

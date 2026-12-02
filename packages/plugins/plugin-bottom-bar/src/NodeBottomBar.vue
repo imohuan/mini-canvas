@@ -671,6 +671,8 @@ const actionLabelApi = useActionLabels({
    * token 计价的模型才能算准输入费用。拖入 / 移除素材时价格会跟着变。
    */
   resourceItems: computed(() => resourceItemsOf(shownMaterials.value)),
+  /* 音频按字数 / 秒数报价：把输入框里的文字一起报上去 */
+  promptText: computed(() => prompt.value ?? ''),
 })
 const { selectLabel: actionSelectLabel, sendLabel: actionSendLabel } = actionLabelApi
 
