@@ -29,6 +29,7 @@ import { createServerFramework } from './serverFramework/index.js'
 import { BUILTIN_PLUGINS } from './plugins/builtin/routes.js'
 import { PluginPresence } from './plugins/pluginPresence.js'
 import { createProviderCallLog, installFetchRecorder } from './providers/requestLog.js'
+import { makeResourceProbe } from './providers/resourceProbe.js'
 import { loadServerPluginsFromPluginDirs } from './serverFramework/pluginLoader.js'
 import { bindHotLoadedTracking } from './serverFramework/hotLoad.js'
 import { listPluginMcpTools } from './serverFramework/mcp.js'
@@ -766,6 +767,11 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   host.ctx.inject('taskManager', tasks)
   host.ctx.inject('history', history)
   host.ctx.inject('providerCalls', providerCalls)
+  /**
+   * 素材探测：token 计价的 provider 要量输入素材。只读本服务自己的字节（SSRF 边界不变）。
+   * 在 TaskManager 之后注入：fetchSelfBytes 是闭包，真实端口在 listen 时才定。
+   */
+  host.ctx.inject('resourceProbe', makeResourceProbe({ fetchBytes: (url) => fetchSelfBytes(url) }))
   host.ctx.inject('pluginsDir', pluginsDir)
   // 清单/资源层要按「全局优先 + 随包兜底」解析插件，故把两个根一起上架。
   host.ctx.inject('pluginRoots', pluginRoots)

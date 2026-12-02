@@ -59,6 +59,7 @@ import {
   useBarNudge,
   useActionLabels,
   countResourcesByKind,
+  resourceItemsOf,
   type BottomBarEditorHandle,
 } from './node-bottom-bar'
 
@@ -665,6 +666,11 @@ const actionLabelApi = useActionLabels({
     paramSummaryOf({ fields: paramDefs.value, values: values.value ?? {}, placeholder: '参数' }),
   ),
   resourceCounts: computed(() => countResourcesByKind(shownMaterials.value)),
+  /*
+   * 素材地址也一起上报（用户 2026-12-02）：后台读字节量宽高 / 时长，
+   * token 计价的模型才能算准输入费用。拖入 / 移除素材时价格会跟着变。
+   */
+  resourceItems: computed(() => resourceItemsOf(shownMaterials.value)),
 })
 const { selectLabel: actionSelectLabel, sendLabel: actionSendLabel } = actionLabelApi
 

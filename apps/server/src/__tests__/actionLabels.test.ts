@@ -31,6 +31,18 @@ function registryWith(): ProviderRegistry {
         selectLabel: () => '只有下拉',
       },
       { id: 'demo:none', title: '没有文案' },
+      /*
+       * 用户 2026-12-02：token 计价的模型要看输入素材的真实尺寸。
+       * 后台把地址测成宽高 / 时长，再交给 provider。
+       */
+      {
+        id: 'demo:sees-details',
+        title: '看素材尺寸',
+        sendLabel: (input) =>
+          (input.resourceDetails ?? [])
+            .map((d) => d.kind + ':' + (d.durationMs ?? d.width + 'x' + d.height))
+            .join(',') || 'no-details',
+      },
       {
         id: 'demo:throws',
         title: '抛错',
@@ -119,5 +131,44 @@ describe('POST /api/actions/labels', () => {
       body: 'not json',
     })
     expect(res.status).toBe(400)
+  })
+
+  it('素材地址 → 后台量尺寸 → 交给 provider 的 resourceDetails', async () => {
+    const probed: Array<[string, string]> = []
+    const appWithProbe = actionLabelsRoutes(registryWith(), async (url, kind) => {
+      probed.push([kind, url])
+      return kind === 'video'
+        ? { kind, width: 1280, height: 720, durationMs: 10_080, bytes: 786_090 }
+        : { kind, width: 1024, height: 1024 }
+    })
+    const { json } = await post(appWithProbe, {
+      items: [
+        {
+          actionId: 'demo:sees-details',
+          resources: { image: 1, video: 1 },
+          resourceItems: [
+            { kind: 'image', url: '/api/canvases/c1/resources/a.png' },
+            { kind: 'video', url: '/api/canvases/c1/resources/b.mp4' },
+          ],
+        },
+      ],
+    })
+    expect(probed.length).toBe(2)
+    expect(json.items[0].sendLabel).toBe('image:1024x1024,video:10080')
+  })
+
+  it('探测失败 / 脏项不影响出价，也不带尺寸', async () => {
+    const appWithProbe = actionLabelsRoutes(registryWith(), async () => undefined)
+    const { status, json } = await post(appWithProbe, {
+      items: [
+        {
+          actionId: 'demo:sees-details',
+          resources: { image: 1 },
+          resourceItems: [null, 'x', { kind: 'image' }, { kind: 'image', url: '/api/canvases/c1/resources/a.png' }],
+        },
+      ],
+    })
+    expect(status).toBe(200)
+    expect(json.items[0].sendLabel).toBe('no-details')
   })
 })

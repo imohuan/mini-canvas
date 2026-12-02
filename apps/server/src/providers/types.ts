@@ -33,6 +33,21 @@ export interface ActionTextInput {
   summary: string
   /** 上游连进来的素材条数（按 kind 分） */
   resources: { image: number; video: number; audio: number; text: number }
+  /**
+   * 上游素材的**真实尺寸**（后台读过字节再给，用来算 token）。
+   *
+   * 只有读得出的项才出现；取不到就是空数组 —— provider 不该按条数瞎猜分辨率。
+   * 用户 2026-12-02：拖入参考图 / 视频，价格必须跟着变。
+   */
+  resourceDetails?: Array<{
+    kind: string
+    width?: number
+    height?: number
+    /** 视频 / 音频时长（毫秒） */
+    durationMs?: number
+    /** 素材字节数 */
+    bytes?: number
+  }>
 }
 
 /**

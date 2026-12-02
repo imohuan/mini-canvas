@@ -21,6 +21,13 @@ export interface ActionLabelInput {
   labels?: Record<string, string>
   summary?: string
   resources?: { image?: number; video?: number; audio?: number; text?: number }
+  /**
+   * 参考素材的地址（用户 2026-12-02）。
+   *
+   * 后台要用它把字节取回来量尺寸，才能算 token 费用（图片按分辨率、视频按时长与画幅）。
+   * 只传 kind + url，不传字节；后台自己判断是不是本服务地址。
+   */
+  resourceItems?: Array<{ kind: string; url?: string }>
 }
 
 /** 后台回的一段文案；没给就是「用默认」 */
@@ -61,7 +68,28 @@ export function labelCacheKey(input: ActionLabelInput): string {
     input.labels ?? {},
     input.summary ?? '',
     [res.image ?? 0, res.video ?? 0, res.audio ?? 0, res.text ?? 0],
+    // 拖入 / 移除素材、换掉素材地址都要重新问价
+    (input.resourceItems ?? []).map((r) => r.kind + ':' + (r.url ?? '')),
   ])
+}
+
+/**
+ * 素材 → 上报给后台的地址清单（用户 2026-12-02）。
+ *
+ * 后台拿到地址后自己取字节、量宽高 / 时长，再按 token 公式算钱；
+ * 这里只挑「有地址的媒体素材」，文本素材的正文不进价格公式。
+ */
+export function resourceItemsOf(
+  materials: ReadonlyArray<{ kind?: string | null; url?: string | null }> | undefined | null,
+): Array<{ kind: string; url: string }> {
+  const out: Array<{ kind: string; url: string }> = []
+  for (const m of materials ?? []) {
+    const kind = typeof m?.kind === 'string' ? m.kind : ''
+    const url = typeof m?.url === 'string' ? m.url.trim() : ''
+    if (!url || !kind || kind === 'text') continue
+    out.push({ kind, url })
+  }
+  return out
 }
 
 /**

@@ -160,13 +160,105 @@ describe('token01 请求体拼装', () => {
     const base = { labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
     const magi = p.actions.find((a) => a.model === 'magi-2')!
     expect(magi.selectLabel?.({ ...base, actionId: magi.id, values: { duration: 8, resolution: '1080p', ratio: '16:9' } })).toBe('8s · 1080p · 16:9')
-    // magi-2：每秒 0.5 × 1.37 = 0.685 元
+    // magi-2：每秒 0.5 × 1.37 = 0.685 元（无参考视频）
     expect(magi.sendLabel?.({ ...base, actionId: magi.id, values: { duration: 10, resolution: '1080p', ratio: '16:9' } })).toBe('¥6.85')
+    // 带参考视频 → 视频生视频档：0.86 × 1.37 ≈ 1.18 元/秒
+    expect(
+      magi.sendLabel?.({
+        ...base,
+        actionId: magi.id,
+        values: { duration: 5, resolution: '1080p', ratio: '16:9' },
+        resources: { image: 0, video: 1, audio: 0, text: 0 },
+      }),
+    ).toBe('¥5.89')
     const sd25 = p.actions.find((a) => a.model === 'Doubao-Seedance-2.5')!
     // 5 秒 720p 16:9：1280×720×24×5/1024 ≈ 108000 token × 70 元/百万 ≈ ¥7.56
     expect(sd25.sendLabel?.({ ...base, actionId: sd25.id, values: { duration: 5, resolution: '720p', ratio: '16:9' } })).toBe('¥7.56')
   })
 
+  /*
+   * 用户 2026-12-02：拖入参考视频，价格必须跟着变。
+   * 后台把素材实测宽高 / 时长放进 resourceDetails，provider 按官方 token 公式计入。
+   */
+  it('token 计价的视频：参考视频的时长与画幅计入价格', async () => {
+    const p = await loadProvider()
+    const sd = p.actions.find((a) => a.model === 'Doubao-Seedance-2.0')!
+    const base = {
+      actionId: sd.id,
+      values: { duration: 5, resolution: '720p', ratio: '16:9' },
+      labels: {},
+      summary: '',
+      resources: { image: 0, video: 0, audio: 0, text: 0 },
+    }
+    const plain = sd.sendLabel!(base)
+    const withVideo = sd.sendLabel!({
+      ...base,
+      resources: {
+        ...base.resources,
+        video: 1,
+      },
+      resourceDetails: [{ kind: 'video', width: 1280, height: 720, durationMs: 4000 }],
+    })
+    expect(plain).toBe('¥4.97')
+    // 4 秒 720p 参考视频 ≈ 86400 token，按 28 元/百万（v2v 价）≈ ¥2.42，总计约 ¥5.44
+    expect(withVideo).toBe('¥5.44')
+  })
+
+  /*
+   * 官方口径（火山方舟价目表）：带输入视频的任务有最低 token 用量，
+   * 输入不足 4 秒按 4 秒计 —— 所以 2 秒和 4 秒的参考视频必须同价。
+   */
+  it('token 计价的视频：输入视频不足 4 秒按 4 秒计', async () => {
+    const p = await loadProvider()
+    const sd = p.actions.find((a) => a.model === 'Doubao-Seedance-2.0')!
+    const base = {
+      actionId: sd.id,
+      values: { duration: 5, resolution: '720p', ratio: '16:9' },
+      labels: {},
+      summary: '',
+      resources: { image: 0, video: 1, audio: 0, text: 0 },
+    }
+    const two = sd.sendLabel!({ ...base, resourceDetails: [{ kind: 'video', durationMs: 2000 }] })
+    const four = sd.sendLabel!({ ...base, resourceDetails: [{ kind: 'video', durationMs: 4000 }] })
+    const ten = sd.sendLabel!({ ...base, resourceDetails: [{ kind: 'video', durationMs: 10000 }] })
+    expect(two).toBe(four)
+    // 10 秒输入比 4 秒多 6 秒的输出当量，价格必须更高
+    expect(Number(ten.slice(1))).toBeGreaterThan(Number(four.slice(1)))
+  })
+
+  /*
+   * 用户 2026-12-02：超分按「目标分辨率 → 元/秒」花，档位越高越贵。
+   * 价格取自定价接口 video_pricing（单位 per_second）× 线路折扣 0.573。
+   */
+  it('超分视频：按目标分辨率分档计价，4k 明显贵于 1080p', async () => {
+    const p = await loadProvider()
+    const base = { labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    const cf = p.actions.find((a) => a.model === 'Seedance2.5-chaofen')!
+    const at = (resolution: string) =>
+      Number(cf.sendLabel!({ ...base, actionId: cf.id, values: { duration: 5, resolution, ratio: '16:9' } }).slice(1))
+    expect(at('1080p')).toBeCloseTo(3.7 * 0.573 * 5, 2)
+    expect(at('4k')).toBeGreaterThan(at('1080p'))
+    expect(at('720p')).toBeLessThan(at('1080p'))
+  })
+
+  it('把参考图拖进 token 计价视频：只有图不改变价格（官方公式只算视频时长），不报错也不显示横线', async () => {
+    const p = await loadProvider()
+    const sd = p.actions.find((a) => a.model === 'Doubao-Seedance-2.0')!
+    const base = {
+      actionId: sd.id,
+      values: { duration: 5, resolution: '720p', ratio: '16:9' },
+      labels: {},
+      summary: '',
+      resources: { image: 0, video: 0, audio: 0, text: 0 },
+    }
+    const out = sd.sendLabel!({
+      ...base,
+      resources: { image: 1, video: 0, audio: 0, text: 0 },
+      resourceDetails: [{ kind: 'image', width: 1024, height: 1024 }],
+    })
+    expect(out).toMatch(/^¥\d/)
+    expect(out).toBe(sd.sendLabel!(base))
+  })
   it('图片：无参考图走 generations，尺寸 / 质量 / 严格参考原样发', async () => {
     const stub = stubFetch()
     try {

@@ -173,6 +173,25 @@ async submit(action, input) {
 `input` 里有 `values` / `labels` / `summary` / `resources`（按 kind 的计数），
 适合做价格表、档位摘要。函数在后台执行，前端只拿到最终字符串。
 
+### 按 token 计费：用 `input.resourceDetails`
+
+有的模型按输入素材的 token 算钱（图片按像素面积，视频按「秒 × 宽 × 高 × 帧率」）。
+这些数字界面拿不到，得后台量：底栏把参考素材的地址报给 `POST /api/actions/labels`，
+后台读字节、用 `probeMedia` 解出宽高 / 时长，再作为数组交给你的函数：
+
+```js
+// input.resourceDetails 的样子（取不到的项直接没有，不要按条数猜尺寸）
+[{ kind: 'video', width: 1280, height: 720, durationMs: 10080, bytes: 786090 },
+ { kind: 'image', width: 1024, height: 1024 }]
+```
+
+写价格时把两类都算进去：出片本身的费用 + 输入素材折算的 token。
+只认 `kind === 'image' | 'video'` 的项，`audio` 和文本不要硬套公式。
+量不到尺寸时回落到按条数估，不要抛错（拿不到数据也得能显示一个价）。
+
+注意：`input.resources` 只是「条数」，`input.resourceDetails` 才是「尺寸」。
+两个都要看 —— 条数决定档位（例如首尾帧 vs 参考图），尺寸决定 token。
+
 ```js
 selectLabel(input) {
   const v = input.values || {}

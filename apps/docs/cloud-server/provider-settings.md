@@ -130,8 +130,25 @@ sendLabel(input) {
 },
 ```
 
-后台路由：`POST /api/actions/labels`，请求体 `{ items: [{ actionId, values, resources }] }`，
+后台路由：`POST /api/actions/labels`，请求体 `{ items: [{ actionId, values, resources, resourceItems }] }`，
 返回 `{ ok, items: [{ actionId, selectLabel?, sendLabel? }] }`。单个动作抛错只影响自己那一条。
+
+### 按输入素材计费：`input.resourceDetails`
+
+按 token 计价的模型会把**参考素材**也算进费用：图片按像素面积，视频按「秒 × 宽 × 高 × 帧率」。
+界面上只有素材地址，所以底栏会额外上报 `resourceItems`（`[{ kind, url }]`），
+后台读字节、量出宽高与时长，再作为 `input.resourceDetails` 交给你的函数：
+
+```js
+// input.resourceDetails（量不到的项直接不出现，不要按条数猜尺寸）
+[{ kind: 'video', width: 1280, height: 720, durationMs: 10080, bytes: 786090 },
+ { kind: 'image', width: 1024, height: 1024 }]
+```
+
+- `input.resources` 是**条数**（决定「首尾帧 / 参考图 / 视频生视频」这类档位）。
+- `input.resourceDetails` 是**尺寸**（决定输入 token）。两个一起看。
+- 量不到就回落到按条数估，别抛错：拿不到数据也得显示一个价。
+- 只读本服务的资源地址；外部地址不会被下载（探测函数直接返回空）。
 
 ### 计价参考：APIMart 的积分 → 人民币折算
 

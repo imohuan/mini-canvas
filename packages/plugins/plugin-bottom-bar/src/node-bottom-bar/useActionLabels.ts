@@ -46,6 +46,8 @@ export interface ActionLabelDeps {
   summary: ComputedRef<string>
   /** 上游素材张数（按 kind 分；参考图影响花费） */
   resourceCounts?: ComputedRef<{ image: number; video: number; audio: number; text: number }>
+  /** 上游素材的地址（后台据此量尺寸算 token；不传就只按条数算） */
+  resourceItems?: ComputedRef<Array<{ kind: string; url: string }>>
 }
 
 export function useActionLabels(deps: ActionLabelDeps) {
@@ -85,6 +87,7 @@ export function useActionLabels(deps: ActionLabelDeps) {
       labels: paramLabelMap({ fields, values: deps.values.value ?? {} }),
       summary: deps.summary.value,
       resources: deps.resourceCounts?.value ?? { image: 0, video: 0, audio: 0, text: 0 },
+      ...(deps.resourceItems ? { resourceItems: deps.resourceItems.value } : {}),
     }
     const key = labelCacheKey(input)
     if (key === lastKey) return
@@ -115,6 +118,18 @@ export function useActionLabels(deps: ActionLabelDeps) {
       return [r.image, r.video, r.audio, r.text].join('|')
     })
     watch(countsKey, () => {
+      void refresh()
+    })
+  }
+
+  /**
+   * 素材地址变化（拖入 / 删掉 / 换了一张）也要重算价格。
+   *
+   * 只盯地址串：节点上其它字段（位置、选中态）变化不该触发价格请求。
+   */
+  if (deps.resourceItems) {
+    const itemsKey = computed(() => deps.resourceItems!.value.map((r) => r.kind + ':' + r.url).join('|'))
+    watch(itemsKey, () => {
       void refresh()
     })
   }

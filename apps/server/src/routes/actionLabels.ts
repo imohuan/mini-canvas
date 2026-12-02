@@ -18,6 +18,7 @@
 import { Hono } from 'hono'
 import type { ProviderRegistry } from '../providers/registry.js'
 import type { ActionTextInput } from '../providers/types.js'
+import type { ResourceProbe, ResourceProbeResult } from '../providers/resourceProbe.js'
 
 /** 一次请求最多问多少条：底栏只会问当前动作，留一点余量给多选场景 */
 const MAX_ITEMS = 24
@@ -28,6 +29,8 @@ export interface ActionLabelItem {
   labels?: Record<string, string>
   summary?: string
   resources?: { image?: number; video?: number; audio?: number; text?: number }
+  /** 素材地址：后台据此读字节、量尺寸（token 计价要用） */
+  resourceItems?: Array<{ kind?: unknown; url?: unknown }>
 }
 
 export interface ActionLabelResult {
@@ -45,7 +48,7 @@ function countOf(v: unknown): number {
 }
 
 /** 把一次请求归一成 provider 认的入参（脏数据一律兜底成空，不抛） */
-function toInput(item: ActionLabelItem): ActionTextInput {
+function toInput(item: ActionLabelItem, details?: ResourceProbeResult[]): ActionTextInput {
   const res = plainObject(item.resources)
   const labels: Record<string, string> = {}
   for (const [k, v] of Object.entries(plainObject(item.labels))) {
@@ -62,6 +65,17 @@ function toInput(item: ActionLabelItem): ActionTextInput {
       audio: countOf(res.audio),
       text: countOf(res.text),
     },
+    ...(details && details.length > 0
+      ? {
+          resourceDetails: details.map((d) => ({
+            kind: d.kind,
+            ...(d.width !== undefined ? { width: d.width } : {}),
+            ...(d.height !== undefined ? { height: d.height } : {}),
+            ...(d.durationMs !== undefined ? { durationMs: d.durationMs } : {}),
+            ...(d.bytes !== undefined ? { bytes: d.bytes } : {}),
+          })),
+        }
+      : {}),
   }
 }
 
@@ -70,7 +84,11 @@ function textOf(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v : undefined
 }
 
-export function actionLabelsRoutes(registry: ProviderRegistry): Hono {
+export function actionLabelsRoutes(
+  registry: ProviderRegistry,
+  /** 可选：把素材地址变成实测尺寸（宿主注入；没有就只按条数算） */
+  probe?: ResourceProbe,
+): Hono {
   const app = new Hono()
 
   app.post('/api/actions/labels', async (c) => {
@@ -90,7 +108,34 @@ export function actionLabelsRoutes(registry: ProviderRegistry): Hono {
       const actionId = String(item.actionId ?? '')
       const action = actionId ? registry.getAction(actionId) : undefined
       if (!action) continue
-      const input = toInput(item)
+      /*
+       * 素材探测（用户 2026-12-02）：token 计价要看输入素材的大小。
+       * 这里只读本服务自己的字节（外部地址交给 probe 内部拒绝），读不到就不带尺寸，
+       * provider 自己决定按条数算还是跳过。并发探测，单条失败不影响其它素材。
+       */
+      let details: ResourceProbeResult[] | undefined
+      if (probe && Array.isArray(item.resourceItems)) {
+        const list = item.resourceItems
+          .filter((r): r is { kind: string; url: string } =>
+            Boolean(r) && typeof r === 'object' && typeof (r as { kind?: unknown }).kind === 'string'
+            && typeof (r as { url?: unknown }).url === 'string' && (r as { url: string }).url.trim() !== '',
+          )
+          .slice(0, 24)
+        if (list.length > 0) {
+          const probed = await Promise.all(
+            list.map(async (r) => {
+              try {
+                return await probe(r.url, r.kind)
+              } catch {
+                return undefined
+              }
+            }),
+          )
+          const ok = probed.filter((x): x is ResourceProbeResult => Boolean(x))
+          if (ok.length > 0) details = ok
+        }
+      }
+      const input = toInput(item, details)
       const row: ActionLabelResult = { actionId }
       if (typeof action.selectLabel === 'function') {
         try {

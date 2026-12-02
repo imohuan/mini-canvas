@@ -42,6 +42,7 @@ import type { ProjectStore } from '../../store/projectStore.js'
 import type { AssetStore } from '../../store/assetStore.js'
 import { providerAdminRoutes, type ProviderAdminService } from '../../routes/providerAdmin.js'
 import type { ProviderCallLog } from '../../providers/requestLog.js'
+import type { ResourceProbe } from '../../providers/resourceProbe.js'
 import { authRoutes } from '../../routes/auth.js'
 import type { AuthAccount } from '../../authAccount.js'
 import type { AuthSession } from '../../authSession.js'
@@ -61,6 +62,8 @@ export const S = {
   taskManager: 'taskManager',
   history: 'history',
   providerCalls: 'providerCalls',
+  /** 素材探测（测宽高 / 时长，给 token 计价用） */
+  resourceProbe: 'resourceProbe',
   agentConfig: 'agentConfig',
   agentSessions: 'agentSessions',
   agentRuntime: 'agentRuntime',
@@ -230,7 +233,15 @@ export const actionsPlugin: PluginModule = {
     )
     // 动作文案（下拉标题 / 发送按钮里的价格）：provider 声明了函数，由后台执行后下发字符串。
     // 只读计算，不建任务、不写文件，因此与清单接口同级（GET/POST 都无需令牌）。
-    ctx.routes.adopt(actionLabelsRoutes(need<ProviderRegistry>(ctx, S.providerRegistry)))
+    //
+    // 素材探测（用户 2026-12-02）：token 计价要量输入素材的尺寸。宿主注入了
+    // `resourceProbe` 就顺带带上；没有（纯框架单测）就只按条数算。
+    ctx.routes.adopt(
+      actionLabelsRoutes(
+        need<ProviderRegistry>(ctx, S.providerRegistry),
+        ctx.tryGet<ResourceProbe>(S.resourceProbe),
+      ),
+    )
   },
 }
 

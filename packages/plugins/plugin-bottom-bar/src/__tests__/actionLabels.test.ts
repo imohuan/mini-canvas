@@ -8,7 +8,7 @@
  * 4. 同一份输入不重复问（拖滑块时会连续触发）。
  */
 import { describe, expect, it, vi } from 'vitest'
-import { createLabelMemo, fetchActionLabels, labelCacheKey } from '../actionLabels'
+import { createLabelMemo, fetchActionLabels, labelCacheKey, resourceItemsOf } from '../actionLabels'
 import { countResourcesByKind } from '../node-bottom-bar/useActionLabels'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -87,6 +87,50 @@ describe('labelCacheKey', () => {
     const k0 = labelCacheKey(INPUT)
     expect(labelCacheKey({ ...INPUT, values: { resolution: '2k', quality: 'high' } })).not.toBe(k0)
     expect(labelCacheKey({ ...INPUT, resources: { image: 2, video: 0, audio: 0, text: 0 } })).not.toBe(k0)
+  })
+
+  /*
+   * 用户 2026-12-02：换掉参考素材（同样 2 张图，但换成另一张）价格也要重算，
+   * 所以缓存键必须带上素材地址，不能只带条数。
+   */
+  it('素材地址变了就是新键（同数量、不同素材）', () => {
+    const two = { ...INPUT, resources: { image: 2, video: 0, audio: 0, text: 0 } }
+    const a = labelCacheKey({
+      ...two,
+      resourceItems: [
+        { kind: 'image', url: '/api/canvases/c1/resources/a.png' },
+        { kind: 'image', url: '/api/canvases/c1/resources/b.png' },
+      ],
+    })
+    const b = labelCacheKey({
+      ...two,
+      resourceItems: [
+        { kind: 'image', url: '/api/canvases/c1/resources/a.png' },
+        { kind: 'image', url: '/api/canvases/c1/resources/c.png' },
+      ],
+    })
+    expect(a).not.toBe(b)
+  })
+})
+
+describe('resourceItemsOf', () => {
+  it('只上报带地址的媒体素材，跳过文本和空地址', () => {
+    expect(
+      resourceItemsOf([
+        { kind: 'image', url: '/api/canvases/c1/resources/a.png' },
+        { kind: 'video', url: '/api/canvases/c1/resources/b.mp4' },
+        { kind: 'audio', url: '/api/canvases/c1/resources/c.mp3' },
+        { kind: 'text', url: '/api/canvases/c1/resources/d.txt' },
+        { kind: 'image', url: '   ' },
+        { kind: 'image', url: null },
+        { url: '/api/canvases/c1/resources/e.png' },
+      ]),
+    ).toEqual([
+      { kind: 'image', url: '/api/canvases/c1/resources/a.png' },
+      { kind: 'video', url: '/api/canvases/c1/resources/b.mp4' },
+      { kind: 'audio', url: '/api/canvases/c1/resources/c.mp3' },
+    ])
+    expect(resourceItemsOf(undefined)).toEqual([])
   })
 })
 
