@@ -165,14 +165,43 @@ export function canvasesRoutes(
     }
     const bytes = await resources.read(id, name)
     if (!bytes) return c.json({ ok: false, error: '资源不存在' }, 404)
+    /*
+     * 校验头（用户 2026-12-03：同一张缩略图被反复下载）。
+     *
+     * 内容寻址（hash）的名字本身就是内容摘要，可以直接拿它当 ETag；
+     * 槽位（slot-）内容会变，用「长度 + 修改时间」做弱校验 —— 覆盖写之后必然变，
+     * 浏览器就会重新取，不会拿旧图；没变则回 304，省掉整份字节。
+     */
+    const stat = await resources.stat?.(id, name)
+    const etag = isSlotName(name)
+      ? (stat ? '"slot-' + bytes.byteLength + '-' + Math.round(stat.mtimeMs) + '"' : undefined)
+      : '"' + name.replace(/[^A-Za-z0-9._-]/g, '') + '-' + bytes.byteLength + '"'
+    const inm = c.req.header('if-none-match')
+    function notModified(): boolean {
+      if (!etag) return false
+      if (!inm) return false
+      // If-None-Match 允许逗号分隔多个值，也允许星号
+      return inm.split(',').map((v) => v.trim()).some((v) => v === '*' || v === etag)
+    }
+    if (notModified()) {
+      return c.body(null, 304, {
+        etag: etag as string,
+        'cache-control': isSlotName(name) ? 'private, max-age=0, must-revalidate' : 'public, max-age=31536000, immutable',
+      })
+    }
     return c.body(bytes, 200, {
       ...inlineAssetHeaders(mimeFromName(name)),
+      ...(etag ? { etag } : {}),
+      ...(stat ? { 'last-modified': new Date(stat.mtimeMs).toUTCString() } : {}),
       // 缓存策略按命名形态分流：
       //  · 内容寻址（hash）：地址与字节绑定，内容一变地址就变 → 可安全长缓存；
       //  · 覆盖槽位（slot-）：**地址不变而内容会变** → 必须禁缓存，否则一直给旧图
       //    （用户画一笔、下游看到的还是上一张，且刷新也不变 —— 最难查的那种）。
+      //    但“no-store”会让同一张缩略图在拖动/缩放时每一帧都重下发（用户 2026-12-03
+      //    抓到 vthumb 被反复请求）。折中：允许短时私有缓存 + 每次都要跟服务端确认
+      //    （ETag/Last-Modified 由静态层补；内容一变 E-Tag 就变），既是新鲜的，又不会重复搬字节。
       'cache-control': isSlotName(name)
-        ? 'no-store, no-cache, must-revalidate'
+        ? 'private, max-age=0, must-revalidate'
         : 'public, max-age=31536000, immutable',
     })
   })

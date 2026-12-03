@@ -177,6 +177,24 @@ export class CanvasResourceStore {
     return { url: toResourceUrl(canvasId, hashName), hashName, size: bytes.byteLength }
   }
 
+  /**
+   * 资源文件的元信息（校验 ETag 用）。
+   *
+   * 为什么单独提供：槽位资源地址不变、内容会变，浏览器要能在「内容没变」时拿 304，
+   * 「内容变了」时重新取 —— 只靠长度不够稳，需要修改时间一起参与校验。
+   * 文件不存在返回 undefined（调用方按无 ETag 处理）。
+   */
+  async stat(canvasId: string, hashName: string): Promise<{ size: number; mtimeMs: number } | undefined> {
+    /* canvasResourcesDir 自己会拼路径；这里只需挡资源名（画布 id 已由路由校验过） */
+    if (!isSafeResourceName(hashName)) return undefined
+    try {
+      const info = await fs.stat(path.join(canvasResourcesDir(this.root, canvasId), hashName))
+      return { size: info.size, mtimeMs: info.mtimeMs }
+    } catch {
+      return undefined
+    }
+  }
+
   /** 读本画布某个资源；名字不合法或不存在 → undefined */
   async read(canvasId: string, hashName: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
     if (!isSafeResourceName(hashName)) return undefined
