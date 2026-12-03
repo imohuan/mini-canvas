@@ -690,7 +690,8 @@
   height: 16px;
   border-radius: 999px;
   background: var(--ui-danger, #ef4444);
-  color: var(--ui-panel, #fff);
+  /* 图标必须纯白：--ui-panel 在暗色主题下不是白色，直接用会变成深灰（实测） */
+  color: #fff;
   font-size: 11px;
   font-weight: 700;
   line-height: 16px;
@@ -721,24 +722,26 @@
   height: 16px;
   border-radius: 999px;
   /*
-    * 不再自绘外圈（用户 2026-12-03 截图）：图标自己就是圆圈，
-    * 底下再垫实心圆、外面再描一圈，等于三层边框叠在 16px 的角上，很脏。
-    * 现在只留图标本身，底色透明。
-    */
-  background: transparent;
-  color: var(--ui-danger, #ef4444);
+   * 实心圆底 + 白色感叹号（用户 2026-12-03：透明底太素，不像警告）。
+   * 只画**一层**：圆底就是图标，不再给图标描边、也不加 box-shadow，
+   * 否则又回到「圆里套圆」的脏效果。
+   * 图标固定白色：--ui-panel 在暗色主题下是深色，跟着走会变深灰（实测）。
+   */
+  background: var(--ui-danger, #ef4444);
+  color: #fff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
 }
 .nb-card .nb-card-warn svg {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
 }
 /* 超限（多出来的那几段）用琥珀色，与预览条文字一致 */
 .nb-card .nb-card-warn.is-warn {
-  color: var(--ui-warn, #b45309);
+  background: var(--ui-warn, #b45309);
+  color: #fff;
 }
 /* 卡片红边：一眼能看出「这张卡有问题」，别只靠一颗小图标 */
 .nb-card.is-unsupported {
