@@ -10,6 +10,9 @@
     "web": {
       "entry": "dist/plugin-node-video.js"
     },
+    "server": {
+      "entry": "dist/server.js"
+    },
     "serverPermissions": []
   },
   "main": "./src/index.ts",

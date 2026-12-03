@@ -36,6 +36,13 @@ const props = defineProps<{
    * 「如果是节点收藏资源库的话，打开这个弹出框，你这边的类型可以自动选择这个节点」。
    */
   initialTags?: string[]
+  /**
+   * 保存进行中（用户 2026-12-03：线上上传资源没有加载感）。
+   *
+   * 宿主把「上传 + 补标签」的 Promise 接住后回传 true/false；这里据此禁用按钮并显示
+   * 「保存中…」，避免用户以为没点上而重复提交。
+   */
+  saving?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -360,12 +367,15 @@ function save(): void {
       </div>
 
       <div class="flex flex-none items-center justify-end gap-2 border-t border-line px-4 py-3">
-        <button class="h-8 rounded-lg border border-line px-3.5 text-[13px] text-ink transition-colors hover:bg-hover" @click="emit('close')">取消</button>
+        <button class="h-8 rounded-lg border border-line px-3.5 text-[13px] text-ink transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-60" :disabled="saving" @click="emit('close')">取消</button>
         <button
-          class="h-8 rounded-lg px-4 text-[13px] font-medium transition-colors"
-          :class="pendingCount ? 'bg-brand text-white hover:bg-brand/85' : 'cursor-not-allowed bg-chip text-ink-mute'"
-          :disabled="!pendingCount" @click="save"
-        >保存</button>
+          class="inline-flex h-8 items-center gap-2 rounded-lg px-4 text-[13px] font-medium transition-colors"
+          :class="pendingCount && !saving ? 'bg-brand text-white hover:bg-brand/85' : 'cursor-not-allowed bg-chip text-ink-mute'"
+          :disabled="!pendingCount || saving" @click="save"
+        >
+          <span v-if="saving" class="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+          {{ saving ? '保存中…' : '保存' }}
+        </button>
       </div>
     </div>
   </div>

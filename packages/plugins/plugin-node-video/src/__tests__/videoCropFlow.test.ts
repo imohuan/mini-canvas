@@ -82,6 +82,12 @@ describe('videoCropFlow：真裁剪', () => {
   it('后台没装插件（ping 失败）→ 返回 null、不建节点（调用方回落取景式）', async () => {
     const env = boot()
     const id = addVideo(env.nodeStore)
+    /*
+     * 后台不可用时必须给一句可见提示（用户 2026-12-03 线上：点裁剪没有任何反应）。
+     * 这里同时钉住「提示说清原因」和「仍然回落成取景式」两件事。
+     */
+    const notices: string[] = []
+    env.ctx.inject('notify', { info: (message: string) => { notices.push(message); return 'n1' } })
     stubFetch({ ping: () => new Response('{}', { status: 404 }) })
     expect(await cropNodeWithBackend(env.ctx, createVideoOps(env.ctx), id, { x: 0, y: 0, width: 10, height: 10 })).toBeNull()
     // 后台没有 ffmpeg 时不该先建一个注定失败的占位节点
@@ -89,6 +95,9 @@ describe('videoCropFlow：真裁剪', () => {
     expect(env.edgeStore.getEdges()).toHaveLength(0)
     // 回落模式下节点不该被改动
     expect(env.nodeStore.getNode(id)!.data.url).toBe(SRC)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toContain('server 半')
+    expect(notices[0]).toContain('ffmpeg')
   })
 
   it('后台报错 → 占位节点标失败，原视频不动', async () => {

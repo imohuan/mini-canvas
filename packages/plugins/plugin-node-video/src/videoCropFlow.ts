@@ -27,7 +27,20 @@ export async function cropNodeWithBackend(
   if (!srcUrl) return null
   const sourceDuration = Number(data.videoDuration) || 0
   // 先问后台有没有 ffmpeg：没有就走老的取景式，不留下一个注定失败的占位节点。
-  if (!(await canCropOnBackend())) return null
+  if (!(await canCropOnBackend())) {
+    /**
+     * 后台不可用时**必须说一句**（用户 2026-12-03 线上的反馈：点裁剪没有任何反应）。
+     *
+     * 以前这里直接 return null，调用方悄悄回落到取景式：画面上什么提示都没有，用户
+     * 只会以为按钮坏了。区分两种原因——插件没装（演示环境常见）和装了但缺 ffmpeg——
+     * 给的是下一步该做什么，而不是一句笼统的“失败”。
+     */
+    ctx.tryGet<{ info?(message: string): void; warning?(message: string): void }>('notify')?.info?.(
+      '后台视频服务未就绪：本次按取景式裁剪（只改画面范围，不重编码）。' +
+        '要真正裁出新文件，需要后台启用 plugin-node-video 的 server 半并安装 ffmpeg。',
+    )
+    return null
+  }
   // ① 确认那一刻先出新节点 + 连线（占位，带后台进度盖层）——用户立刻看到结果落到哪。
   const pending = createPendingVideoNode(ops, {
     kind: 'crop',

@@ -11,6 +11,7 @@
  * 本插件只用 node: 内置模块，esbuild 会自动按平台处理。
  */
 import { build } from 'esbuild'
+import { promises as fs } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
@@ -28,3 +29,17 @@ await build({
 })
 
 console.log('[plugin-node-video] dist/server.js 完成')
+
+/*
+ * 同步 package.json 的 plume.server.entry。
+ *
+ * 为什么放在构建里：清单只在 plume.server.entry 与前端入口不同时才把插件认成「有后台半」。
+ * 之前漏了这个字段，dist/server.js 明明打出来了，发布包却仍被判成纯前端，线上也就没有
+ * /api/video-crop（用户 2026-12-03 发现裁剪点下去没反应）。构建时顺手写回，源码与产物不会再分叉。
+ */
+const pkgPath = path.join(PKG, 'package.json')
+const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8'))
+pkg.plume = pkg.plume ?? {}
+pkg.plume.server = { ...(pkg.plume.server ?? {}), entry: 'dist/server.js' }
+await fs.writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8')
+console.log('[plugin-node-video] package.json 已声明 plume.server.entry')

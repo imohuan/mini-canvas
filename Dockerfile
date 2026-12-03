@@ -5,6 +5,13 @@
 # 数据目录挂持久卷（Railway 上挂 /data），重启不丢数据。
 FROM node:22-alpine
 
+# 视频节点的真裁剪 / 剪辑 / 抽音轨都调本机 ffmpeg（见 plugin-node-video 的 server 半）。
+# 不装它，线上点“裁剪画面”只会静默回落到取景式，看起来就是按钮没反应。
+# 构建时各跑一次 `-version`：装不上就让构建失败，别等到线上点裁剪才发现。
+RUN apk add --no-cache ffmpeg \
+  && ffmpeg -version | head -n 1 \
+  && ffprobe -version | head -n 1
+
 # 版本号必须写成一个会变的 ARG：Docker 按「命令字符串」做层缓存，
 # 直接写 @plume-canvas/server 时发新版本后字符串没变，构建会命中原层，
 # 容器里永远是第一次装的那个版本（实测：发了 0.1.5，容器仍是 0.1.4）。
