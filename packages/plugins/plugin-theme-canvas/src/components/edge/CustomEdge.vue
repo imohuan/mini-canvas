@@ -450,9 +450,18 @@ const gStyle = computed(() => ({
 //   配置变化走签名比对整体重建，高亮/强度变化才逐帧改 style。
 // ============================================================================
 
-// 供渐变 unique id 使用：跨实例、跨重挂载保证全局唯一
+/**
+ * 渐变 id 的唯一前缀（用户 2026-12-03：正常连线被染红）。
+ *
+ * 原来的写法是在模块顶层自增一个变量，但编译到 <script setup> 后这个变量会被提升，
+ * 多个边实例算出了**同一个 id**（实测两条边都是 efx_8gzbf_0_*）。
+ * 于是红色那条边把渐变塞进了正常边的 <linearGradient> 里，正常线也被染红。
+ * 现在每次挂载现取一个新号，并加上随机后缀，彻底不撞。
+ */
 let _edgeFxUid = 0
-const _fxIdBase = `efx_${(Date.now() & 0xffffff).toString(36)}_${_edgeFxUid++}`
+const _fxIdBase = `efx_${Date.now().toString(36)}${(_edgeFxUid++).toString(36)}${Math.random()
+  .toString(36)
+  .slice(2, 7)}`
 const _svgNS = 'http://www.w3.org/2000/svg'
 
 // 流动层：外层组(导轨容器 + 块位容器) —— 导轨与"块位滑块"按块数渲染，块内容全由 JS 直接写进对应滑块。
@@ -552,6 +561,24 @@ function _makeFlowPath(host: SVGGElement, gradId: string, width: number): SVGPat
   p.setAttribute('pointer-events', 'none')
   host.appendChild(p)
   return p
+}
+
+/**
+ * 把已建好的渐变改成当前颜色（用户 2026-12-03：正常连线被染红）。
+ *
+ * 根因：这套渐变只在 _ensureCapsuleBlock 里建一次。换颜色时主线与箭头都改了，
+ * 流光胶囊却还用建库时那份旧颜色 —— 红色边切回正常模型后流动的光斑仍然是红的，
+ * 正常边也可能残留上一次的红。所以每帧同步一次，不能只指望「重建」。
+ */
+function _syncGrad(g: SVGLinearGradientElement | undefined, maxAlpha: number, color: string): void {
+  if (!g) return
+  for (const stop of Array.from(g.querySelectorAll('stop'))) {
+    const off = String(stop.getAttribute('offset') ?? '')
+    if (stop.getAttribute('stop-color') !== color) stop.setAttribute('stop-color', color)
+    // 两端（0% / 100%）恒为透明，只有中间两段承担真正的透明度
+    const want = off === '0%' || off === '100%' ? '0' : String(maxAlpha)
+    if (stop.getAttribute('stop-opacity') !== want) stop.setAttribute('stop-opacity', want)
+  }
 }
 
 /** 配置（不含逐帧几何）→ 整体重建池子，保证新块按最新配置取色/取色块数。
@@ -684,6 +711,9 @@ function _renderFlowFrame(ts: number) {
       // 首帧可能只有主导轨/还没渲染出块位滑块 → 这一块本帧先不画，下一帧自然补齐
       if (!rail || !transEl) continue
       _ensureCapsuleBlock(transEl, i, c.color, c.fade, c.softW, c.hotW, c.softA, c.hotA)
+      /* 颜色/透明度每帧同步：换模型后流光必须立刻跟着变，不能停在建库时的旧色 */
+      _syncGrad(_capSoftGrads[i], c.softA, c.color)
+      _syncGrad(_capHotGrads[i], c.hotA, c.color)
       const b = blocks[i]
       // 每块整体挪到"块起点"所在位置（SVG 精确平移）；块内的路径形状/渐变坐标一律用局部坐标写，
       // 省去逐帧对每个点做世界坐标转换（也避免大偏移下的浮点误差）。
