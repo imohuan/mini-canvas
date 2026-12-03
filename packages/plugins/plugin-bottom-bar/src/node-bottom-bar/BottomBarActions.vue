@@ -105,6 +105,28 @@ const paramTriggerText = paramTitle
 const sendText = computed(() => (props.sendLabel ?? '').trim())
 
 /**
+ * 按钮上显示的花费。
+ *
+ * 一律加「约」（用户 2026-12-03）：这是按定价表估出来的，实际由平台结算。
+ * 不写成确定金额，避免用户以为我们承诺了准确的价钱。
+ */
+const sendCostText = computed(() => {
+  const raw = sendText.value
+  if (!raw) return ''
+  // provider 已经写了「约」就不再叠一层
+  return raw.startsWith('约') ? raw : '约 ' + raw
+})
+
+/**
+ * 这条动作现在能不能发（用户 2026-12-03）。
+ *
+ * 不能发的原因有两类：引用失效（invalidHint），或模型不吃已连的素材（unsupportedHint）。
+ * 两种都要让按钮本身变成警告态，而不只是禁用一个灰按钮 —— 灰色只说「不行」，
+ * 说不出「为什么不行」，用户会以为是自己没填提示词。
+ */
+const blocked = computed(() => Boolean(props.invalidHint || props.unsupportedHint))
+
+/**
  * 发送按钮的悬停提示（用户 2026-11-18）：说明这次点下去会做什么。
  *
  * 说明放气泡里、花费留在按钮文字上 —— 按钮宽度只跟钱数有关，不会再被一句话撑长。
@@ -116,8 +138,14 @@ const sendTip = computed(() => {
   if (props.invalidHint) return props.invalidHint
   if (props.unsupportedHint) return props.unsupportedHint
   if (!props.canRun) return title || '当前还不能发送'
-  if (title && sendText.value) return title + ' · ' + sendText.value
-  return title || (sendText.value ? '生成 · ' + sendText.value : '生成')
+  /*
+   * 价格一律写成「约」，不报精确数（用户 2026-12-03）。
+   * 预估价是按定价表算的，实际扣费由平台结算，可能有一点出入；
+   * 写成确定金额会让人以为承诺了这个价。
+   */
+  const cost = sendCostText.value
+  if (title && cost) return title + ' · ' + cost
+  return title || (cost ? '生成 · ' + cost : '生成')
 })
 
 /**
@@ -456,34 +484,41 @@ function pickAction(value: string): void {
         </Tooltip>
       </TooltipProvider>
       <div class="nb-warn">
-        <TooltipProvider v-if="invalidHint || unsupportedHint" :delay-duration="120">
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span class="nb-gap-hint" role="button" tabindex="0"><span aria-hidden="true" v-html="iconWarn" /></span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{{ invalidHint || unsupportedHint }}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
       </div>
       <TooltipProvider :delay-duration="220">
         <Tooltip>
           <TooltipTrigger as-child>
+            <!--
+              不能发送时**不真禁用**（用户 2026-12-03）：
+              禁用按钮不触发 hover，用户就看不到「为什么不能发」，
+              恰恰在最需要解释的时候把解释藏起来了。所以只标 aria-disabled。
+            -->
             <Button variant="ghost" size="icon-sm"
               class="nb-run"
-              :class="{ 'is-running': running, 'has-text': sendText !== '' }"
+              :class="{
+                'is-running': running,
+                'has-text': sendCostText !== '',
+                /* 不能发送时整颗按钮变警告态：与连线、卡片同一个红色（用户 2026-12-03） */
+                'is-blocked': blocked,
+              }"
               type="button"
-              :disabled="!canRun || submitted"
+              :disabled="running || submitted"
               :aria-disabled="!canRun || submitted"
-              :aria-label="sendText ? (currentActionTitle || '执行') + ' · ' + sendText : (currentActionTitle || '执行')"
+              :aria-label="sendCostText ? (currentActionTitle || '执行') + ' · ' + sendCostText : (currentActionTitle || '执行')"
               @click.stop="emit('run')"
             >
               <span v-if="running" class="nb-spinner" aria-hidden="true" />
-              <span v-else class="nb-send-icon" aria-hidden="true" v-html="iconSend" />
+              <span
+                v-else
+                class="nb-send-icon"
+                aria-hidden="true"
+                v-html="blocked ? iconWarn : iconSend"
+              />
               <!--
                 发送按钮里的文字（用户 2026-11-17）：provider 算出的花费，例如「0.65积分」。
                 没有就不画，保持原按钮宽度 —— 老 provider 完全不受影响。
               -->
-              <span v-if="!running && sendText" class="nb-send-text">{{ sendText }}</span>
+              <span v-if="!running && sendCostText" class="nb-send-text">{{ sendCostText }}</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent side="top" :arrow="true">{{ sendTip }}</TooltipContent>

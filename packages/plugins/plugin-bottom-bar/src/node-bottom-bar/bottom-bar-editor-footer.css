@@ -1037,6 +1037,23 @@
 .nb-run:disabled {
   opacity: 0.4;
 }
+
+/*
+ * 不能发送时的按钮（用户 2026-12-03）：整颗变红，与连线、卡片同一个警告色。
+ *
+ * 为什么不用 :disabled 的 0.4 透明度：红色变淡会显得像「坏了/不可用」，
+ * 而这里要表达的是「有问题，需要先处理」。所以保持实色红，只去掉 hover 的放大感。
+ */
+.nb-run.is-blocked,
+.nb-run.is-blocked:disabled {
+  background: var(--ui-danger, #ef4444);
+  color: #fff;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.nb-run.is-blocked:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-danger, #ef4444) 88%, #000);
+}
 .nb-send-icon {
   display: inline-flex;
   width: 12px;

@@ -646,7 +646,17 @@ async function onRun(): Promise<void> {
     }
     return
   }
-  if (!canRun.value || !currentAction.value) return
+  /*
+   * 按钮现在不再真禁用（为了能悬停看原因），所以这里必须自己拦：
+   * 点下去给一句人话，而不是静默什么都不发生（用户 2026-12-03）。
+   */
+  if (!currentAction.value) return
+  if (blockHint.value || !canRun.value) {
+    const reason = blockHint.value
+    const notify = ctx.tryGet<NotifyContract>('notify')
+    if (reason) notify?.error(reason)
+    return
+  }
   if (submitted.value || running.value) return
   persistValues()
   if (promptBinding.value === 'text') ctx.get('doc').updateNode(props.id, { data: { text: prompt.value } })
