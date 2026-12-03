@@ -27,14 +27,17 @@ curl -s https://token01.apifox.cn/llms.txt  # 接口文档目录
 
 ## 二、模型目录接口：先确认这个模型到底能选什么
 
-token01 这类 New API 站点有 `GET /v1/media/models`，返回数组，每个模型带 `routes`：
+token01 这类 New API 站点有 `GET /v1/media/models`，返回 `{ object, data, routing }`，
+真正的内容在 `data` 数组里，每个模型带 `routes`：
 
 ```js
 // 取一个模型真实支持的分辨率 / 时长 / 比例 / 参考素材上限
 const res = await fetch(baseUrl + '/v1/media/models', { headers })
-const list = await res.json()            // 直接是数组
+const body = await res.json()
+const list = Array.isArray(body) ? body : body.data
 const m = list.find((x) => x.id === 'Doubao-Seedance-2.5')
-const caps = m.routes[0].request_spec.capabilities
+// 第一条常常没有 request_spec，别直接取 routes[0]
+const caps = m.routes.map((r) => r.request_spec?.capabilities).find(Boolean)
 caps.resolutions     // 480p / 720p / 1080p
 caps.durations       // -1 与 4..30
 caps.aspect_ratios   // 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9
@@ -43,11 +46,12 @@ caps.aspect_ratios   // 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9
 三个注意点：
 
 1. `routes` 是多条（automatic 加各分组），**任一条**给出的档位就是它支持的；
-   不要只看第一条 —— 有的模型第一条是空壳。
+   不要只看第一条 —— 有的模型第一条是空壳（`request_spec` 为空）。
 2. 这里能拿到「参考图 / 视频 / 音频」各自的上限（在 `caps.constraints` 里），
    直接抄进动作里，别自己猜。
 3. 这个接口要 API Key，未鉴权时返回 401 和 `Invalid token`。
-   写脚本时把 key 从 `<数据根>/providers-config.json` 读出来。
+   写脚本时把 key 从 `<数据根>/providers-config.json` 读出来，键名是
+   `config["<providerId>.apiKey.[0]"]`（多账号时按序号）。
 
 ## 三、同步还是异步：先看提交返回什么
 
