@@ -75,18 +75,22 @@ const emit = defineEmits<{
 const { ctx } = useCanvasRender()
 const notify = ctx.tryGet<NotifyContract>('notify')
 
-/** 面板标题旁的类型标签（文本预设 / 图片预设…）：同一台电脑上每类各一份清单 */
-const TYPE_LABELS: Record<string, string> = {
-  text: '文本',
-  image: '图片',
-  video: '视频',
-  audio: '音频',
-  panorama: '全景',
-  group: '分组',
-}
+/**
+ * 面板标题旁的类型标签（文本预设 / 图片预设…）：同一台电脑上每类各一份清单。
+ *
+ * 名字来自插件自己 \`ctx.nodes.register({ type, label })\` 的声明（nodeStore 类型表），
+ * 这里不再维护「类型 → 中文」的表 —— 以前那张表还把 3D 预览写成 panorama，
+ * 与实际注册的 3d-preview 对不上（用户 2026-12-03 复查硬编码）。
+ */
 const typeLabel = computed(() => {
   const t = String(props.nodeType ?? '').trim().toLowerCase()
-  return t ? (TYPE_LABELS[t] ?? t) : ''
+  if (!t) return ''
+  try {
+    const doc = ctx.get<{ types: ReadonlyMap<string, { label?: string }> }>('doc')
+    return doc.types.get(t)?.label || t
+  } catch {
+    return t
+  }
 })
 
 const Button = useUiComponent('Button')
