@@ -63,6 +63,11 @@ const ALL_JOBS = [
   // 新插件（2026-12-03）：音频分轨 / 视频翻译，首次发布
   { rel: 'packages/plugins/plugin-seed-audio-tools', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-style-library', kind: 'plugin' },
+  /*
+   * 主题画布外观（2026-12-04 加入）：它以前只随 web 产物走，线上却是从 npm 装成独立插件的
+   * —— 结果就是"节点加载态"明明是主题插件的代码，发版时却没人发它，线上永远停在旧版。
+   */
+  { rel: 'packages/plugins/plugin-theme-canvas', kind: 'plugin' },
   // 应用
   { rel: 'apps/web', kind: 'web' },
   { rel: 'apps/server', kind: 'server' },
