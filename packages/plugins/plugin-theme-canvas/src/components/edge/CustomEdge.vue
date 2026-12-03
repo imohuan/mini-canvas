@@ -90,6 +90,7 @@ const flowPalette = useThemeColor('edgeFlowColor')
 const edgeColor = computed(() => visual.value.edgeColor || railPalette.value || '#3b82f6') // 主题色白名单: useThemeColor 拿不到时的最后兜底（无 DOM 环境）
 
 /**
+
  * 这条边是不是「模型不收的素材」（用户 2026-12-03）。
  *
  * 为什么判在边上：用户能直接从源节点的输出口拉一条线到目标节点，
@@ -99,7 +100,20 @@ const edgeColor = computed(() => visual.value.edgeColor || railPalette.value || 
  * 判据：目标节点当前选中的模型声明了 accepts，而源节点产出的类型不在里面。
  * 目标没选模型 / 模型没声明 accepts → 不算错（老 provider 行为不变）。
  */
-const unsupportedByTarget = ref(false)
+// 换模型时 +1，让下面的 computed 重算一次（判定本身现读 doc，不会读到旧值）
+const docRevision = ref(0)
+
+const unsupportedByTarget = computed(() => {
+  /*
+   * 数据每次都从 doc 现读（acceptsOfNode / outputKindOfNode），
+   * 这个计数器只是为了「换模型之后让 computed 重算一次」。
+   */
+  void docRevision.value
+  const accepts = acceptsOfNode(props.target)
+  if (!accepts) return false
+  const kind = outputKindOfNode(props.source)
+  return !!kind && !accepts.includes(kind)
+})
 
 /**
  * 目标节点当前选中的模型收哪些素材（用户 2026-12-03）。
@@ -139,15 +153,6 @@ function outputKindOfNode(nodeId: string | undefined): string | undefined {
  * 为什么挂在边上而不是只在参考选择态：用户可以直接从源节点输出口拉一条线连过来，
  * 那条路不经过底栏，只在选择态灰节点拦不住。线本身变红才是绕不过去的提醒。
  */
-function refreshSupport(): void {
-  const accepts = acceptsOfNode(props.target)
-  if (!accepts) {
-    unsupportedByTarget.value = false
-    return
-  }
-  const kind = outputKindOfNode(props.source)
-  unsupportedByTarget.value = !!kind && !accepts.includes(kind)
-}
 
 /** 错误态连线用的红色（不跟随主题色，必须一眼看出是警告） */
 const EDGE_WARN_COLOR = '#ef4444'
@@ -239,11 +244,11 @@ onMounted(trackObstacleDrag)
  */
 let supportOff: { dispose(): void } | null = null
 onMounted(() => {
-  refreshSupport()
   /* 换模型 = 写节点 data = doc 变化；听 doc 才不会漏（底栏的动作清单不会每次改参数都变） */
   const doc = ctx.tryGet<{ subscribe(fn: () => void): () => void }>('doc')
   if (doc) {
-    const off = doc.subscribe(() => refreshSupport())
+    /* 只推计数器：真正的判定在 computed 里现读，所以永远不会读到旧模型 */
+    const off = doc.subscribe(() => { docRevision.value += 1 })
     supportOff = { dispose: off }
   }
 })

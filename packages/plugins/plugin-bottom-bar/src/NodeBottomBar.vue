@@ -345,6 +345,18 @@ watch(
   { deep: true },
 )
 
+/**
+ * 换模型必须**立刻**落盘（用户 2026-12-03 报「切回模型后提醒全没了」）。
+ *
+ * 根因：原来换模型也走 400ms 防抖。这一小段窗口里节点的 barValues 还是旧模型：
+ * 连线（读 doc 判 caps）和参考卡片都按旧模型算，
+ * 若这时点到别的节点、底栏重新挂载，还会从旧数据恢复成旧模型 —— 表现就是
+ * 「刚切完提醒是对的，再切一下就全没了」，而且下拉显示的模型和实际判定对不上。
+ *
+ * 换模型是一次明确的选择，没有拖滑块的连续变化，不需要防抖。
+ */
+watch(currentId, () => flushPersistValues())
+
 // —— 上游素材 / 卡片 ——
 const materialApi = useBottomBarMaterials({ ctx, props, renderEdges, renderNodes })
 const {
