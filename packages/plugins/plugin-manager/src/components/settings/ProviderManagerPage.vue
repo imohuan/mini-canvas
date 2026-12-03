@@ -547,7 +547,7 @@ function fmtTime(iso: string | undefined): string {
 .pmp-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); align-self: flex-start; }
 .pmp-tab { border: 0; background: transparent; padding: 4px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--ui-ink-dim); cursor: pointer; }
 .pmp-tab:hover { color: var(--ui-ink); }
-.pmp-tab.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.pmp-tab.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-ink) 8%, transparent); }
 
 /*
  * 分类筛选条（用户 2026-12-03）：与上方「平台 / 调用记录」同一套胶囊观感，
@@ -560,16 +560,16 @@ function fmtTime(iso: string | undefined): string {
 .pmp-filter { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 3px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 500; color: var(--ui-ink-dim); cursor: pointer; white-space: nowrap; }
 .pmp-filter:hover { color: var(--ui-ink); }
 .pmp-filter:focus-visible { outline: 2px solid var(--ui-accent, #0891b2); outline-offset: 1px; }
-.pmp-filter.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.pmp-filter.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-ink) 8%, transparent); }
 .pmp-filter-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.06)); font-size: 10px; line-height: 15px; text-align: center; color: var(--ui-ink-mute, #8c95a3); }
 .pmp-filter.is-on .pmp-filter-count { background: var(--ui-accent-soft, rgba(8, 145, 178, 0.12)); color: var(--ui-accent, #0891b2); }
 
 /* 调用记录 */
 .pmp-call-row { cursor: pointer; }
 .pmp-call-dot { width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--ui-ink-mute, #8c95a3); }
-.pmp-call-dot[data-status='done'] { background: #16a34a; }
+.pmp-call-dot[data-status='done'] { background: var(--ui-accent); }
 .pmp-call-dot[data-status='error'] { background: var(--ui-danger, #ef4444); }
-.pmp-call-dot[data-status='running'] { background: #d97706; }
+.pmp-call-dot[data-status='running'] { background: var(--ui-warn); }
 .pmp-call-go { font-size: 18px; line-height: 1; color: var(--ui-ink-mute); }
 /* 详情工具条：返回在左、两个复制在最右（用户 2026-12-03） */
 .pmp-call-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

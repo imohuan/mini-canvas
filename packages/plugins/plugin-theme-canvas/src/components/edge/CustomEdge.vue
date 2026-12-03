@@ -161,7 +161,8 @@ function outputKindOfNode(nodeId: string | undefined): string | undefined {
  * 末尾字面量只是拿不到主题色时的兜底。
  */
 const dangerPalette = useThemeColor('dangerColor')
-const EDGE_WARN_COLOR = computed(() => dangerPalette.value || '#ef4444')
+// 兜底也走主题变量：主题没注册时由 host.css 的默认色板提供，避免这里写死一份红。
+const EDGE_WARN_COLOR = computed(() => dangerPalette.value || 'var(--ui-danger)')
 const dashArray = computed(() =>
   visual.value.edgeDashed ? `${lineWidth.value * 4} ${lineWidth.value * 2}` : undefined,
 )
