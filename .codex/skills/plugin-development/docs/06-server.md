@@ -68,6 +68,32 @@ export function apply(ctx: ServerCtx): void {
   宿主上架的服务。取不到就返回 `undefined`，要显式报错，不要静默降级。
 - `ctx.mcp.tool({...})`：给 AI 用的工具（参考 `plugin-node-ui/src/server/applyTools.ts`）。
 
+## MCP 工具：参数一定要写说明
+
+Agent 面板悬停某个 MCP 工具时，会把参数逐条列在卡片里（名字 / 类型 / 必填 / 说明）。
+**只写类型、不写说明，卡片上那一条就是空的** —— 用户看到一半参数有说明、一半光秃秃，
+会以为工具坏了（2026-12-03 用户截图报的正是这个）。
+
+`input` 的每个参数支持两种写法，混着用也行：
+
+```ts
+ctx.mcp.tool({
+  name: 'demo_write',
+  description: '写一段内容到节点',
+  input: {
+    nodeId: { type: 'string', description: '要写的节点 id' },   // 带说明（推荐）
+    html: { type: 'string', description: '要写入的完整 HTML' },
+    dryRun: 'boolean',                                          // 老写法：只给类型
+  },
+  required: ['nodeId', 'html'],
+  handler: async (args) => ({ ok: true, nodeId: args.nodeId }),
+})
+```
+
+说明会进 MCP 的 `inputSchema.properties.*.description`；类型仍只认
+`string` / `number` / `boolean` 三种（要复杂结构就转成 JSON 字符串传，写进说明里）。
+校验命令：直接 `POST /mcp` 发 `tools/list`，看 `inputSchema.properties` 有没有 `description`。
+
 ## 与前端通信
 
 前端直接 `fetch('/api/my-plugin/run')`。dev 下 `/api` 由 vite 代理到 8865，

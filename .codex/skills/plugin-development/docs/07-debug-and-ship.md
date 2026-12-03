@@ -109,4 +109,5 @@ pnpm -C apps/web test
 | 长列表铺满屏幕 / 被裁掉半行 | 列表没分栏；或 `max-height` 写在了 scoped 样式里（Teleport 元素选不中） |
 | 顶栏插槽里的组件永远不显示 | 组件用了 `props.id`，但插槽只给 `nodeId`；改读 `nodeId` |
 | 子菜单样式写了却没生效 | 子菜单根元素在 `body` 上，scoped 样式选不中；把面板根元素的样式写到非 scoped `<style>` |
+| MCP 工具悬停卡片上一半参数没有说明 | `ctx.mcp.tool` 的 `input` 只写了类型；改成 `{ type, description }`，见 docs/06「参数一定要写说明」 |
 
