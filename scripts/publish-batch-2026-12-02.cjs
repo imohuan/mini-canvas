@@ -57,6 +57,8 @@ const ALL_JOBS = [
   { rel: 'packages/plugins/plugin-node-rotate', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-ui', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-video', kind: 'plugin' },
+  // 新插件（2026-12-03）：音频分轨 / 视频翻译，首次发布
+  { rel: 'packages/plugins/plugin-seed-audio-tools', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-style-library', kind: 'plugin' },
   // 应用
   { rel: 'apps/web', kind: 'web' },
