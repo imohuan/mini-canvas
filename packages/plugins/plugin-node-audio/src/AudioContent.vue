@@ -26,6 +26,7 @@ import { isValidWaveform } from "./waveform"
 import { createAudioOps, defaultTransform, ensureAudioMeta, reanalyzeAudio } from "./audioOps"
 import AudioWavePlayer from "./AudioWavePlayer.vue"
 import { readAudioSourceFields, resolveAudioSrc } from "./audioRefs"
+import { useAnalyzedUrl } from "./analyzedUrl"
 
 const props = defineProps<{ id: string; data: Record<string, unknown> }>()
 
@@ -120,9 +121,23 @@ async function refreshMeta(): Promise<void> {
 
 // ==================== 生命周期 ====================
 
+const { markAnalyzed } = useAnalyzedUrl(audioUrl, (url) => {
+  // ★ 音频地址一变就强制重算波形与时长（解码源由播放器自己重开）。
+  //   - 节点先建、音频后写入（web2api/后台生成）：挂载时 url 还是空的，ensureAudioMeta 直接
+  //     return，之后再没人补 → "波形不显示，点刷新才出来"；
+  //   - 先上传本地音频、再用 API 生成覆盖：新地址写进来了，但节点上还留着旧波形，
+  //     ensureAudioMeta 见"波形+时长都在"会跳过 → 画的是旧音频的波形。
+  //   两种都靠"地址变了就重算"根治：reanalyzeAudio 无条件按当前地址重新解码并覆盖。
+  void reanalyzeAudio(ops, props.id, defaultTransform)
+})
+
 onMounted(() => {
   readSettings()
-  void ensureAudioMeta(ops, props.id, defaultTransform)
+  /* 挂载时只在“波形或时长缺一个”时补算一次；已有就完全不写库（拖动期间不打扰画布） */
+  if (audioUrl.value) {
+    markAnalyzed(audioUrl.value)
+    void ensureAudioMeta(ops, props.id, defaultTransform)
+  }
   const settings = ctx.tryGet<{ onChange(cb: () => void): { dispose(): void } }>("settings")
   const off = settings?.onChange?.(() => readSettings())
   settingsOff = () => off?.dispose()
@@ -131,19 +146,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   settingsOff?.()
 })
-
-watch(
-  () => audioUrl.value,
-  () => {
-    // ★ 音频地址一变就强制重算波形与时长（解码源由播放器自己重开）。
-    //   - 节点先建、音频后写入（web2api/后台生成）：挂载时 url 还是空的，ensureAudioMeta 直接
-    //     return，之后再没人补 → "波形不显示，点刷新才出来"；
-    //   - 先上传本地音频、再用 API 生成覆盖：新地址写进来了，但节点上还留着旧波形，
-    //     ensureAudioMeta 见"波形+时长都在"会跳过 → 画的是旧音频的波形。
-    //   两种都靠"地址变了就重算"根治：reanalyzeAudio 无条件按当前地址重新解码并覆盖。
-    if (audioUrl.value) void reanalyzeAudio(ops, props.id, defaultTransform)
-  },
-)
 </script>
 
 <template>
