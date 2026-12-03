@@ -230,10 +230,14 @@ describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
     expect(data.url).not.toBe('blob:video-1')
     expect(data.videoName).toBe('clip.mp4')
     expect(data.resourceId).toBe('res-1')
-    // 一次撤销退回上传前（url 与 resourceId 一起退）
+    /*
+     * 一次撤销退回上传前：resourceId 与画面尺寸一起退。
+     * url 可能还留着上传第一步写的本地预览地址（blob:，运行态写入、不进历史）——
+     * 那是用户 2026-12-04 要求的"先显示本地资源"，不代表作品内容。
+     */
     env.history.undo()
-    expect(env.nodeStore.getNode(id)!.data.url).toBeUndefined()
     expect(env.nodeStore.getNode(id)!.data.resourceId).toBeUndefined()
+    expect(env.nodeStore.getNode(id)!.data.videoWidth).toBeUndefined()
   })
 
   it('没有资源库服务（极简宿主）→ 回落 objectURL，不崩、不写 resourceId', async () => {

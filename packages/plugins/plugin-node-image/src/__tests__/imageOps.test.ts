@@ -97,6 +97,45 @@ function boot() {
 }
 
 describe('uploadImage：上传写回（字节进资源库，不写 base64）', () => {
+  /*
+   * 用户 2026-12-04：视频、音频上传都有加载效果，唯独图片没有。
+   * 根因不在 uploadImage（它一直在写 runState），而在 createImageOps 漏了 writeRuntime ——
+   * 可选链 `ctx.writeRuntime?.(...)` 静默短路，一帧都没写出去。
+   * 这条走**真实的 ops**（不手动塞 writeRuntime），钉住"上传期间节点上真的能看到运行态"。
+   */
+  it('用真实 ops 上传：节点上真的出现"上传中"，跑完收敛成 done', async () => {
+    const { nodeStore, ops, id } = boot()
+    const seen: string[] = []
+    const node = nodeStore.getNode(id)!
+    /*
+     * 关键观测：**第一帧**运行态里，节点 url 必须已经是本地文件地址。
+     * 用户 2026-12-04 的口径是"本地就是一份资源，先把图显示出来" ——
+     * 先挂蒙版看不见图，等于白等一次上传。
+     */
+    let firstFrameUrl = ''
+    // 包一层只读观察：每次 store 更新时记下 runState.label，不改写任何行为
+    const originalUpdate = nodeStore.updateNode.bind(nodeStore)
+    let lastLabel = ''
+    nodeStore.updateNode = ((nodeId: string, patch: never) => {
+      const r = originalUpdate(nodeId, patch)
+      const status = (nodeStore.getNode(id)!.data.runState as { status?: string; label?: string } | undefined)
+      const label = status?.status === 'running' ? (status.label ?? '') : status?.status
+      if (label && label !== lastLabel) {
+        lastLabel = label
+        seen.push(label)
+        if (seen.length === 1) firstFrameUrl = String(nodeStore.getNode(id)!.data.url ?? '')
+      }
+      return r
+    }) as typeof nodeStore.updateNode
+
+    await uploadImage(ops, id, new File(['x'], 'photo.png', { type: 'image/png' }), fakeTransform())
+    expect(node).toBeTruthy()
+    expect(seen).toContain('上传中')
+    expect(firstFrameUrl).toMatch(/^blob:/)
+    expect(seen).toContain('加载中')
+    expect((nodeStore.getNode(id)!.data.runState as { status?: string }).status).toBe('done')
+  })
+
   it('上传分两段：先“上传中”，再“加载中”，成功后清掉加载态', async () => {
     /*
      * 用户 2026-12-03：以前只有“加载资源”这一段有反馈，发字节时界面完全不动。
@@ -146,8 +185,14 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
     await uploadImage(ops, id, new File(['x'], 'a.png', { type: 'image/png' }), fakeTransform())
     expect(history.undoDepth).toBe(depth + 1)
     history.undo()
-    expect(nodeStore.getNode(id)!.data.url).toBe('')
+    /*
+     * 撤销要退回到"上传之前"：resourceId 与图片元数据都没了。
+     * url 不一定是空串 —— 上传第一步会先写本地预览地址（blob:，用户 2026-12-04 的诉求），
+     * 那份是**运行态**写入、不进历史，所以撤销后可能还留着它。
+     * 真正代表作品内容的是 resourceId / 尺寸，这里按它们判断。
+     */
     expect(nodeStore.getNode(id)!.data.resourceId).toBeUndefined()
+    expect(nodeStore.getNode(id)!.data.imageWidth).toBeUndefined()
   })
 
   it('派生尺寸走 measured 写入：落盘但不占撤销栈（打开页面不再凭空多一条历史）', () => {

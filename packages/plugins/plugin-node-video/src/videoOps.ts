@@ -558,7 +558,21 @@ export async function uploadVideo(
    * 两段都写 runState，节点壳的全局加载层会给出「上传中 / 加载中」的反馈。
    */
   const fileName = typeof name === 'string' && name ? name : undefined
-  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('uploading', fileName) })
+  /*
+   * 用户 2026-12-04：本地上传时视频本身就在本地 —— 先让节点指向这份本地地址，
+   * 用户当场就能看到画面（帧图也是从这份字节里抓的），后台再慢慢传资源库。
+   * runState 带 previewUrl，节点壳据此只画右上角小胶囊，不整块盖住。
+   */
+  const localUrl = transform.objectUrl(picked)
+  if (localUrl) {
+    ctx.writeRuntime?.(nodeId, {
+      url: localUrl,
+      ...(fileName ? { videoName: fileName } : {}),
+      runState: uploadRunState('uploading', fileName),
+    })
+  } else {
+    ctx.writeRuntime?.(nodeId, { runState: uploadRunState('uploading', fileName) })
+  }
   let persisted: { resourceId: string; url: string } | undefined
   try {
     // 字节先进资源库、拿回可用地址（createVideoOps.persistVideo 装配）；拿不到才回落 objectURL
@@ -571,7 +585,9 @@ export async function uploadVideo(
   }
   const url = persisted?.url || transform.objectUrl(picked)
   if (!url) return false
-  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('loading', fileName) })
+  ctx.writeRuntime?.(nodeId, {
+    runState: uploadRunState('loading', fileName),
+  })
   return loadVideo(
     ctx,
     nodeId,

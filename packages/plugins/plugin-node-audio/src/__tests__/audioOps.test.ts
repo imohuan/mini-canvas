@@ -202,14 +202,39 @@ describe('audioOps · 上传与重分析', () => {
       { n1: {} },
       { persistAudio: async () => ({ resourceId: 'res-1', url: 'blob:resolved-res-1' }) },
     )
+    /** 只在**写运行态**时记录（收尾的 done 走普通 write，不该算进"上传两段"） */
     const base = ops.writeRuntime
     ops.writeRuntime = (id: string, data: Record<string, unknown>) => {
       if (data.runState) frames.push(data.runState as Record<string, unknown>)
       base(id, data)
     }
     await uploadAudio(ops, 'n1', { name: 'voice.mp3', size: 1024 } as unknown as Blob, fakeTransform().transform)
-    expect(frames.map((f) => f.label)).toEqual(['上传中', '加载中', undefined])
+    /*
+     * 实际有三帧：上传中 → 加载中 → done（done 也经 writeRuntime 落盘，loadAudio 里那条）。
+     * 前两帧是"正在做"，第三帧是收尾 —— 这里断言前两帧 + 收尾状态，不把 done 的 label 当阶段。
+     */
+    expect(frames.slice(0, 2).map((f) => f.label)).toEqual(['上传中', '加载中'])
+    expect((frames[0] as { soft?: boolean }).soft).toBe(true)
     expect((table.n1.runState as { status?: string }).status).toBe('done')
+  })
+
+  /*
+   * 用户 2026-12-04：「本地上传时，本地就是一份资源，先把它显示出来」。
+   * 上传一开始就要把节点指向本地 objectURL —— 用户当场能听、能看波形，
+   * 后台再慢慢把字节传进资源库。
+   */
+  it('★ 一开始就用本地地址（不用等资源库传完）', async () => {
+    const { ops, table, runtimeWrites } = fakeOps(
+      { n1: { url: '' } },
+      { persistAudio: async () => ({ resourceId: 'res-1', url: '/api/canvases/c1/resources/abc.mp3' }) },
+    )
+    const { transform } = fakeTransform({ objectUrl: () => 'blob:local-mp3' })
+    const pending = uploadAudio(ops, 'n1', { name: 'voice.mp3', size: 1024 } as unknown as Blob, transform)
+    // 资源库还没回来：节点上已经是本地地址
+    expect(table.n1.url).toBe('blob:local-mp3')
+    expect(runtimeWrites[0]!.data.url).toBe('blob:local-mp3')
+    await pending
+    expect(table.n1.url).toBe('/api/canvases/c1/resources/abc.mp3')
   })
   it('有资源库时节点里写 resolve 出来的地址（不是 blob: 临时地址）+ 文件名写进 audioName', async () => {
     const { ops, table } = fakeOps(

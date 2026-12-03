@@ -252,6 +252,19 @@ export function createImageOps(svc: ServiceGetter): ImageOpsContext {
     // size 与 data 在**同一次** updateNode 里提交：内核按 patch 记一条历史 → 一次撤销退干净
     write: (nodeId, data, size) =>
       doc()?.updateNode(nodeId, size !== undefined ? { data, size: { w: size.w, h: size.h } } : { data }),
+    /*
+     * 运行态（上传中 / 加载中 / 处理中）：落盘但不进撤销栈。
+     *
+     * 这条以前漏了 —— 上传函数里写的是 `ctx.writeRuntime?.(...)`，而这里没提供这个口，
+     * 可选链直接短路：图片上传从头到尾一次运行态都没写过，节点壳的全局加载层自然不出现
+     * （用户 2026-12-04：视频、音频都有上传效果，唯独图片没有）。
+     * 极简宿主没有 updateNodeRuntime 时退回普通写，行为与裁剪 / 旋转那些路径一致。
+     */
+    writeRuntime: (nodeId, data) => {
+      const d = doc()
+      if (d?.updateNodeRuntime) d.updateNodeRuntime(nodeId, { data })
+      else d?.updateNode(nodeId, { data })
+    },
     // 派生尺寸：有 runtime 写口就用它（落盘、不进历史）；极简宿主没有该口时退回普通写。
     writeMeasured: (nodeId, data, size) => {
       // size 键恒在：undefined = 清掉显式尺寸（回退跟默认走）；漏掉这个键就清不掉了。
@@ -392,7 +405,27 @@ export async function uploadImage(
    * 全局加载层（节点壳）照常显示，不需要图片插件自己画进度条。
    */
   const fileName = typeof (file as File).name === 'string' ? (file as File).name : undefined
-  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('uploading', fileName) })
+  /*
+   * 用户 2026-12-04：本地上传时，**本地就是一份资源** —— 先把这张图显示出来，
+   * 后台再慢慢往资源库传。他看到的应该是"我的图已经进来了，右上角在转小圈"，
+   * 而不是整块黑/蒙版盖住、什么也看不见。
+   *
+   * 做法：立刻把本地 objectURL 写成节点的显示地址（runState 带 previewUrl 让节点壳
+   * 切成右上角小胶囊），上传完成再换成资源库的持久地址 + 真实尺寸。
+   * blob: 地址只在本次会话有效，所以它只是**过渡显示**；落盘的主字段仍是 resourceId。
+   */
+  const localUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+    ? URL.createObjectURL(file)
+    : ''
+  if (localUrl) {
+    ctx.writeRuntime?.(nodeId, {
+      url: localUrl,
+      ...(fileName ? { imageName: fileName } : {}),
+      runState: uploadRunState('uploading', fileName),
+    })
+  } else {
+    ctx.writeRuntime?.(nodeId, { runState: uploadRunState('uploading', fileName) })
+  }
   let persisted: { resourceId: string; url: string } | undefined
   try {
     persisted = await ctx.persistImage(file)
@@ -403,8 +436,18 @@ export async function uploadImage(
     return false
   }
   if (!persisted) return false
-  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('loading', fileName) })
+  ctx.writeRuntime?.(nodeId, {
+    runState: uploadRunState('loading', fileName),
+  })
   const size = await transform.readImageSize(persisted.url)
+  // 过渡显示用的本地地址可以还回去了（节点马上换成资源库地址）
+  if (localUrl) {
+    try {
+      URL.revokeObjectURL(localUrl)
+    } catch {
+      /* 已经失效：忽略 */
+    }
+  }
   // 唯一出口：resourceId 是主字段；迁移期同时写显示地址（见 imageSourceFields 注释）
   const patch: Record<string, unknown> = imageSourceFields(persisted.resourceId, persisted.url)
   const name = (file as File).name

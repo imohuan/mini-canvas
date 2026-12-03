@@ -205,7 +205,7 @@ class ClipboardServiceImpl extends Service implements ClipboardService {
   paste(): boolean {
     const snap = this.shared
     if (!snap || snap.nodes.length === 0) return false
-    return this.pasteSnapshot(snap)
+    return this.pasteSnapshot(snap) !== null
   }
 
   /**
@@ -261,7 +261,9 @@ class ClipboardServiceImpl extends Service implements ClipboardService {
     const snap = coerceClipboardSnapshot(payload)
     if (snap.nodes.length === 0) return false
     // 本页自己刚复制的那份回卷回来时**不重建**：那份地址在本页就是活的，重建一遍只会白写一次。
-    return this.isOwnSnapshot(payload.copyTime) ? this.pasteSnapshot(snap) : this.pasteWithFreshMedia(snap)
+    return this.isOwnSnapshot(payload.copyTime)
+      ? this.pasteSnapshot(snap) !== null
+      : this.pasteWithFreshMedia(snap)
   }
 
   /**
@@ -271,12 +273,30 @@ class ClipboardServiceImpl extends Service implements ClipboardService {
    * 地址重建是异步的，故内部先等它（通常只是 IndexedDB 一次读，毫秒级），再同步落节点。
    */
   private pasteWithFreshMedia(snap: ClipboardSnapshot): boolean {
+    /*
+     * 用户 2026-12-04：粘贴也要"先出节点，再补资源"，而不是等资源全部就位才落节点。
+     *
+     * 旧实现先 await prepareSnapshotMedia（逐个 resolve / adopt），再同步落节点 ——
+     * 资源多或要跨画布复制字节时，Ctrl+V 之后画布上会长时间什么都没出现，
+     * 看起来就像"粘贴没反应"。
+     *
+     * 现在分两步：
+     *   ① 立刻把节点贴出来（沿用剪贴板里那份地址：本来就在本页有效就是好画面，
+     *      跨页面的 blob: 暂时显示不出来，但节点位置/文字/边都已经在了）；
+     *   ② 后台换成本页可用的地址，每个节点换好就写回，期间节点右上角带 "恢复资源中" 角标 ——
+     *      角标由节点壳按 runState.previewUrl/running 渲染，插件只管写运行态。
+     */
     void (async () => {
-      await this.prepareSnapshotMedia(snap)
+      const pasted = this.pasteSnapshot(snap)
+      if (!pasted) return
+      this.markRestoring(pasted, true)
       try {
-        this.pasteSnapshot(snap)
+        await this.prepareSnapshotMedia(snap)
+        this.writeRestoredMedia(snap, pasted)
       } catch {
         /* 粘贴失败（类型已注销等）→ 不打断事件处理栈 */
+      } finally {
+        this.markRestoring(pasted, false)
       }
     })()
     return true
@@ -333,8 +353,12 @@ class ClipboardServiceImpl extends Service implements ClipboardService {
     }
   }
 
-  /** 克隆快照 → 重映射 → 偏移 → 原子写入 → 选中新节点（paste / pasteExternal 共用） */
-  private pasteSnapshot(snap: ClipboardSnapshot): boolean {
+  /**
+   * 克隆快照 → 重映射 → 偏移 → 原子写入 → 选中新节点（paste / pasteExternal 共用）。
+   *
+   * @returns 贴出来的新节点 id（粘贴失败 null）。调用方要按这些 id 写运行态。
+   */
+  private pasteSnapshot(snap: ClipboardSnapshot): string[] | null {
     const anchor = this.flowAnchor()
     const offset = computePasteOffset(snap.nodes, anchor, this.pasteCount)
     // 新 id 统一向内核要（自增数字），插件不再自造 `原id-copy-时间戳-随机` 那种形态。
@@ -344,7 +368,7 @@ class ClipboardServiceImpl extends Service implements ClipboardService {
     // 走 doc.nextTypeName = 与新建节点**同一份**按类型计数，所以号是连续的、不会撞。
     const nodes = renameClonedNodes(remapped.nodes, (type) => this.doc.nextTypeName(type))
     const { edges } = remapped
-    if (nodes.length === 0) return false
+    if (nodes.length === 0) return null
 
     const added: string[] = []
     // 一次原子批量插入克隆节点 + 重连边，统一走 graph（历史 + 提交落盘）。
@@ -382,7 +406,72 @@ class ClipboardServiceImpl extends Service implements ClipboardService {
       edgeCount: edges.length,
       position: offset,
     })
-    return true
+    return added
+  }
+
+  /**
+   * 给刚贴出来的节点打 / 收"恢复资源中"角标（用户 2026-12-04）。
+   *
+   * 这些节点只有媒体类才需要：文本 / 分组 / 可视化没有资源要等。
+   * 角标走 runState（与上传同一条通道）：`soft: true` 就是内核的"轻量加载"状态，
+   * 节点壳据此在右上角画小胶囊，不盖住内容。
+   */
+  private markRestoring(nodeIds: readonly string[], on: boolean): void {
+    const doc = this.doc as unknown as {
+      getNode(id: string): { type: string; data: Record<string, unknown> } | undefined
+      updateNodeRuntime?(id: string, patch: { data: Record<string, unknown> }): void
+    }
+    if (typeof doc.updateNodeRuntime !== 'function') return
+    for (const id of nodeIds) {
+      const node = doc.getNode(id)
+      if (!node) continue
+      const type = node.type
+      if (type !== 'image' && type !== 'video' && type !== 'audio') continue
+      if (!on) {
+        doc.updateNodeRuntime(id, { data: { ...node.data, runState: { status: 'done', progress: 100 } } })
+        continue
+      }
+      if (!node.data.resourceId) continue
+      const runState: Record<string, unknown> = {
+        status: 'running',
+        local: true,
+        soft: true,
+        label: '恢复资源中',
+        message: '正在把资源复制到当前画布…',
+        startedAt: Date.now(),
+      }
+      doc.updateNodeRuntime(id, { data: { ...node.data, runState } })
+    }
+  }
+
+  /**
+   * 资源换好之后写回节点（用户 2026-12-04：粘贴的第二步）。
+   *
+   * prepareSnapshotMedia 就地改了**快照**里的 data；这里把那份地址写进已经落盘的节点。
+   * 只写资源相关的字段（resourceId + 地址），其余字段（位置、尺寸、用户改过的文案）一概不碰
+   * —— 期间用户可能已经拖动过节点，整份 data 覆盖会把位置冲回去。
+   *
+   * @param pasted 贴出来的新节点 id（与 snap.nodes 同序）
+   */
+  private writeRestoredMedia(snap: ClipboardSnapshot, pasted: readonly string[]): void {
+    const doc = this.doc
+    for (let i = 0; i < pasted.length && i < snap.nodes.length; i++) {
+      const id = pasted[i]!
+      const src = snap.nodes[i]!
+      if (src.type !== 'image' && src.type !== 'video' && src.type !== 'audio') continue
+      const node = doc.getNode(id)
+      if (!node) continue
+      const resourceId = typeof src.data.resourceId === 'string' ? src.data.resourceId : ''
+      const url = typeof src.data.url === 'string' ? src.data.url : ''
+      if (!resourceId && !url) continue
+      doc.updateNode(id, {
+        data: {
+          ...node.data,
+          ...(resourceId ? { resourceId } : {}),
+          ...(url ? { url } : {}),
+        },
+      })
+    }
   }
 
   /** 剪切：先复制(进剪贴板)，再删选中节点+触碰边（history 一次，可撤销） */

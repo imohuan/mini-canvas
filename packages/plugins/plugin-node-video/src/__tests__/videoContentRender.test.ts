@@ -140,7 +140,8 @@ describe('取景几何（裁剪框 → 放大与偏移）', () => {
   it('★ 预览图与视频套同一套取景（缩略图永远是整幅原片）', async () => {
     const fs = await import('node:fs/promises')
     const path = await import('node:path')
-    const src = await fs.readFile(path.resolve(__dirname, '../VideoContent.vue'), 'utf8')
+    const { readFileSync } = await import('node:fs')
+    const src = readFileSync(new URL('../VideoContent.vue', import.meta.url), 'utf8')
     const rule = /(\.video-stage\.is-framed\s+[^{]+\{[^}]*\})/.exec(src)
     expect(rule).not.toBeNull()
     // 视频和预览图都要命中这条规则
@@ -255,6 +256,27 @@ describe('播放控件与可达性', () => {
   it('未选中且未 hover → 控件与衬底收起', async () => {
     const html = await render('v1', { url: VIDEO, videoWidth: 1280, videoHeight: 720 })
     expect(videoControlsClass(html)).toContain('is-hidden')
+  })
+
+  /**
+   * 用户 2026-12-04：「视频加载效果中，hover 这个节点时加载效果就没有了」。
+   *
+   * 根因是帧图加载层的 v-if 里带了 showPoster —— 鼠标进入卡片时它翻成 false
+   * （那一刻才挂 video 准备自动播放），于是"帧图还没到手"的加载层跟着一起消失，
+   * 只剩一块空底色。
+   *
+   * 为什么读源码而不是比两份 SSR HTML：SSR 里 hover 状态恒为 false，
+   * 带不带 showPoster 渲染结果完全一样（上面那条用例在**旧代码上也能通过**，
+   * 它抓不到这个问题）。所以这里直接钉住"加载层的条件不含任何 hover 状态"。
+   */
+  it('★ 帧图加载层不跟 hover 状态走（条件里不许出现 showPoster / active）', async () => {
+    const { readFileSync } = await import('node:fs')
+    const src = readFileSync(new URL('../VideoContent.vue', import.meta.url), 'utf8')
+    // 取模板里**带 v-if 的那个**加载件（文件开头是同名的 import，不能用"第一次出现"）
+    const tag = /v-if="thumbLoading[^"]*"/.exec(src)?.[0] ?? ''
+    expect(tag).toContain('thumbLoading')
+    expect(tag).not.toContain('showPoster')
+    expect(tag).not.toMatch(/\bactive\b/)
   })
 
   /**

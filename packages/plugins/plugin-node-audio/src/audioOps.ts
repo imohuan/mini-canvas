@@ -224,7 +224,21 @@ export async function uploadAudio(
    * 两段都写进 runState，节点壳的全局加载层会显示「上传中 / 加载中」。
    */
   const fileName = typeof name === 'string' && name ? name : undefined
-  ops.writeRuntime(nodeId, { runState: uploadRunState('uploading', fileName) })
+  /*
+   * 用户 2026-12-04：本地文件本身就是可播放的资源 —— 先把本地地址写进节点，
+   * 让人当场能听/能看波形，后台再传资源库。runState 带 previewUrl，
+   * 节点壳据此只用右上角小胶囊，不整块盖住。
+   */
+  const localUrl = transform.objectUrl(picked)
+  if (localUrl) {
+    ops.writeRuntime(nodeId, {
+      url: localUrl,
+      ...(fileName ? { audioName: fileName } : {}),
+      runState: uploadRunState('uploading', fileName),
+    })
+  } else {
+    ops.writeRuntime(nodeId, { runState: uploadRunState('uploading', fileName) })
+  }
   let persisted: { resourceId: string; url: string } | undefined
   try {
     // 字节先进资源库、拿回可用地址（createAudioOps.persistAudio 装配）；拿不到才回落 objectURL
@@ -237,7 +251,9 @@ export async function uploadAudio(
   }
   const url = persisted?.url || transform.objectUrl(picked)
   if (!url) return false
-  ops.writeRuntime(nodeId, { runState: uploadRunState('loading', fileName) })
+  ops.writeRuntime(nodeId, {
+    runState: uploadRunState('loading', fileName),
+  })
   return loadAudio(
     ops,
     nodeId,

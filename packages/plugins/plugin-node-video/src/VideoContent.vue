@@ -388,9 +388,15 @@ watch(videoUrl, (prev) => {
           用户分不清"在加载"和"坏了"。统一用默认主题的加载件（流光 + 文字），
           与底栏任务进度、全屏视频加载同一只，不再各画一套转圈。
           **帧图已经有了就不显示**：那时候屏幕上有真画面，再盖一层是噪音。
+
+          ★ 不能再跟 showPoster（= hover 状态）走（用户 2026-12-04：hover 时加载效果消失）：
+          showPoster 在鼠标进入卡片时会翻成 false（此时才挂 video、准备自动播放），
+          而"帧图还在加载"这件事跟鼠标在哪毫无关系 —— 跟着它一起收，就等于一碰卡片
+          加载层就没了，只剩一块空底色，用户看到的就是"hover 一下加载效果就消失"。
+          判据只留一条：帧图没到手（thumbLoading && 没有 posterDisplaySrc）。
         -->
         <NodeLoadingState
-          v-if="thumbLoading && !posterDisplaySrc && showPoster"
+          v-if="thumbLoading && !posterDisplaySrc"
           surface="media"
           label="加载中"
           message="加载预览…"
