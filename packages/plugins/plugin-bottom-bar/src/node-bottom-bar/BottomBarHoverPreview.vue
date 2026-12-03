@@ -44,6 +44,11 @@ const Button = useUiComponent('Button')
       @pointerenter="emit('enter')"
       @pointerleave="emit('leave')"
     >
+      <!--
+        缩略图单独包一层（用户 2026-12-03）：全屏按钮要贴在**图**的右下角，
+        不能掉进下面的说明条里。说明条高度会随文案变化，所以按钮必须相对图定位。
+      -->
+      <div class="nb-hover-preview-frame">
       <video
         v-if="livePreviewTile.kind === 'video' && livePreviewTile.url"
         class="nb-hover-preview-media"
@@ -65,19 +70,9 @@ const Button = useUiComponent('Button')
       />
       <span v-else class="nb-hover-preview-empty">（无预览）</span>
       <!--
-        问题说明（用户 2026-12-03）：贴在缩略图下方，不遮图、不改变预览方向。
-        error = 发不出去（红）；warn = 这类连多了（琥珀）。
-      -->
-      <p
-        v-if="previewIssue"
-        class="nb-hover-preview-issue"
-        :class="{ 'is-warn': previewIssue.level === 'warn' }"
-      >
-        {{ previewIssue.text }}
-      </p>
-      <!--
         全屏按钮（用户 2026-11-07）：secondary + icon-xs + rounded-full。
         底栏只负责摆到右下角；形状/底色/悬停一律交给组件库。
+        放在缩略图容器里 —— 说明条在容器外，按钮就不会被文字挤走。
       -->
       <Button variant="secondary" size="icon-xs"
         class="nb-hover-preview-open rounded-full"
@@ -88,6 +83,18 @@ const Button = useUiComponent('Button')
       >
         <span aria-hidden="true" v-html="ICON_EXPAND" />
       </Button>
+      </div>
+      <!--
+        问题说明（用户 2026-12-03）：贴在缩略图下方，不遮图、不改变预览方向。
+        error = 发不出去（红）；warn = 这类连多了（琥珀）。
+      -->
+      <p
+        v-if="previewIssue"
+        class="nb-hover-preview-issue"
+        :class="{ 'is-warn': previewIssue.level === 'warn' }"
+      >
+        {{ previewIssue.text }}
+      </p>
     </div>
   </Teleport>
 </template>

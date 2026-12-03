@@ -94,6 +94,14 @@
   overflow: hidden;
   z-index: 100002;
 }
+/**
+ * 缩略图容器（用户 2026-12-03）：全屏按钮相对它定位，
+ * 于是按钮永远贴在图的右下角，不会被下方的说明条顶到别处。
+ */
+.nb-hover-preview-frame {
+  position: relative;
+  line-height: 0;
+}
 .nb-hover-preview-media {
   display: block;
   width: 100%;
@@ -119,35 +127,56 @@
   background: var(--ui-tip, #000);
 }
 .nb-hover-preview-empty {
-
-/*
- * 预览框下方的问题说明（用户 2026-12-03）。
- *
- * 用户口径：上面缩略图保持不变，下面弹一段文字说清为什么不能用。
- * 所以它必须是**图下方独立的一行**，不覆盖图片、不参与预览方向的判定 ——
- * 否则文字变长时会把整个浮层往上顶，和底栏提示叠在一起。
- */
-.nb-hover-preview-issue {
-  margin: 0;
-  padding: 6px 8px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--ui-danger, #ef4444);
-  background: color-mix(in srgb, var(--ui-danger, #ef4444) 10%, var(--ui-panel, #fff));
-  border-top: 1px solid color-mix(in srgb, var(--ui-danger, #ef4444) 25%, transparent);
-}
-.nb-hover-preview-issue.is-warn {
-  color: var(--ui-warn, #b45309);
-  background: color-mix(in srgb, var(--ui-warn, #b45309) 10%, var(--ui-panel, #fff));
-  border-top-color: color-mix(in srgb, var(--ui-warn, #b45309) 25%, transparent);
-}
-
   display: flex;
   align-items: center;
   justify-content: center;
   height: 120px;
   color: var(--ui-ink-mute, #8c95a3);
   font-size: 12px;
+}
+
+/*
+ * 预览框下方的问题说明（用户 2026-12-03）。
+ *
+ * 用户口径：上面缩略图保持不变，**下面**单独一段提醒；不能把图和文字糊成一块，
+ * 文字也不能跟正文一个字号。所以这里是图下方一条独立的警示条：
+ * 小字号 + 左侧感叹号 + 浅红底红字（超出上限时换成琥珀色）。
+ *
+ * 关键：它必须写在 .nb-hover-preview-empty 的**外面** —— 上次插进那个大括号里，
+ * 整段成了嵌套规则，浏览器直接忽略，文字才变成默认大小与默认颜色。
+ */
+.nb-hover-preview-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 9px 7px;
+  font-size: 11px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--ui-danger, #ef4444);
+  background: color-mix(in srgb, var(--ui-danger, #ef4444) 12%, var(--ui-panel, #fff));
+  border-top: 1px solid color-mix(in srgb, var(--ui-danger, #ef4444) 30%, transparent);
+}
+/* 左侧感叹号：与卡片上那颗用同一套符号语言 */
+.nb-hover-preview-issue::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background-color: var(--ui-danger, #ef4444);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M11 4h2v11h-2zM11 17h2v3h-2z'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M11 4h2v11h-2zM11 17h2v3h-2z'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+}
+.nb-hover-preview-issue.is-warn {
+  color: var(--ui-warn, #b45309);
+  background: color-mix(in srgb, var(--ui-warn, #b45309) 12%, var(--ui-panel, #fff));
+  border-top-color: color-mix(in srgb, var(--ui-warn, #b45309) 30%, transparent);
+}
+.nb-hover-preview-issue.is-warn::before {
+  background-color: var(--ui-warn, #b45309);
 }
 /**
  * hover 预览里的「全屏」按钮（用户 2026-11-06）。
@@ -172,6 +201,7 @@
 .nb-hover-preview-open:hover {
   background-color: var(--ui-overlay-solid, #fff);
 }
+
 /**
  * `rounded-full` 在按钮上会被宿主那条**无层**的 `[data-slot='button'] { border-radius }`
  * 压掉（无层样式优先于 Tailwind 的 utilities 层，实测仍是 8px）。
