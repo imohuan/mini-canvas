@@ -38,6 +38,11 @@ function labelOf(kind: string | null | undefined): string {
   return '素材'
 }
 
+/** 中文名后面的量词：图片论张，其余论段（说「3 张图」「2 段视频」才像人话） */
+function unitOf(kind: string | null | undefined): string {
+  return kind === 'image' ? '张' : '段'
+}
+
 /**
  * 某张卡片当前有什么问题；没有就返回 null。
  *
@@ -68,9 +73,10 @@ export function refTileIssue(tile: IssueTileLike, ctx: IssueContext): TileIssue 
     if (one.key === tile.key) {
       if (seen <= max) return null
       const total = ctx.tiles.filter((t) => t && !t.pending && !t.invalid && t.kind === kind).length
+      const unit = unitOf(kind)
       return {
         level: 'warn',
-        text: labelOf(kind) + '最多 ' + max + ' 段，现在连了 ' + total + ' 段，这段用不上',
+        text: labelOf(kind) + '最多 ' + max + ' ' + unit + '，现在连了 ' + total + ' ' + unit + '，多出来的用不上',
       }
     }
   }
@@ -99,5 +105,6 @@ export function summarizeIssues(issues: ReadonlyArray<TileIssue>): string {
   const warns = issues.filter((i) => i.level === 'warn')
   const head = errors.length > 0 ? errors : warns
   if (head.length === 0) return ''
-  return head[0].text + (issues.length > 1 ? '（还有 ' + (issues.length - 1) + ' 处）' : '')
+  /* 只说同类还有几处：混进来的 warn 和 error 不是一回事，数在一起会让人以为都发不出去 */
+  return head[0].text + (head.length > 1 ? '（还有 ' + (head.length - 1) + ' 处）' : '')
 }

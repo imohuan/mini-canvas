@@ -10,8 +10,27 @@ describe('后端动作 → 底栏动作', () => {
       { id: 'x:1', title: 'X', caps: { maxReferenceImages: 9, maxReferenceVideos: 0, maxReferenceAudios: 0 } },
       handlers,
     )
-    expect(a.accepts).toEqual(['image'])
+    /**
+     * 文本必须一起放行（2026-12-03 审查）：它直接拼进提示词，不是可上传的资源；
+     * 视频节点本来也收文本连线。早先这里只有 ['image']，连一个文本节点就被判成
+     * 「模型不支持文本输入」，卡片标红、线变红、发送被拦。
+     */
+    expect(a.accepts).toEqual(['image', 'text'])
     expect(a.maxRefs).toEqual({ image: 9 })
+  })
+
+  it('只声明视频上限时同样放行文本', () => {
+    const a = toBarAction({ id: 'x:1', title: 'X', caps: { maxReferenceVideos: 3 } }, handlers)
+    expect(a.accepts).toEqual(['video', 'text'])
+    expect(a.maxRefs).toEqual({ video: 3 })
+  })
+
+  it('provider 显式写 accepts 时照它的说法，不替它补 text', () => {
+    const a = toBarAction(
+      { id: 'x:1', title: 'X', caps: { maxReferenceImages: 9, accepts: ['image'] } },
+      handlers,
+    )
+    expect(a.accepts).toEqual(['image'])
   })
 
   it('caps 一条都没声明时不写 accepts（老 provider 行为不变）', () => {

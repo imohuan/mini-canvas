@@ -38,6 +38,14 @@ describe('refTileIssue', () => {
     expect(third?.text).toContain('3 段')
   })
 
+  it('图片论「张」，视频论「段」（说「3 张图」才像人话）', () => {
+    const tiles = [tile('a', 'image'), tile('b', 'image')]
+    const issue = refTileIssue(tiles[1], { accepts: ['image'], maxRefs: { image: 1 }, tiles })
+    expect(issue?.level).toBe('warn')
+    expect(issue?.text).toContain('最多 1 张')
+    expect(issue?.text).toContain('2 张')
+  })
+
   it('类型不收优先于数量：即使没超也说类型', () => {
     const tiles = [tile('a', 'audio')]
     const issue = refTileIssue(tiles[0], { accepts: ['video'], maxRefs: { audio: 3 }, tiles })
@@ -65,6 +73,15 @@ describe('refTileIssues / summarizeIssues', () => {
       { level: 'error', text: '当前模型不支持音频输入' },
     ])
     expect(text.startsWith('当前模型不支持音频输入')).toBe(true)
+  })
+
+  it('「还有 N 处」只数同类的：warn 不能算进发不出去的那句里', () => {
+    const text = summarizeIssues([
+      { level: 'error', text: '当前模型不支持音频输入' },
+      { level: 'warn', text: '视频最多 2 段' },
+      { level: 'warn', text: '图片最多 1 张' },
+    ])
+    expect(text).toBe('当前模型不支持音频输入')
   })
 
   it('没有问题就返回空串', () => {

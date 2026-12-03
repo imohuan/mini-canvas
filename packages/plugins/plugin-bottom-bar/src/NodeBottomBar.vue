@@ -1030,6 +1030,7 @@ onBeforeUnmount(() => {
         :char-limit="CHAR_LIMIT"
         :invalid-hint="invalidHint"
         :unsupported-hint="unsupportedHint"
+        :blocking-hint="blockHint"
         :can-run="useAgentModelsEffective ? Boolean(agentChoice) : canRun"
         :submitted="submitted"
         :current-action-title="currentAction?.title ?? ''"

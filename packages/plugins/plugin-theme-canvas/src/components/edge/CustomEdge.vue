@@ -90,7 +90,6 @@ const flowPalette = useThemeColor('edgeFlowColor')
 const edgeColor = computed(() => visual.value.edgeColor || railPalette.value || '#3b82f6') // 主题色白名单: useThemeColor 拿不到时的最后兜底（无 DOM 环境）
 
 /**
-
  * 这条边是不是「模型不收的素材」（用户 2026-12-03）。
  *
  * 为什么判在边上：用户能直接从源节点的输出口拉一条线到目标节点，
@@ -154,8 +153,15 @@ function outputKindOfNode(nodeId: string | undefined): string | undefined {
  * 那条路不经过底栏，只在选择态灰节点拦不住。线本身变红才是绕不过去的提醒。
  */
 
-/** 错误态连线用的红色（不跟随主题色，必须一眼看出是警告） */
-const EDGE_WARN_COLOR = '#ef4444'
+/**
+ * 错误态连线用的红色。
+ *
+ * 走主题的 dangerColor（--ui-danger），和参考卡片、发送按钮是同一个红；
+ * 写死一种红会在暗色主题下偏暗，跟其它警告对不上（2026-12-03 审查）。
+ * 末尾字面量只是拿不到主题色时的兜底。
+ */
+const dangerPalette = useThemeColor('dangerColor')
+const EDGE_WARN_COLOR = computed(() => dangerPalette.value || '#ef4444')
 const dashArray = computed(() =>
   visual.value.edgeDashed ? `${lineWidth.value * 4} ${lineWidth.value * 2}` : undefined,
 )
@@ -375,8 +381,8 @@ const arrowLen = computed(() => Math.max(edgeMarkerSize.value, lineWidth.value *
 const arrowStroke = computed(() => Math.max(1, lineWidth.value + 0.5))
 // Arrow color = line color (edgeColor), not flow color. The arrow is structural like the line itself; the flow color is reserved for the moving light blocks along the path.
 const warnEdge = computed(() => unsupportedByTarget.value)
-const arrowColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR : edgeColor.value))
-const railColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR : edgeColor.value))
+const arrowColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR.value : edgeColor.value))
+const railColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR.value : edgeColor.value))
 const arrowPath = computed(() => {
   if (!edgeMarkerEnd.value) return ""
   const pNear = samplePath(0.92)
@@ -414,10 +420,10 @@ const railWidth = computed(() => Math.max(1, lineWidth.value))
 /*
  * 错误态的流光也用红色：否则静止时红、一动又变回主题蓝，反而看不清问题在哪。
  */
-const flowColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR : edgeGlowColor.value || edgeColor.value))
+const flowColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR.value : edgeGlowColor.value || edgeColor.value))
 
 const gStyle = computed(() => ({
-  '--ce-color': warnEdge.value ? EDGE_WARN_COLOR : edgeColor.value,
+  '--ce-color': warnEdge.value ? EDGE_WARN_COLOR.value : edgeColor.value,
   '--ce-linew': lineWidth.value + 'px',
   '--ce-flow-color': flowColor.value,
   '--ce-arrow-opacity': isHighlighted.value ? 1 : 0.55,
@@ -453,8 +459,9 @@ const gStyle = computed(() => ({
 /**
  * 渐变 id 的唯一前缀（用户 2026-12-03：正常连线被染红）。
  *
- * 原来的写法是在模块顶层自增一个变量，但编译到 <script setup> 后这个变量会被提升，
- * 多个边实例算出了**同一个 id**（实测两条边都是 efx_8gzbf_0_*）。
+ * `<script setup>` 里的顶层代码**每个实例都会重新执行**，计数器因此每次都从 0 起；
+ * 两条边又在同一毫秒创建，Date.now() 也相同 —— 算出的 id 完全一样
+ * （实测两条边都是 efx_8gzbf_0_*）。
  * 于是红色那条边把渐变塞进了正常边的 <linearGradient> 里，正常线也被染红。
  * 现在每次挂载现取一个新号，并加上随机后缀，彻底不撞。
  */

@@ -976,18 +976,6 @@
   color: var(--ui-ink-mute, #8c95a3);
 }
 
-.nb-warn {
-  padding-right: 10px;
-}
-
-/* 参考序号缺格提示：小警告图标贴着发送按钮，hover 出鼠标跟随提示（详情走 tip 服务） */
-.nb-gap-hint {
-  display: inline-flex;
-  align-items: center;
-  color: var(--ui-warn, #b45309);
-  cursor: help;
-}
-
 /* 发送按钮：32×32、圆角 12（照参考站；浅色主题下白底深箭头，由 token 决定） */
 .nb-run {
   flex: none;

@@ -7,6 +7,7 @@ import type { ModelIcon } from './modelIcons'
 import { ICON_AI_MORE, ICON_AT } from './icons'
 import HtmlPanelFrame from './HtmlPanelFrame.vue'
 import { paramSummary as summaryOf } from './paramSummary'
+import { approxCostText, isSendBlocked } from './sendButtonState'
 
 const props = defineProps<{
   id: string
@@ -25,6 +26,13 @@ const props = defineProps<{
   invalidHint: string
   /** 当前模型不收已连素材时的说明（用户 2026-12-03）；空串 = 没问题 */
   unsupportedHint?: string
+  /**
+   * 真正会挡住发送的那句话（只有 error 级：引用失效 / 模型不收）。
+   *
+   * 和上面的 unsupportedHint 分开：后者是「全部提醒」，也包含数量超了这种只提示的
+   * warn。按钮变红必须只看这一条，否则超一张图就整颗按钮发不出去（2026-12-03 审查）。
+   */
+  blockingHint?: string
   canRun: boolean
   submitted: boolean
   currentActionTitle: string
@@ -113,18 +121,18 @@ const sendText = computed(() => (props.sendLabel ?? '').trim())
 const sendCostText = computed(() => {
   const raw = sendText.value
   if (!raw) return ''
-  // provider 已经写了「约」就不再叠一层
-  return raw.startsWith('约') ? raw : '约 ' + raw
+  return approxCostText(raw)
 })
 
 /**
  * 这条动作现在能不能发（用户 2026-12-03）。
  *
- * 不能发的原因有两类：引用失效（invalidHint），或模型不吃已连的素材（unsupportedHint）。
+ * 不能发的原因有两类：引用失效（invalidHint），或模型不吃已连的素材（blockingHint）。
+ * 注意这里只认 error 级的 blockingHint；unsupportedHint 里还有「数量超了」这种只提醒的情况。
  * 两种都要让按钮本身变成警告态，而不只是禁用一个灰按钮 —— 灰色只说「不行」，
  * 说不出「为什么不行」，用户会以为是自己没填提示词。
  */
-const blocked = computed(() => Boolean(props.invalidHint || props.unsupportedHint))
+const blocked = computed(() => isSendBlocked({ invalidHint: props.invalidHint, blockingHint: props.blockingHint }))
 
 /**
  * 发送按钮的悬停提示（用户 2026-11-18）：说明这次点下去会做什么。
@@ -136,6 +144,7 @@ const sendTip = computed(() => {
   if (props.submitted) return '已提交，等结果'
   /* 先把「为什么不能发」说清楚，再谈价格（用户 2026-12-03） */
   if (props.invalidHint) return props.invalidHint
+  if (props.blockingHint) return props.blockingHint
   if (props.unsupportedHint) return props.unsupportedHint
   if (!props.canRun) return title || '当前还不能发送'
   /*
@@ -483,8 +492,6 @@ function pickAction(value: string): void {
           <TooltipContent side="top" :arrow="true">最多 {{ charLimit }} 字</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <div class="nb-warn">
-      </div>
       <TooltipProvider :delay-duration="220">
         <Tooltip>
           <TooltipTrigger as-child>

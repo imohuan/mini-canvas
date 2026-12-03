@@ -122,7 +122,19 @@ export function toBarAction(
       ? caps.accepts.filter((k): k is string => typeof k === 'string' && k !== '')
       : []
     if (explicit.length > 0) out.accepts = [...new Set(explicit)]
-    else if (Object.keys(limits).length > 0) out.accepts = Object.keys(limits)
+    else if (Object.keys(limits).length > 0) {
+      /*
+       * 由「媒体上限」推出来的收件类型，必须把 text 算进去。
+       *
+       * 文本不是一种可上传资源，它是直接拼进提示词的正文；视频节点本来也接受文本连线。
+       * 早先这里只把写了上限的媒体放进 accepts，于是 provider 声明「图片 9 张」时
+       * accepts 变成 ['image']，用户连一个文本节点就被判成「模型不支持文本输入」，
+       * 卡片标红、连线变红、发送被拦 —— 全是误伤（2026-12-03 审查实测）。
+       *
+       * 显式写 caps.accepts 的仍按 provider 自己的说法来，不在这里替它加。
+       */
+      out.accepts = [...new Set([...Object.keys(limits), 'text'])]
+    }
     if (Object.keys(limits).length > 0) out.maxRefs = limits
   }
   /*

@@ -1,8 +1,8 @@
 /**
- * 发送按钮的花费文案（用户 2026-12-03）。
+ * 发送按钮的模板接线（用户 2026-12-03）。
  *
- * 用户口径：价格必须写成「约」，不能报精确数字 ——
- * 预估价按定价表算，实际扣费由平台结算，可能有出入。
+ * 这里只锁「模板有没有真的用上那份状态」—— 花不花「约」、什么时候变红，
+ * 都由 sendButtonState 单测覆盖，不再靠读源码里的字符串来守。
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -11,9 +11,7 @@ import { resolve } from 'node:path'
 const src = readFileSync(resolve(__dirname, '../node-bottom-bar/BottomBarActions.vue'), 'utf8')
 
 describe('发送按钮花费文案', () => {
-  it('有单独一份带「约」的花费文案，模板不再直接用原始 sendText 显示', () => {
-    expect(src).toContain('const sendCostText = computed')
-    expect(src).toContain("raw.startsWith('约')")
+  it('模板显示的是处理过的那份文案，不是原始 sendLabel', () => {
     expect(src).toContain('nb-send-text">{{ sendCostText }}')
   })
 
