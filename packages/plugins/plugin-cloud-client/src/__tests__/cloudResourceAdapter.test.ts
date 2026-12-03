@@ -81,6 +81,17 @@ describe('putResource：只回逻辑 ID，不带 URL 形状', () => {
     const ref = await adapter.putResource(new Blob([new Uint8Array([1])]), { ref: 'thumb-n1', derived: true })
     expect(ref).toBe('thumb-n1')
   })
+
+  it('没给名字时按 MIME 补真实扩展名（视频不能再落成 .bin）', async () => {
+    const { api, uploads } = fakeApi()
+    const adapter = createCloudResourceAdapter(api, 'default')
+    const video = new Blob([new Uint8Array([1])], { type: 'video/mp4' })
+    await adapter.putResource(video, { kind: 'video' })
+    expect(uploads[0].path).toContain('name=video.mp4')
+    const audio = new Blob([new Uint8Array([1])], { type: 'audio/mpeg' })
+    await adapter.putResource(audio, { kind: 'audio' })
+    expect(uploads[1].path).toContain('name=audio.mp3')
+  })
 })
 
 describe('resolveResource：逻辑 ID → 路由', () => {

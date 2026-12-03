@@ -74,13 +74,19 @@ if (!dockerVersion) {
 }
 let publishedVersion
 try {
+  /*
+   * npm 有时会先把版本放进暂存区：`npm view` 一开始查不到，过一会儿才可安装。
+   * 先等它真的可查再部署，否则 Railway 构建会装到 404 的版本。
+   */
   publishedVersion = String(
-    execFileSync('npm', ['view', '@plume-canvas/server@' + dockerVersion, 'version'], {
-      encoding: 'utf8',
-      stdio: 'pipe',
-      shell: process.platform === 'win32',
-    }),
-  ).trim()
+    execFileSync(
+      process.execPath,
+      [path.join(REPO, 'scripts/wait-npm.mjs'), '--timeout', '240', '@plume-canvas/server@' + dockerVersion],
+      { encoding: 'utf8', stdio: 'pipe' },
+    ),
+  ).includes('[ok]')
+    ? dockerVersion
+    : ''
 } catch {
   publishedVersion = ''
 }

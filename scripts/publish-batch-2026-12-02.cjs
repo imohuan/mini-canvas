@@ -36,6 +36,7 @@ for (let i = 0; i < process.argv.length; i++) {
 
 const ALL_JOBS = [
   // 引擎 / libs 先发，后面依赖它们的版本号才有意义
+  { rel: 'packages/engine/vue-render', kind: 'lib' },
   { rel: 'packages/engine/canvas-data', kind: 'lib' },
   { rel: 'packages/engine/canvas-render', kind: 'lib' },
   { rel: 'packages/libs/ui-kit', kind: 'lib' },

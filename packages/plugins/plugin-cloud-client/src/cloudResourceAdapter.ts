@@ -105,7 +105,22 @@ export function createCloudResourceAdapter(api: CloudApi, canvasId: string = CAN
 
     /** 传字节 → 服务端按内容哈希落文件 → 回**逻辑 ID** `<canvasId>/<hashName>` */
     async putResource(blob: Blob, opts: ResourcePutOptions = {}): Promise<string> {
-      const name = opts.name ?? (opts.kind ? opts.kind + '.bin' : 'asset.bin')
+      /**
+       * 没给文件名时按**真实媒体类型**补扩展名（用户 2026-12-03 线上发现）。
+       *
+       * 以前一律写 `image.bin` / `video.bin`：服务端按扩展名落盘，于是画布资源里的
+       * 视频没有 `.mp4`，后台 ffmpeg 按地址找文件就报「源视频不存在」，裁剪/剪辑/抽音轨
+       * 全部失败。扩展名从 MIME 推导，推不出才退回 `.bin`。
+       */
+      const extByMime: Record<string, string> = {
+        'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp',
+        'image/gif': '.gif', 'image/svg+xml': '.svg', 'image/avif': '.avif',
+        'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov',
+        'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/ogg': '.ogg',
+        'audio/mp4': '.m4a', 'audio/aac': '.aac',
+      }
+      const ext = extByMime[(blob.type || '').toLowerCase()] ?? '.bin'
+      const name = opts.name ?? (opts.kind ? opts.kind + ext : 'asset' + ext)
       /**
        * 调用方指定了 ref → 落成**固定名**（服务端的"槽位"上传口）。
        *
