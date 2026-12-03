@@ -35,8 +35,8 @@ const info = await page.evaluate(() => {
   const before = new Set(doc.getNodes().map((n) => n.id))
   doc.addNodes([
     { type: 'video', position: { x: 200, y: 200 }, data: { label: '探针-视觉目标' } },
-    { type: 'image', position: { x: 0, y: 0 }, data: { label: '天空之城', imageUrl: 'data:image/png;base64,iVBORw0KGgo=' } },
-    { type: 'audio', position: { x: 0, y: 200 }, data: { label: '雨声', audioUrl: 'data:audio/mp3;base64,AAAA' } },
+    { type: 'image', position: { x: 0, y: 0 }, data: { label: '天空之城', url: 'data:image/png;base64,iVBORw0KGgo=' } },
+    { type: 'audio', position: { x: 0, y: 200 }, data: { label: '雨声', url: 'data:audio/mp3;base64,AAAA' } },
     { type: 'text', position: { x: 0, y: 400 }, data: { label: '角色设定', text: '设定' } },
   ])
   const fresh = doc.getNodes().filter((n) => !before.has(n.id))

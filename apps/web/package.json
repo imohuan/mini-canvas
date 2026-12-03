@@ -1,6 +1,6 @@
 {
   "name": "@plume-canvas/web",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publishConfig": {
     "access": "public"
   },
@@ -63,6 +63,7 @@
     "@plume-canvas/plugin-node-text": "workspace:*",
     "@plume-canvas/plugin-node-ui": "workspace:*",
     "@plume-canvas/plugin-node-video": "workspace:*",
+    "@plume-canvas/plugin-seed-audio-tools": "workspace:*",
     "@plume-canvas/plugin-shortcut-manager": "workspace:*",
     "@plume-canvas/plugin-style-library": "workspace:*",
     "@plume-canvas/ui-kit": "workspace:*",

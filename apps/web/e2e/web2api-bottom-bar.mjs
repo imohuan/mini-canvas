@@ -96,9 +96,9 @@ const seed = async () => {
       const old = doc.getNodes()
       if (old.length) doc.removeNodes(old.map((n) => n.id))
       doc.addNodes([
-        { id: 'img1', type: 'image', position: { x: -680, y: -120 }, data: { imageUrl: img, label: '小猫' } },
+        { id: 'img1', type: 'image', position: { x: -680, y: -120 }, data: { url: img, label: '小猫' } },
         { id: 'txt1', type: 'text', position: { x: -680, y: 300 }, data: { text: '温暖的午后阳光' } },
-        { id: 'vid1', type: 'video', position: { x: -680, y: 560 }, data: { videoUrl: video, label: '花' } },
+        { id: 'vid1', type: 'video', position: { x: -680, y: 560 }, data: { url: video, label: '花' } },
         { id: 'target', type: 'image', position: { x: 100, y: 150 }, data: {} },
       ])
       h.edgeStore.addEdge({ source: 'img1', target: 'target' })

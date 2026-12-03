@@ -48,7 +48,7 @@ const seed = await page.evaluate((img) => {
   const before = new Set(doc.getNodes().map((n) => n.id))
   doc.addNodes([
     { type: 'image', position: { x: 240, y: 120 }, data: { label: '探针-目标' } },
-    { type: 'image', position: { x: -420, y: 120 }, data: { label: '场景:天空之城', imageUrl: img } },
+    { type: 'image', position: { x: -420, y: 120 }, data: { label: '场景:天空之城', url: img } },
   ])
   const fresh = doc.getNodes().filter((n) => !before.has(n.id))
   const [target, up] = fresh

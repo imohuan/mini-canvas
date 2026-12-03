@@ -124,7 +124,7 @@ function imageNode(id: string, kind: HomeArtKind, x: number, y: number): SeedNod
     position: { x, y },
     size: { w: 400, h: 250 },
     data: {
-      imageUrl: coverDataUrl(kind),
+      url: coverDataUrl(kind),
       imageName: '案例预览.svg',
       imageWidth: 320,
       imageHeight: 200,

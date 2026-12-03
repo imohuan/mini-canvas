@@ -70,11 +70,10 @@ describe('上传弹窗接住预选', () => {
   })
 })
 
-describe('★ 三类媒体字段都要认（本轮的根因）', () => {
-  it('assetUploadBus 里 imageUrl / videoUrl / audioUrl 三个都读', () => {
-    expect(bus).toContain("pick('imageUrl')")
-    expect(bus).toContain("pick('videoUrl')")
-    expect(bus).toContain("pick('audioUrl')")
+describe('★ 媒体地址统一认 data.url', () => {
+  it('assetUploadBus 只读统一字段 url', () => {
+    expect(bus).toContain("pick('url')")
+    expect(bus).not.toContain("pick('imageUrl')")
   })
 
   it('没有媒体地址时不再静默 —— 给出可排查的日志', () => {

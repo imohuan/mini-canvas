@@ -87,7 +87,7 @@ export const SAMPLE_IMAGE_URL =
     '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240">' +
       '<rect width="320" height="240" fill="#dbeafe"/>' + // 主题色白名单: 示例图的 SVG 内容色（节点素材，非界面外观）
       '<text x="160" y="118" font-family="sans-serif" font-size="20" fill="#1d4ed8" text-anchor="middle">v2 image 节点</text>' + // 主题色白名单: 同上
-      '<text x="160" y="142" font-family="sans-serif" font-size="13" fill="#64748b" text-anchor="middle">data.imageUrl</text>' + // 主题色白名单: 同上
+      '<text x="160" y="142" font-family="sans-serif" font-size="13" fill="#64748b" text-anchor="middle">data.url</text>' + // 主题色白名单: 同上
       '</svg>',
   )
 
@@ -99,7 +99,7 @@ export const SAMPLE_TEXT =
 export function seedDefaultCanvas(): CanvasNode[] {
   return [
     { id: '1', type: 'text', position: { x: 120, y: 120 }, data: { text: SAMPLE_TEXT } },
-    { id: '2', type: 'image', position: { x: 560, y: 160 }, data: { imageUrl: SAMPLE_IMAGE_URL } },
+    { id: '2', type: 'image', position: { x: 560, y: 160 }, data: { url: SAMPLE_IMAGE_URL } },
   ]
 }
 

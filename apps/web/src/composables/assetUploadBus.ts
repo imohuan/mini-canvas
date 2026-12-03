@@ -15,6 +15,7 @@
  * 入口只写"要传哪几张"，宿主读走并开弹窗。
  */
 import { ref } from 'vue'
+import { mediaKindOfName } from '@plume-canvas/canvas-data'
 
 export interface PendingUpload {
   /** 图地址（同源 /api/...，或跨域 http://...）；与 file 二选一 */
@@ -87,9 +88,7 @@ export function drainUploads(): PendingUpload[] {
 /**
  * 从节点 id 列表里提取可上传的媒体，贴进总线 —— 节点右键 / 多选两条入口共用这一段。
  *
- * ⚠️ **必须认全三类媒体**（用户 2026-10-14 报的「加入资产库点击没有任何反应」就是这里）：
- * 早先只读 `imageUrl` / `resourceUrl`，而视频节点存的是 `videoUrl`、音频存 `audioUrl` ——
- * 于是右键一个视频节点时取的地址是空串、静默什么都不做。图片没事，所以这个 bug 一直没显形。
+ * 媒体地址统一是 `data.url`（用户 2026-12-02），不再按图片/视频/音频分字段取。
  */
 export function queueUploadsFromNodeIds(
   ids: string[],
@@ -100,15 +99,14 @@ export function queueUploadsFromNodeIds(
     const node = getNode(id)
     // 节点的显示名住在 data.label（见 nodeStore.nextDefaultName；data.name 是另一回事）
     const data = (node?.data ?? {}) as Record<string, unknown>
-    // 三类媒体字段一次认全（图片 / 视频 / 音频）；resourceUrl 是历史别名，留着兜底
     const pick = (k: string): string => (typeof data[k] === 'string' && data[k] ? (data[k] as string) : '')
-    const url = pick('imageUrl') || pick('videoUrl') || pick('audioUrl') || pick('resourceUrl')
+    const url = pick('url')
     // 没有媒体地址的节点（文本 / 可视化节点等）**贴不进去** —— 那就明确说一句，
     // 别像以前那样静默什么都不做（用户以为"点了没反应"是坏的）。
     if (!url) {
       const label = typeof data.label === 'string' && data.label ? data.label : id
       // eslint-disable-next-line no-console
-      console.warn('[资产] 节点「' + label + '」没有可上传的媒体地址（图片/视频/音频字段都为空），跳过')
+      console.warn('[资产] 节点「' + label + '」没有可上传的媒体地址（url 为空），跳过')
       continue
     }
     const label = typeof data.label === 'string' && data.label
@@ -118,7 +116,7 @@ export function queueUploadsFromNodeIds(
         : ''
     // 名字里带扩展名更友好（上传弹窗拿它当文件名）；没扩展名就按**媒体的真实类型**补一个 ——
     // 早先一律补 .png，视频会被当成图（用户 2026-10-14 报的问题之一）。
-    const fallbackExt = pick('videoUrl') ? '.mp4' : pick('audioUrl') ? '.mp3' : '.png'
+    const fallbackExt = mediaKindOfName(url) === 'video' ? '.mp4' : mediaKindOfName(url) === 'audio' ? '.mp3' : '.png'
     const ext = /\.[a-z0-9]+$/i.test(label) || !label ? '' : fallbackExt
     const name = label ? label + ext : 'node-' + id + fallbackExt
     items.push({ url, name })

@@ -122,6 +122,7 @@ export default defineConfig({
     '@plume-canvas/plugin-node-image',
     '@plume-canvas/plugin-node-3d-preview',
     '@plume-canvas/plugin-node-image-compare',
+    '@plume-canvas/plugin-seed-audio-tools',
     '@plume-canvas/plugin-group',
     '@plume-canvas/plugin-multi-select',
     '@plume-canvas/plugin-auto-layout',

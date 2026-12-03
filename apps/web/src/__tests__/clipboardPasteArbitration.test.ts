@@ -160,7 +160,7 @@ describe('用户缺陷回归：外部复制图片 vs 内存里的旧节点快照
     expect(nodes.length).toBe(before + 1)
     const added = nodes.at(-1)!
     expect(added.type).toBe('image')
-    expect(added.data.imageUrl).toBe('blob:mock')
+    expect(added.data.url).toBe('blob:mock')
     void fileDrop
     ctx.stop()
   })

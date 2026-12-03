@@ -46,8 +46,8 @@ const info = await page.evaluate(() => {
   const added = doc.addNodes([
     // 目标用视频节点：它的 target 口接受 text/audio/image/video（图片节点不收音频）
     { type: 'video', position: { x: 200, y: 200 }, data: { label: '探针-目标' } },
-    { type: 'image', position: { x: 0, y: 0 }, data: { label: '场景:天空之城', imageUrl: 'data:image/png;base64,iVBORw0KGgo=' } },
-    { type: 'audio', position: { x: 0, y: 200 }, data: { label: '雨声', audioUrl: 'data:audio/mp3;base64,AAAA' } },
+    { type: 'image', position: { x: 0, y: 0 }, data: { label: '场景:天空之城', url: 'data:image/png;base64,iVBORw0KGgo=' } },
+    { type: 'audio', position: { x: 0, y: 200 }, data: { label: '雨声', url: 'data:audio/mp3;base64,AAAA' } },
     { type: 'text', position: { x: 0, y: 400 }, data: { label: '角色设定', text: '一段设定' } },
   ])
   void added

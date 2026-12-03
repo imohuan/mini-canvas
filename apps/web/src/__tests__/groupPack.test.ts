@@ -24,11 +24,11 @@ const node = (id: string, type: string, x: number, y: number, extra: Record<stri
 
 const nodes = [
   node('g1', 'group', 100, 200, { nodeType: 'group' }),
-  node('img1', 'image', 40, 60, { imageUrl: '/a.png' }, 'g1'),
+  node('img1', 'image', 40, 60, { url: '/a.png' }, 'g1'),
   node('txt1', 'text', 300, 60, { text: 'hi' }, 'g1'),
   node('nested', 'group', 20, 20, { nodeType: 'group' }, 'g1'),
-  node('img2', 'image', 10, 10, { imageUrl: '/b.png' }, 'nested'),
-  node('outside', 'image', 900, 900, { imageUrl: '/c.png' }),
+  node('img2', 'image', 10, 10, { url: '/b.png' }, 'nested'),
+  node('outside', 'image', 900, 900, { url: '/c.png' }),
 ]
 
 const edges = [
@@ -128,14 +128,14 @@ describe('分组包：结构校验与媒体补水', () => {
       rootId: 'g',
       nodes: [
         { id: 'g', type: 'group', position: { x: 0, y: 0 }, data: { nodeType: 'group' } },
-        { id: 'v', type: 'video', position: { x: 1, y: 1 }, data: { resourceId: 'r1', videoUrl: '/old.mp4' }, parentId: 'g' },
+        { id: 'v', type: 'video', position: { x: 1, y: 1 }, data: { resourceId: 'r1', url: '/old.mp4' }, parentId: 'g' },
         { id: 'a', type: 'audio', position: { x: 2, y: 2 }, data: { resourceId: 'r2' }, parentId: 'g' },
       ],
       edges: [],
     }
     const got = await hydrateGroupPackMedia(pack, async (id) => (id === 'r1' ? '/new.mp4' : undefined))
-    expect(got.nodes[1]!.data.videoUrl).toBe('/new.mp4')
-    expect(got.nodes[2]!.data.audioUrl).toBeUndefined()
+    expect(got.nodes[1]!.data.url).toBe('/new.mp4')
+    expect(got.nodes[2]!.data.url).toBeUndefined()
   })
 })
 
@@ -148,8 +148,8 @@ describe('分组包 v2：资源跟着包走', () => {
       rootId: 'g',
       nodes: [
         { id: 'g', type: 'group', position: { x: 0, y: 0 }, data: { nodeType: 'group' } },
-        { id: 'i', type: 'image', position: { x: 1, y: 1 }, data: { resourceId: 'a/hash1.png', imageUrl: '/api/canvases/a/resources/hash1.png' }, parentId: 'g' },
-        { id: 'v', type: 'video', position: { x: 2, y: 2 }, data: { resourceId: 'a/hash2.mp4', videoUrl: '/api/canvases/a/resources/hash2.mp4' }, parentId: 'g' },
+        { id: 'i', type: 'image', position: { x: 1, y: 1 }, data: { resourceId: 'a/hash1.png', url: '/api/canvases/a/resources/hash1.png' }, parentId: 'g' },
+        { id: 'v', type: 'video', position: { x: 2, y: 2 }, data: { resourceId: 'a/hash2.mp4', url: '/api/canvases/a/resources/hash2.mp4' }, parentId: 'g' },
       ],
       edges: [],
     }
@@ -161,8 +161,8 @@ describe('分组包 v2：资源跟着包走', () => {
     expect(got.pack.media).toHaveLength(2)
     const img = got.pack.nodes.find((n) => n.id === 'i')!
     expect(img.data.resourceId).toMatch(/^pack:m\d+$/)
-    expect(img.data.imageUrl).toBeUndefined()
-    expect(got.pack.nodes.find((n) => n.id === 'v')!.data.videoUrl).toBeUndefined()
+    expect(img.data.url).toBeUndefined()
+    expect(got.pack.nodes.find((n) => n.id === 'v')!.data.url).toBeUndefined()
     // 包内没有任何画布地址
     expect(JSON.stringify(got.pack)).not.toContain('/api/canvases/')
   })

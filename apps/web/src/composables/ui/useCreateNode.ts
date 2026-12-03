@@ -45,13 +45,13 @@ export function createCreateNodeScope(
     // e2e 实测（2026-11-13）四个类型建完 selection 都是空的。
     selectNewNode(host.command.execute('command:create-node', buildPayload(type, host)))
   }
-  function buildPayload(type: 'text' | 'image' | 'video' | 'audio', host: HostApi): { type: string; position: { x: number; y: number }; imageUrl?: string } {
+  function buildPayload(type: 'text' | 'image' | 'video' | 'audio', host: HostApi): { type: string; position: { x: number; y: number }; url?: string } {
     const count = host.nodeStore?.getNodes().length ?? 0
-    const payload: { type: string; position: { x: number; y: number }; imageUrl?: string } = {
+    const payload: { type: string; position: { x: number; y: number }; url?: string } = {
       type,
       position: { x: 80 + (count % 5) * 48, y: 80 + Math.floor(count / 5) * 60 },
     }
-    if (type === 'image') payload.imageUrl = SAMPLE_IMAGE_URL
+    if (type === 'image') payload.url = SAMPLE_IMAGE_URL
     return payload
   }
   /** 一份资产在画布上对应的节点类型：image / video / audio；不支持的类型 → null */
@@ -221,7 +221,7 @@ export function createCreateNodeScope(
         newId = target.command.execute('command:create-node', {
           type: 'image',
           position,
-          imageUrl: playableUrl,
+          url: playableUrl,
           ...(adopted?.resourceId ? { resourceId: adopted.resourceId } : {}),
           ...(asset.name ? { name: asset.name } : {}),
         })
@@ -547,7 +547,7 @@ export function createCreateNodeScope(
         // 只有地址、没有引用的旧节点：也要把字节收进来、换成引用（地址不当第二份真相）
         const refField = 'resourceId'
         if (!data[refField]) {
-          const urlKey = n.type === 'video' ? 'videoUrl' : n.type === 'audio' ? 'audioUrl' : 'imageUrl'
+          const urlKey = 'url'
           const url = data[urlKey]
           if (typeof url === 'string' && url) {
             const next = await resources.adopt(url, { kind: n.type === 'video' ? 'video' : n.type === 'audio' ? 'audio' : 'image' })
@@ -701,7 +701,7 @@ export function createCreateNodeScope(
         const newId = target.command.execute('command:create-node', {
           type: 'image',
           position: pos,
-          imageUrl: adopted?.url || a.url,
+          url: adopted?.url || a.url,
           ...(adopted?.resourceId ? { resourceId: adopted.resourceId } : {}),
           ...(a.name ? { name: a.name } : {}),
         })

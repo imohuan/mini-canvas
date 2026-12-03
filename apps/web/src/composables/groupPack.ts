@@ -163,11 +163,8 @@ export function buildGroupPack(input: BuildGroupPackInput): GroupPack | null {
 /** 节点 data 里允许出现资源引用的字段（与 canvas-data 的 RESOURCE_REF_FIELDS 同口径） */
 export const GROUP_RESOURCE_REF_FIELDS = ['resourceId', 'frameResourceId', 'leftResourceId', 'rightResourceId'] as const
 
-/** 节点 data 里的媒体地址字段（这些只是渲染副本，打包时不带） */
-const GROUP_MEDIA_URL_FIELDS = [
-  'imageUrl', 'videoUrl', 'audioUrl', 'posterUrl', 'thumbUrl', 'maskUrl',
-  'panoUrl', 'leftImageUrl', 'rightImageUrl',
-] as const
+/** 节点 data 里的媒体地址字段（这些只是渲染副本，打包时不带）—— 用户 2026-12-02 统一为 `url` */
+const GROUP_MEDIA_URL_FIELDS = ['url'] as const
 
 /** 节点自己的资源种类（决定资源落到后端的扩展名 / 分类） */
 export function groupMediaKindOf(node: { type?: string; data?: Record<string, unknown> }): string {
@@ -462,9 +459,8 @@ export async function hydrateGroupPackMedia(
       nodes.push(n)
       continue
     }
-    // 只补“当前会话地址”这一个会话内字段（imageUrl / videoUrl / audioUrl），不覆盖别的数据。
-    const key = n.type === 'video' ? 'videoUrl' : n.type === 'audio' ? 'audioUrl' : 'imageUrl'
-    nodes.push({ ...n, data: { ...n.data, [key]: url } })
+    // 只补“当前会话地址”这一个会话内字段（`url`），不覆盖别的数据。
+    nodes.push({ ...n, data: { ...n.data, url } })
   }
   return { ...pack, nodes }
 }

@@ -51,8 +51,8 @@ const seed = await page.evaluate(([a, b]) => {
   const before = new Set(doc.getNodes().map((n) => n.id))
   doc.addNodes([
     { type: 'image', position: { x: 40, y: 60 }, data: { label: '目标图片' } },
-    { type: 'image', position: { x: -520, y: 60 }, data: { label: '甲图', imageUrl: a } },
-    { type: 'image', position: { x: -520, y: 420 }, data: { label: '乙图', imageUrl: b } },
+    { type: 'image', position: { x: -520, y: 60 }, data: { label: '甲图', url: a } },
+    { type: 'image', position: { x: -520, y: 420 }, data: { label: '乙图', url: b } },
   ])
   const fresh = doc.getNodes().filter((n) => !before.has(n.id))
   doc.addEdge({ source: fresh[1].id, target: fresh[0].id })

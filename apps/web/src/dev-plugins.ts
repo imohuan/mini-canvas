@@ -18,6 +18,7 @@ import { nodeRotatePlugin } from '@plume-canvas/plugin-node-rotate'
 import { node3dPreviewPlugin } from '@plume-canvas/plugin-node-3d-preview'
 import { nodeVideoPlugin } from '@plume-canvas/plugin-node-video'
 import { nodeAudioPlugin } from '@plume-canvas/plugin-node-audio'
+import { seedAudioToolsPlugin } from '@plume-canvas/plugin-seed-audio-tools'
 import { miniMapPlugin } from '@plume-canvas/plugin-mini-map'
 import { autoLayoutPlugin } from '@plume-canvas/plugin-auto-layout'
 import { pluginBottomBar } from '@plume-canvas/plugin-bottom-bar'
@@ -72,6 +73,8 @@ export const DEV_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [
   { plugin: nodeRotatePlugin, kind: 'canvas', reason: '旋转与镜像' },
   { plugin: nodeVideoPlugin, kind: 'canvas', reason: '视频节点' },
   { plugin: nodeAudioPlugin, kind: 'canvas', reason: '音频节点' },
+  // 开发期静态装配：发布版仍从市场安装（installable），这里是为了改代码就能热更。
+  { plugin: seedAudioToolsPlugin, kind: 'canvas', reason: '音频分轨 / 视频翻译（音频、视频顶栏）' },
   // 状态栏「切换小地图」与「整理画布」是外壳自己的按钮，点了要真的生效：
   // 前者需要 mini-map 注册到 mini-map 槽并声明 miniMapVisible，后者需要 auto-layout 的
   // `auto-layout:run`。做成可装卸件时发行版里根本没装，按钮就成了无声的空操作。

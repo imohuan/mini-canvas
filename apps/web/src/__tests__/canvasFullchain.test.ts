@@ -100,7 +100,7 @@ describe('M1(浏览器) image 插件 + removeNode + 两节点持久化', () => {
     const id = img.addImageNode({ x: 0, y: 0 }, 'data:image/png;base64,AAA')
     const node = host.nodeStore.getNode(id)!
     expect(node.type).toBe('image')
-    expect(node.data.imageUrl).toBe('data:image/png;base64,AAA')
+    expect(node.data.url).toBe('data:image/png;base64,AAA')
     host.stop()
   })
 
@@ -179,7 +179,7 @@ describe('M1(浏览器) image 插件 + removeNode + 两节点持久化', () => {
       expect(textNode.type).toBe('text')
       expect(textNode.data.text).toBe('标题还在')
       expect(imageNode.type).toBe('image')
-      expect(imageNode.data.imageUrl).toBe('data:image/png;base64,AAAA')
+      expect(imageNode.data.url).toBe('data:image/png;base64,AAAA')
       host.stop()
     }
   })
@@ -213,7 +213,7 @@ describe('M1(浏览器) image 插件 + removeNode + 两节点持久化', () => {
     expect(host.nodeRegistry.has('image')).toBe(true)
     const img = host.ctx.get<ImageNodeService>('image')
     const id = img.addImageNode({ x: 0, y: 0 }, 'http://reloaded.png')
-    expect(host.nodeStore.getNode(id)?.data.imageUrl).toBe('http://reloaded.png')
+    expect(host.nodeStore.getNode(id)?.data.url).toBe('http://reloaded.png')
     host.stop()
   })
 })
@@ -446,7 +446,7 @@ describe('撤销后刷新闭环（P0-2 完整证据）', () => {
     const data = saved.find((n) => n.type === 'image')!.data
     // 没有 resourceId 的 dataURL 可以留（字节唯一一份）；外站地址不能留。
     expect(JSON.stringify(saved)).not.toContain('cdn.example.com')
-    expect(data.imageUrl).toBeUndefined()
+    expect(data.url).toBeUndefined()
     host.stop()
   })
 })

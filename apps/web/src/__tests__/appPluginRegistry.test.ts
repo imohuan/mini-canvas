@@ -23,7 +23,7 @@ const PLUGINS_DIR = path.resolve(HERE, '../../../../packages/plugins')
  * 两者都不进 build 产物（build 只走 cloud-server 清单），所以不会双份加载。
  * 新增名单项必须在这里写清「为什么两边都要」，否则守卫就形同虚设。
  */
-const DEV_STATIC_INSTALLABLE = new Set(['hot-reload', 'mini-map'])
+const DEV_STATIC_INSTALLABLE = new Set(['hot-reload', 'mini-map', 'seed-audio-tools'])
 
 interface Pkg {
   name?: string

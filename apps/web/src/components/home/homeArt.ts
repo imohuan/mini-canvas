@@ -164,7 +164,7 @@ export function coverSvg(kind: HomeArtKind, p: ArtPalette): string {
   return head + body + '</svg>'
 }
 
-/** 画布图片节点用：把画稿编码成可直接放进 data.imageUrl 的地址 */
+/** 画布图片节点用：把画稿编码成可直接放进 `data.url` 的地址 */
 export function coverDataUrl(kind: HomeArtKind): string {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(coverSvg(kind, CANVAS_PALETTE))
 }

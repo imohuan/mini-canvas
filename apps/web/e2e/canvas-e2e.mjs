@@ -607,7 +607,7 @@ check(
             step += 1;
             return step < 6
               ? { status: 'running', progress: step * 16, message: 'e2e 进度 ' + step }
-              : { status: 'done', result: { ok: true, urls: [node.data.imageUrl] } };
+              : { status: 'done', result: { ok: true, urls: [node.data.url] } };
           };
         },
       });
