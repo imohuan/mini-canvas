@@ -494,6 +494,45 @@ function toggleReference(): void {
 // —— 失效引用 ——
 const invalidHint = computed(() => invalidRefHint(refTiles.value))
 const invalidTiles = computed(() => refTiles.value.filter((t) => t.invalid))
+
+/**
+ * 当前模型收哪些素材（用户 2026-12-03）。
+ *
+ * 视频节点本身图片 / 视频 / 音频都能连，但模型未必都吃。
+ * 已经连进来的不支持素材要当着用户的面标出来，不能等点发送才被上游拒绝。
+ */
+const actionAccepts = computed(() => (currentAction.value as { accepts?: string[] } | undefined)?.accepts)
+
+/** 素材 kind 转成中文名（提示里用） */
+function mediaLabelOf(kind: string): string {
+  return kind === 'video' ? '视频' : kind === 'audio' ? '音频' : kind === 'text' ? '文本' : '图片'
+}
+
+/** 已经连进来、但当前模型不吃的素材 */
+const unsupportedTiles = computed(() => {
+  const accepts = actionAccepts.value
+  if (!accepts || accepts.length === 0) return []
+  return refTiles.value.filter((t) => {
+    if (t.pending || t.invalid || !t.kind) return false
+    return !accepts.includes(t.kind)
+  })
+})
+
+/** 给底栏警告图标和发送按钮的一句话 */
+const unsupportedHint = computed(() => {
+  const bad = unsupportedTiles.value
+  if (bad.length === 0) return ''
+  const byKind = new Map<string, number>()
+  for (const t of bad) {
+    if (!t.kind) continue
+    byKind.set(t.kind, (byKind.get(t.kind) || 0) + 1)
+  }
+  const parts = [...byKind.entries()].map(([k, n]) => mediaLabelOf(k) + ' ' + n + ' 个')
+  return '当前模型不支持' + parts.join('、') + '输入，请移除后再发送'
+})
+
+/** 失效引用和模型不收的素材都挡住发送 */
+const blockHint = computed(() => invalidHint.value || unsupportedHint.value)
 async function clearInvalidRefs(): Promise<void> {
   const ids = invalidTiles.value.map((t) => t.key).filter(Boolean)
   if (ids.length === 0) return
@@ -522,7 +561,7 @@ async function clearInvalidRefs(): Promise<void> {
 
 const runState = computed(() => readRunState(props.data))
 const running = computed(() => runState.value.status === 'running')
-const canRun = computed(() => !running.value && !!currentAction.value && !invalidHint.value)
+const canRun = computed(() => !running.value && !!currentAction.value && !blockHint.value)
 
 // —— 折叠 / 提交 ——
 const submitted = ref(false)
@@ -837,6 +876,7 @@ onBeforeUnmount(() => {
         :card-image-of="cardImageOf"
         :card-tooltip="cardTooltip"
         :slot-error-of="slotErrorOf"
+        :unsupported-tiles="unsupportedTiles"
         @drag-end="onDragEndMark"
         @reorder="onReorderTiles"
         @drag-start="dragging = true"
@@ -951,6 +991,7 @@ onBeforeUnmount(() => {
         :char-count="charCount"
         :char-limit="CHAR_LIMIT"
         :invalid-hint="invalidHint"
+        :unsupported-hint="unsupportedHint"
         :can-run="useAgentModelsEffective ? Boolean(agentChoice) : canRun"
         :submitted="submitted"
         :current-action-title="currentAction?.title ?? ''"

@@ -143,6 +143,13 @@ export function useBottomBarCards(deps: CardDeps) {
 
   function cardTooltip(tile: RefTile): string {
     if (tile.invalid) return '「' + tile.label + '」引用已失效'
+    if (deps.accepts) {
+      const accepts = deps.accepts.value
+      if (accepts && accepts.length > 0 && tile.kind && !accepts.includes(tile.kind)) {
+        const name = tile.kind === 'video' ? '视频' : tile.kind === 'audio' ? '音频' : tile.kind === 'text' ? '文本' : '图片'
+        return '「' + tile.label + '」当前模型不支持' + name + '输入'
+      }
+    }
     if (tile.pending) return '「' + tile.label + '」待添加：拖节点或点它上传'
     const kindLabel =
       tile.kind === 'video' ? '视频'

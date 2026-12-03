@@ -13,6 +13,8 @@ defineProps<{
   cardImageOf: (tile: { url?: string; kind?: string | null }) => string
   cardTooltip: (tile: RefTile) => string
   slotErrorOf: (tile: { key: string }) => string
+  /** 当前模型不收的卡片（用户 2026-12-03）：标红并说清原因，点了也发不出去 */
+  unsupportedTiles?: RefTile[]
 }>()
 
 const emit = defineEmits<{
@@ -69,7 +71,11 @@ const TooltipTrigger = useUiComponent('TooltipTrigger')
       :data-tile-name="tile.label"
       tabindex="0"
       class="nb-card"
-      :class="{ 'is-pending': tile.pending, 'is-invalid': tile.invalid }"
+      :class="{
+        'is-pending': tile.pending,
+        'is-invalid': tile.invalid,
+        'is-unsupported': unsupportedTiles?.includes(tile),
+      }"
       :style="tile.pending ? 'cursor: pointer' : ''"
       :aria-label="cardTooltip(tile)"
       @pointerenter="(ev: PointerEvent) => emit('previewEnter', tile, (ev.currentTarget as HTMLElement).getBoundingClientRect())"
@@ -160,6 +166,22 @@ const TooltipTrigger = useUiComponent('TooltipTrigger')
               >@</Button>
             </span>
             <span v-if="slotErrorOf(tile)" class="nb-slot-error">{{ slotErrorOf(tile) }}</span>
+            <!--
+              模型不收这种素材（用户 2026-12-03）：
+              右上角一颗红色感叹号；鼠标停到卡片上时变成本来的关闭（移除）按钮。
+              两个按钮叠在同一条 CSS 格子里，hover 只换可见的那一个，位置不跳。
+            -->
+            <span
+              v-if="unsupportedTiles?.includes(tile)"
+              class="nb-card-warn"
+              role="img"
+              :aria-label="'当前模型不支持这种素材'"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+                <line x1="12" y1="6" x2="12" y2="13" />
+                <circle cx="12" cy="17.5" r="1.2" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
             <Button variant="ghost" size="icon-xs"
               v-if="!tile.pending"
               class="nb-card-hit"

@@ -88,6 +88,69 @@ const railPalette = useThemeColor('edgeRailColor')
 const flowPalette = useThemeColor('edgeFlowColor')
 // 末尾那个字面量只是"既没配显式色、又拿不到色板"（无 DOM 的单测/极简宿主）时的最后兜底
 const edgeColor = computed(() => visual.value.edgeColor || railPalette.value || '#3b82f6') // 主题色白名单: useThemeColor 拿不到时的最后兜底（无 DOM 环境）
+
+/**
+ * 这条边是不是「模型不收的素材」（用户 2026-12-03）。
+ *
+ * 为什么判在边上：用户能直接从源节点的输出口拉一条线到目标节点，
+ * 那条路径根本不经过底栏的参考选择态。只在选择态里灰节点，拦不住这种连法。
+ * 画在这里，无论怎么连进来，线本身就是红的，谁也绕不过去。
+ *
+ * 判据：目标节点当前选中的模型声明了 accepts，而源节点产出的类型不在里面。
+ * 目标没选模型 / 模型没声明 accepts → 不算错（老 provider 行为不变）。
+ */
+const unsupportedByTarget = ref(false)
+
+/**
+ * 目标节点当前选中的模型收哪些素材（用户 2026-12-03）。
+ *
+ * 选的模型记在节点 data.barValues.actionId；动作注册在 nodeBar 服务上。
+ * 拿不到就返回 undefined，判定回落到「不限制」（老 provider 行为不变）。
+ */
+function acceptsOfNode(nodeId: string | undefined): string[] | undefined {
+  if (!nodeId) return undefined
+  const d = ctx.tryGet<{ getNode(id: string): { data?: Record<string, unknown> } | undefined }>('doc')
+  const raw = d?.getNode(nodeId)?.data?.barValues as { actionId?: unknown } | undefined
+  const actionId = typeof raw?.actionId === 'string' ? raw.actionId : ''
+  if (!actionId) return undefined
+  const bar = ctx.tryGet<{ get(id: string): { accepts?: string[] } | undefined }>('nodeBar')
+  const accepts = bar?.get(actionId)?.accepts
+  return Array.isArray(accepts) && accepts.length > 0 ? accepts : undefined
+}
+
+/** 源节点产出什么（image / video / audio / text） */
+function outputKindOfNode(nodeId: string | undefined): string | undefined {
+  if (!nodeId) return undefined
+  const d = ctx.tryGet<{
+    getNode(id: string): { type?: string } | undefined
+    types: { get(t: string): { outputs?: Array<{ contentType?: string }> } | undefined }
+  }>('doc')
+  const node = d?.getNode(nodeId)
+  if (!node) return undefined
+  for (const port of d?.types.get(node.type ?? '')?.outputs ?? []) {
+    if (typeof port.contentType === 'string' && port.contentType) return port.contentType
+  }
+  return undefined
+}
+
+/**
+ * 重算这条边是否「连了个目标吃不下的素材」。
+ *
+ * 为什么挂在边上而不是只在参考选择态：用户可以直接从源节点输出口拉一条线连过来，
+ * 那条路不经过底栏，只在选择态灰节点拦不住。线本身变红才是绕不过去的提醒。
+ */
+function refreshSupport(): void {
+  const accepts = acceptsOfNode(props.target)
+  if (!accepts) {
+    unsupportedByTarget.value = false
+    return
+  }
+  const kind = outputKindOfNode(props.source)
+  unsupportedByTarget.value = !!kind && !accepts.includes(kind)
+}
+
+/** 错误态连线用的红色（不跟随主题色，必须一眼看出是警告） */
+const EDGE_WARN_COLOR = '#ef4444'
 const dashArray = computed(() =>
   visual.value.edgeDashed ? `${lineWidth.value * 4} ${lineWidth.value * 2}` : undefined,
 )
@@ -169,6 +232,25 @@ function trackObstacleDrag(): void {
 }
 
 onMounted(trackObstacleDrag)
+
+/*
+ * 错误连线判定：挂载时算一次，之后底栏一改模型就重算（用户 2026-12-03）。
+ * 换模型写的是目标节点的 data，不触发 VueFlow 重建这条边，所以必须自己听。
+ */
+let supportOff: { dispose(): void } | null = null
+onMounted(() => {
+  refreshSupport()
+  /* 换模型 = 写节点 data = doc 变化；听 doc 才不会漏（底栏的动作清单不会每次改参数都变） */
+  const doc = ctx.tryGet<{ subscribe(fn: () => void): () => void }>('doc')
+  if (doc) {
+    const off = doc.subscribe(() => refreshSupport())
+    supportOff = { dispose: off }
+  }
+})
+onUnmounted(() => {
+  supportOff?.dispose()
+  supportOff = null
+})
 
 /**
  * 正交避障要看的节点矩形（flow 绝对坐标）。
@@ -287,7 +369,9 @@ onUnmounted(() => document.removeEventListener('click', closeCutButton))
 const arrowLen = computed(() => Math.max(edgeMarkerSize.value, lineWidth.value * 3.5))
 const arrowStroke = computed(() => Math.max(1, lineWidth.value + 0.5))
 // Arrow color = line color (edgeColor), not flow color. The arrow is structural like the line itself; the flow color is reserved for the moving light blocks along the path.
-const arrowColor = computed(() => edgeColor.value)
+const warnEdge = computed(() => unsupportedByTarget.value)
+const arrowColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR : edgeColor.value))
+const railColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR : edgeColor.value))
 const arrowPath = computed(() => {
   if (!edgeMarkerEnd.value) return ""
   const pNear = samplePath(0.92)
@@ -321,12 +405,14 @@ const flowActive = computed(
       isTemporary: isTemporaryEdge.value,
     }),
 )
-const railColor = computed(() => edgeColor.value)
 const railWidth = computed(() => Math.max(1, lineWidth.value))
-const flowColor = computed(() => edgeGlowColor.value || edgeColor.value)
+/*
+ * 错误态的流光也用红色：否则静止时红、一动又变回主题蓝，反而看不清问题在哪。
+ */
+const flowColor = computed(() => (warnEdge.value ? EDGE_WARN_COLOR : edgeGlowColor.value || edgeColor.value))
 
 const gStyle = computed(() => ({
-  '--ce-color': edgeColor.value,
+  '--ce-color': warnEdge.value ? EDGE_WARN_COLOR : edgeColor.value,
   '--ce-linew': lineWidth.value + 'px',
   '--ce-flow-color': flowColor.value,
   '--ce-arrow-opacity': isHighlighted.value ? 1 : 0.55,
@@ -683,7 +769,7 @@ onUnmounted(() => {
           :class="isHighlighted ? '' : 'ef-base--dim'"
           :d="edgePath"
           fill="none"
-          :stroke="edgeColor"
+          :stroke="warnEdge ? EDGE_WARN_COLOR : edgeColor"
           :stroke-width="lineWidth"
           stroke-linecap="round"
           :stroke-dasharray="dashArray"

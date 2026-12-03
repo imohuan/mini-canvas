@@ -23,6 +23,8 @@ const props = defineProps<{
   charCount: number
   charLimit: number
   invalidHint: string
+  /** 当前模型不收已连素材时的说明（用户 2026-12-03）；空串 = 没问题 */
+  unsupportedHint?: string
   canRun: boolean
   submitted: boolean
   currentActionTitle: string
@@ -110,6 +112,9 @@ const sendText = computed(() => (props.sendLabel ?? '').trim())
 const sendTip = computed(() => {
   const title = (props.currentActionTitle ?? '').trim()
   if (props.submitted) return '已提交，等结果'
+  /* 先把「为什么不能发」说清楚，再谈价格（用户 2026-12-03） */
+  if (props.invalidHint) return props.invalidHint
+  if (props.unsupportedHint) return props.unsupportedHint
   if (!props.canRun) return title || '当前还不能发送'
   if (title && sendText.value) return title + ' · ' + sendText.value
   return title || (sendText.value ? '生成 · ' + sendText.value : '生成')
@@ -451,12 +456,12 @@ function pickAction(value: string): void {
         </Tooltip>
       </TooltipProvider>
       <div class="nb-warn">
-        <TooltipProvider v-if="invalidHint" :delay-duration="120">
+        <TooltipProvider v-if="invalidHint || unsupportedHint" :delay-duration="120">
           <Tooltip>
             <TooltipTrigger as-child>
               <span class="nb-gap-hint" role="button" tabindex="0"><span aria-hidden="true" v-html="iconWarn" /></span>
             </TooltipTrigger>
-            <TooltipContent side="bottom">{{ invalidHint }}</TooltipContent>
+            <TooltipContent side="bottom">{{ invalidHint || unsupportedHint }}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       </div>

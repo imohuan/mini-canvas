@@ -697,3 +697,52 @@
   text-align: center;
   pointer-events: none;
 }
+
+
+
+
+/*
+ * 模型不收的素材（用户 2026-12-03）。
+ *
+ * 用户口径：右上角一颗红色感叹号；鼠标停到卡片上时，感叹号换成关闭（移除）按钮。
+ *
+ * 实现要点：
+ * - 感叹号和 .nb-remove 叠在同一个角（top/right 都在卡片外 7px），
+ *   两者互斥显示，所以 hover 时是「原地换脸」，不会跳位；
+ * - 感叹号不接指针（pointer-events: none），鼠标穿过它落到 .nb-remove 的命中区上，
+ *   于是 hover 立刻生效，不需要先把鼠标从感叹号上移开。
+ */
+.nb-card .nb-card-warn {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 2;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--ui-danger, #ef4444);
+  color: var(--ui-panel, #fff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.nb-card .nb-card-warn svg {
+  width: 11px;
+  height: 11px;
+}
+/* 卡片红边：一眼能看出「这张卡有问题」，别只靠一颗小图标 */
+.nb-card.is-unsupported {
+  border-color: var(--ui-danger, #ef4444) !important;
+  background: color-mix(in srgb, var(--ui-danger, #ef4444) 10%, transparent);
+}
+.nb-card.is-unsupported .nb-card-img {
+  opacity: 0.55;
+}
+/* hover / 键盘聚焦：感叹号让位，露出原来的删除按钮 */
+.nb-card:hover .nb-card-warn,
+.nb-card:focus-within .nb-card-warn {
+  opacity: 0;
+}
+
+
