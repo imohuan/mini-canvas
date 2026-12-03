@@ -40,6 +40,10 @@
 
 *设置面板：主题、快捷键、平台、插件、连接、画布交互和开发调试都在这里。*
 
+![启动加载页](docs/screenshots/05-loading.png)
+
+*启动页：品牌标记、分步文案和不确定进度条；首次启动下载插件时会提示可能久一点。*
+
 | 案例 | 能看到什么 | 对应插件 / 文档 |
 | --- | --- | --- |
 | 图片工作流 | 图片节点、裁剪、旋转、对比、宫格切分，产物落到画布资源库 | `plugin-node-image`、`plugin-node-rotate`、`plugin-node-image-compare`、`plugin-image-grid-split` |
