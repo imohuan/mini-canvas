@@ -537,11 +537,6 @@ function toggleReference(): void {
 const invalidHint = computed(() => invalidRefHint(refTiles.value))
 const invalidTiles = computed(() => refTiles.value.filter((t) => t.invalid))
 
-/** 发不出去的卡片（模型不收）—— 只有这一种挡住发送 */
-const blockingTiles = computed(() =>
-  refTiles.value.filter((t) => tileIssueMap.value.get(t.key)?.level === 'error'),
-)
-
 /** 给底栏警告图标和发送按钮的一句话：先说发不出去的，再说用不上的 */
 const unsupportedHint = computed(() => {
   const issues = [...tileIssueMap.value.values()].map((i) => ({
@@ -551,8 +546,19 @@ const unsupportedHint = computed(() => {
   return summarizeIssues(issues)
 })
 
-/** 失效引用和模型不收的素材都挡住发送 */
-const blockHint = computed(() => invalidHint.value || unsupportedHint.value)
+/**
+ * 只有「真的发不出去」才挡住发送（用户 2026-12-03）。
+ *
+ * 两类阻挡：引用失效（标签指向的节点没了）、模型不吃这种素材（error）。
+ * 数量超限（warn）不算：多出来的那段只是用不上，平台会自己裁，
+ * 把它也算成阻挡会让整颗按钮变红、完全发不了，那是过度反应。
+ */
+const blockingIssueHint = computed(() => {
+  const errors = [...tileIssueMap.value.values()].filter((i) => i.level === 'error')
+  if (errors.length === 0) return ''
+  return errors[0].text + (errors.length > 1 ? '（还有 ' + (errors.length - 1) + ' 处）' : '')
+})
+const blockHint = computed(() => invalidHint.value || blockingIssueHint.value)
 
 async function clearInvalidRefs(): Promise<void> {
   const ids = invalidTiles.value.map((t) => t.key).filter(Boolean)

@@ -46,6 +46,13 @@ describe('refTileIssue', () => {
 })
 
 describe('refTileIssues / summarizeIssues', () => {
+  it('超上限是 warn 级别：调用方据此只做提示、不拦发送', () => {
+    const tiles = [tile('a', 'video'), tile('b', 'video')]
+    const list = refTileIssues(tiles, { accepts: ['video'], maxRefs: { video: 1 } })
+    expect(list).toHaveLength(1)
+    expect(list[0].level).toBe('warn')
+  })
+
   it('只把有问题的卡片收进列表', () => {
     const tiles = [tile('a', 'image'), tile('b', 'video')]
     const list = refTileIssues(tiles, { accepts: ['image'] })
