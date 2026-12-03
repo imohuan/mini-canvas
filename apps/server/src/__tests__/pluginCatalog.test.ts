@@ -11,7 +11,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer } from '../server'
-import { KNOWN_GLOBALS, parseModuleExport } from '../plugins/catalog'
+import { KNOWN_GLOBALS, parseModuleExport, parseNodeTypes } from '../plugins/catalog'
 
 describe('parseModuleExport —— 从 UMD 全局里找出插件模块（2026-11-11 白屏的根因）', () => {
   it('产物导出一堆组件时，取那个 Plugin 结尾的字段（themeCanvasPlugin）', () => {
@@ -32,6 +32,21 @@ describe('parseModuleExport —— 从 UMD 全局里找出插件模块（2026-11
   it('只导出工具函数、没有插件模块时返回 undefined（宁可退化也不瞎猜）', () => {
     const text = '...e.utilA=a,e.utilB=b,e.deepClone=h});'
     expect(parseModuleExport(text, ['plugin-demo'])).toBeUndefined()
+  })
+})
+
+describe('parseNodeTypes —— 节点中文名来自插件自己的注册声明', () => {
+  it('从压缩产物里读出 type/label 对', () => {
+    const q = String.fromCharCode(96) // 产物里用的是反引号
+    const text = 'e.nodes.register({type:' + q + 'image' + q + ',label:' + q + '图片' + q + '});' + 'e.nodes.register({type:' + q + 'ui' + q + ',label:' + q + '可视化' + q + '});'
+    expect(parseNodeTypes(text)).toEqual([
+      { type: 'image', label: '图片' },
+      { type: 'ui', label: '可视化' },
+    ])
+  })
+
+  it('产物里没有注册声明 → 空数组（不编造名字）', () => {
+    expect(parseNodeTypes('const x = 1')).toEqual([])
   })
 })
 

@@ -103,6 +103,13 @@ export interface PluginCatalogEntry {
     permissions?: string[]
   }
   version?: string
+  /**
+   * 该插件注册的节点类型（插件在 \`ctx.nodes.register({ type, label })\` 里声明的）。
+   *
+   * 用途：MCP 建节点要补中文默认名（「图片 1」），名字从**插件自己的声明**取，
+   * 不再在服务端维护「类型 → 中文」的表（用户 2026-12-03 复查硬编码）。
+   */
+  nodeTypes?: Array<{ type: string; label: string }>
 }
 
 /** 整份清单 */
@@ -226,6 +233,61 @@ export function parseRequiresGlobals(text: string): string[] {
   if (!anchor || anchor.index === undefined) return []
   const header = text.slice(anchor.index, anchor.index + 800)
   return KNOWN_GLOBALS.filter((g) => new RegExp('[,(]\\s*[a-zA-Z_$][\\w$]*\\.' + g + '\\b').test(header))
+}
+
+/**
+ * 从插件产物里读出它**自己声明的节点类型**（ctx.nodes.register({ type, label })）。
+ *
+ * 为什么从产物里扫而不是在服务端写表：节点中文名（「图片」「可视化」）属于插件作者的知识，
+ * 写在插件注册处才有单一来源；在服务端再维护一份，新加节点插件必漏（用户 2026-12-03 复查）。
+ *
+ * 产物经压缩后长这样：`e.nodes.register({type:`image`,label:`图片`,...})`。
+ * 只认紧邻的 type/label 对（允许二者中间夹其它键），认不出就跳过 —— 宁可少报，不瞎猜。
+ */
+export function parseNodeTypes(text: string): Array<{ type: string; label: string }> {
+  const out: Array<{ type: string; label: string }> = []
+  const seen = new Set<string>()
+  /** 读取位置处的字面量：引号或无引号标识符（压缩后常写成 type:Ir），标识符再在产物里反查常量 */
+  /** 引号字符：反引号 / 双引号 / 单引号（用码位，避免源码里出现裸反引号） */
+  const QUOTES = [String.fromCharCode(96), String.fromCharCode(34), String.fromCharCode(39)]
+  /** 读一个字面量：引号优先；无引号标识符（压缩后常写成 type:Ir）再在产物里反查常量 */
+  function literalAt(from: number): string | undefined {
+    let i = from
+    while (i < text.length && /\s/.test(text[i] ?? '')) i++
+    const quote = text[i]
+    for (const q of QUOTES) {
+      if (quote !== q) continue
+      const end = text.indexOf(q, i + 1)
+      return end > i ? text.slice(i + 1, end) : undefined
+    }
+    let j = i
+    while (j < text.length && /[A-Za-z0-9_$]/.test(text[j] ?? '')) j++
+    const name = text.slice(i, j)
+    if (!/^[A-Za-z_$]/.test(name)) return undefined
+    for (const q of QUOTES) {
+      const at = text.indexOf(name + '=' + q)
+      if (at < 0) continue
+      const end = text.indexOf(q, at + name.length + 2)
+      if (end > at) return text.slice(at + name.length + 2, end)
+    }
+    return undefined
+  }
+  const marker = 'nodes.register({'
+  let at = text.indexOf(marker)
+  while (at >= 0) {
+    const body = text.slice(at, at + 400)
+    const tKey = body.indexOf('type:')
+    const lKey = body.indexOf('label:')
+    const type = tKey >= 0 ? literalAt(at + tKey + 5) : undefined
+    const label = lKey >= 0 ? literalAt(at + lKey + 6) : undefined
+    if (type && label && !seen.has(type)) {
+      seen.add(type)
+      out.push({ type, label })
+    }
+    at = text.indexOf(marker, at + marker.length)
+  }
+  return out
+
 }
 
 /**
@@ -559,6 +621,11 @@ export async function buildPluginCatalog(
       ...(server ? { server } : {}),
       ...(isNpmCopy ? { npmInstalled: true } : {}),
       ...(pkg.version ? { version: pkg.version } : {}),
+      // 节点类型与中文名由插件自己声明（ctx.nodes.register），从产物里读出来给 MCP 补默认名用。
+      ...(() => {
+        const nodeTypes = parseNodeTypes(text)
+        return nodeTypes.length > 0 ? { nodeTypes } : {}
+      })(),
     })
   }
 

@@ -143,7 +143,34 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   const assetStore = new AssetStore(dataDir)
   // MCP 与网页界面共用同一份画布（同一个 CanvasStore）→ 两边看到的是同一张画布
   // 资源也共用同一套画布资源目录：MCP 传的图和网页端上传的图落在同一处、同内容还会去重
-  const doc = new CanvasDocument(canvasStore, canvasResources)
+  /**
+   * 节点类型 → 中文名：从**插件清单**里读插件自己声明的 label（package.json 产物扫描结果），
+   * 供 MCP 建节点补默认名（「图片 1」）用。取不到就回落类型名本身，不编造中文。
+   *
+   * 为什么用「现读」的函数而不是启动时算一次：用户可能在运行中装/卸插件。
+   */
+  let nodeTypeLabels = new Map<string, string>()
+  let nodeTypeLabelsAt = 0
+  /** 刷新类型名表（10 秒节流；插件装卸后也主动刷一次） */
+  const refreshNodeTypeLabels = async (): Promise<void> => {
+    try {
+      const { buildPluginCatalog } = await import('./plugins/catalog.js')
+      const catalog = await buildPluginCatalog(pluginsDir)
+      const next = new Map<string, string>()
+      for (const p of catalog.plugins) for (const t of p.nodeTypes ?? []) if (!next.has(t.type)) next.set(t.type, t.label)
+      nodeTypeLabels = next
+      nodeTypeLabelsAt = Date.now()
+    } catch {
+      /* 清单读不到：只能用类型名兜底 */
+    }
+  }
+  void refreshNodeTypeLabels()
+  const nodeTypeLabelOf = (type: string): string | undefined => {
+    // 同步读缓存；过期时后台刷新，本次仍用旧值（不影响建节点）
+    if (Date.now() - nodeTypeLabelsAt > 10_000) void refreshNodeTypeLabels()
+    return nodeTypeLabels.get(type)
+  }
+  const doc = new CanvasDocument(canvasStore, canvasResources, undefined, nodeTypeLabelOf)
   /**
    * **一个画布一个文档实例**（写锁要跨请求有效，见 canvasDocPool 的说明）。
    *
@@ -151,9 +178,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    * 在非默认画布上不成立 —— 后台写进度与网页端保存会互相覆盖，节点永远停在 60%。
    * 默认画布那份照旧用上面这个 `doc`（预登记进池，避免出现两个实例）。
    */
-  const docPool = new CanvasDocumentPool(canvasStore, canvasResources, [
-    { canvasId: DEFAULT_CANVAS_ID, doc },
-  ])
+  const docPool = new CanvasDocumentPool(
+    canvasStore,
+    canvasResources,
+    [{ canvasId: DEFAULT_CANVAS_ID, doc }],
+    nodeTypeLabelOf,
+  )
 
   // ==================== Agent（画布内的对话助手）====================
   // 全局配置（模型 / 技能 / MCP / 审批规则）住 agent/；会话按画布住在 canvases/<id>/agent/。
@@ -874,6 +904,16 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     // 调试在场通道：只对「监听本机回环」的服务存在（见上面 loopbackListen 的说明）
     if (plugin.name === 'plugin-presence' && !loopbackListen) continue
     host.ctx.plugin(plugin)
+  }
+  try {
+    // 插件装卸 → 立刻刷新「节点类型 → 中文名」缓存（import 放这里，避免启动早期循环依赖）
+    const { PLUGIN_CATALOG_CHANGED } = await import('./plugins/builtin/routes.js')
+    host.ctx.on(PLUGIN_CATALOG_CHANGED, () => {
+      nodeTypeLabelsAt = 0
+      void refreshNodeTypeLabels()
+    })
+  } catch {
+    /* 内置路由没装（纯框架单测）：没有装卸事件，缓存按 10 秒节流自行刷新 */
   }
 
   // ③.5 后台插件：**一个插件一个目录**，后台半就在同目录里（用户口径 2026-11-12）。

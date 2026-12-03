@@ -80,31 +80,16 @@ export interface CanvasSnapshot {
 }
 
 /**
- * 节点类型 → 中文名（与前端各节点插件声明的 label 对齐）。
+ * 节点类型 → 中文名（**由调用方注入**，不在这里写表）。
  *
- * 为什么要在这一层也有一份：MCP 建出来的节点是**没有名字**的（以前 data 直接是 {}），
- * 而前端现在把「节点名」统一成只看 data.label —— MCP 建的节点在 @ 菜单 / 左侧树里就没名字。
- * 这份表让 MCP 建节点时也能补上和网页端同款的中文默认名。
+ * MCP 建出来的节点是**没有名字**的（以前 data 直接是 {}），而前端把「节点名」统一成
+ * 只看 data.label —— MCP 建的节点在 @ 菜单 / 左侧树里就没名字。这里补默认名时需要
+ * 类型中文名；名字来自插件自己 \`ctx.nodes.register({ type, label })\` 的声明，
+ * 服务端从插件清单的 nodeTypes 里取（见 pluginNodeTypes.ts）。
  *
- * 类型名不认识时回落 type 本身（不猜、也不报错）。
+ * 类型名取不到时回落 type 本身（不猜、也不报错）。
  */
-export const NODE_TYPE_LABELS: Record<string, string> = {
-  text: '文本',
-  image: '图片',
-  video: '视频',
-  audio: '音频',
-  group: '分组',
-  '3d-preview': '3D 预览',
-  'image-compare': '图片对比',
-  /**
-   * 可视化节点（plugin-node-ui 的 type）。
-   *
-   * 为什么不能漏：MCP 建的节点名字取这张表（见 defaultNodeName）。没有它，AI 建的
-   * 可视化节点在左侧树 / @ 菜单里就叫「ui 1」——用户口径「可视化节点描述不清晰」
-   * 里最直白的一条就是它。插件自己声明的名字是「可视化」，两边要一致。
-   */
-  ui: '可视化',
-}
+export type NodeTypeLabelOf = (type: string) => string | undefined
 
 /** 批量增删改的结果（与 mcp-server 的 BatchResult 同形状，便于客户端迁移） */
 export interface BatchResult {
@@ -259,6 +244,11 @@ export class CanvasDocument {
     private readonly store: CanvasStore,
     private readonly resources?: CanvasResourceStore,
     private readonly canvasId: string = DEFAULT_CANVAS_ID,
+    /**
+     * 节点类型 → 中文名。由装配方从插件清单注进来（插件自己声明的 label）；
+     * 不注入时默认名就是类型名本身，不编造中文（用户 2026-12-03：不允许硬编码名字表）。
+     */
+    private readonly typeLabelOf?: NodeTypeLabelOf,
   ) {}
 
   /**
@@ -475,7 +465,7 @@ export class CanvasDocument {
    * 等前端补等于"没打开页面时建的节点永远没名字"。
    */
   private defaultNodeName(type: string, nodes: CanvasNode[]): string {
-    const base = NODE_TYPE_LABELS[type] ?? type
+    const base = this.typeLabelOf?.(type) ?? type
     let max = 0
     for (const n of nodes) {
       if (n.type !== type) continue
@@ -620,7 +610,7 @@ export class CanvasDocument {
 
     // 改过输出类型的节点：把已经不合规的连线断掉（与网页端同一口径）
     const outputTypeTouched = ups
-      .filter((u) => u.data !== undefined && Object.prototype.hasOwnProperty.call(u.data, 'uiOutputType'))
+      .filter((u) => u.data !== undefined && Object.prototype.hasOwnProperty.call(u.data, 'outputType'))
       .map((u) => u.id)
     edges = this.pruneEdgesForOutputType(kept, edges, outputTypeTouched)
 
@@ -632,7 +622,7 @@ export class CanvasDocument {
   /**
    * 输出类型改过之后，把**已经不合规**的连线断掉。
    *
-   * 用户 2026-11-17 的口径：可视化节点原来输出图片、下游连着图片节点；把 uiOutputType 改成
+   * 用户 2026-11-17 的口径：可视化节点原来输出图片、下游连着图片节点；把 outputType 改成
    * 音频后，那条线就不成立了 —— 必须自动断开，不能留一条点不动的线。
    *
    * 为什么后台也要有一份：网页端在 GraphDocument 里做（updateNode 后自动 prune），
@@ -640,7 +630,7 @@ export class CanvasDocument {
    * 「网页上连着的时候 AI 改了类型」会留下一条脏边，直到用户刷新才被前端清掉。
    *
    * 规则刻意只有一条、且与前端同一口径：只有 `type === 'ui'` 的节点，输出类型读
-   * `data.uiOutputType`（image / video / audio / text）；空或认不出 = 没有输出口。
+   * `data.outputType`（image / video / audio / text）；空或认不出 = 没有输出口。
    * 上游输入口收这些类型；下游输入口如果声明了能收哪些类型（这里没有类型注册表，
    * 只能按已知的四类节点判断），不匹配就删边。
    */
@@ -650,7 +640,7 @@ export class CanvasDocument {
     const kindOf = (n: CanvasNode | undefined): string | undefined => {
       if (!n) return undefined
       if (n.type === 'ui') {
-        const raw = n.data?.uiOutputType
+        const raw = n.data?.outputType
         const v = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
         return v === 'image' || v === 'video' || v === 'audio' || v === 'text' ? v : undefined
       }

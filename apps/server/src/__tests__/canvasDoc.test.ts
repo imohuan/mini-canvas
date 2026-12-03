@@ -17,10 +17,21 @@ let dir: string
 let store: CanvasStore
 let doc: CanvasDocument
 
+/**
+ * 测试用的「类型 → 中文名」。真实环境由服务端从插件清单里读（插件自己声明的 label）；
+ * 这里只覆盖本文件用到的几个类型，保持断言稳定。
+ */
+const TEST_TYPE_LABELS: Record<string, string> = {
+  text: '文本',
+  image: '图片',
+  ui: '可视化',
+}
+const testTypeLabel = (type: string): string | undefined => TEST_TYPE_LABELS[type]
+
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'canvas-doc-'))
   store = new CanvasStore(dir)
-  doc = new CanvasDocument(store, new CanvasResourceStore(dir))
+  doc = new CanvasDocument(store, new CanvasResourceStore(dir), undefined, testTypeLabel)
 })
 
 afterEach(async () => {
@@ -127,11 +138,11 @@ describe('与网页界面共用同一份存储', () => {
 
   it('网页端写了什么，MCP 也读得到（反向；老数据里的 res: 原样读回，不做转换）', async () => {
     await store.writeCanvas('default', {
-      nodes: [{ id: 'web-1', type: 'image', position: { x: 5, y: 6 }, data: { imageUrl: 'res:a1b2c3d4e5f6a7b8.png' } }],
+      nodes: [{ id: 'web-1', type: 'image', position: { x: 5, y: 6 }, data: { url: 'res:a1b2c3d4e5f6a7b8.png' } }],
       edges: [],
     })
     const snap = await doc.read()
-    expect(snap.nodes[0]).toMatchObject({ id: 'web-1', type: 'image', data: { imageUrl: 'res:a1b2c3d4e5f6a7b8.png' } })
+    expect(snap.nodes[0]).toMatchObject({ id: 'web-1', type: 'image', data: { url: 'res:a1b2c3d4e5f6a7b8.png' } })
   })
 
   it('写画布不碰 viewport（AI 加节点不该把用户当前视野重置掉）', async () => {
@@ -180,39 +191,39 @@ describe('batchNodes', () => {
   })
 
   /**
-   * 用户 2026-11-17：可视化节点的输出类型放在 data.uiOutputType。改类型后，
+   * 用户 2026-11-17：可视化节点的输出类型放在 data.outputType。改类型后，
    * 原来连出去、现在不合规的那条线要自动断开 —— AI 经 MCP 改也不能留下脏边。
    */
-  it('★ 改 uiOutputType 后，自动断掉不再匹配的连线', async () => {
+  it('★ 改 outputType 后，自动断掉不再匹配的连线', async () => {
     await doc.batchNodes({
       add: [
-        { type: 'ui', id: 'ui1', data: { uiOutputType: 'image' } },
+        { type: 'ui', id: 'ui1', data: { outputType: 'image' } },
         { type: 'image', id: 'img1' },
       ],
     })
     await doc.batchEdges({ add: [{ id: 'e1', source: 'ui1', target: 'img1' }] })
     expect((await doc.read()).edges).toHaveLength(1)
 
-    await doc.batchNodes({ update: [{ id: 'ui1', data: { uiOutputType: 'audio' } }] })
+    await doc.batchNodes({ update: [{ id: 'ui1', data: { outputType: 'audio' } }] })
     expect((await doc.read()).edges).toHaveLength(0)
   })
 
   it('★ 输出类型清空后，连线也断开', async () => {
     await doc.batchNodes({
       add: [
-        { type: 'ui', id: 'ui1', data: { uiOutputType: 'image' } },
+        { type: 'ui', id: 'ui1', data: { outputType: 'image' } },
         { type: 'image', id: 'img1' },
       ],
     })
     await doc.batchEdges({ add: [{ id: 'e1', source: 'ui1', target: 'img1' }] })
-    await doc.batchNodes({ update: [{ id: 'ui1', data: { uiOutputType: '' } }] })
+    await doc.batchNodes({ update: [{ id: 'ui1', data: { outputType: '' } }] })
     expect((await doc.read()).edges).toHaveLength(0)
   })
 
   it('只改别的字段时，连线保留', async () => {
     await doc.batchNodes({
       add: [
-        { type: 'ui', id: 'ui1', data: { uiOutputType: 'image' } },
+        { type: 'ui', id: 'ui1', data: { outputType: 'image' } },
         { type: 'image', id: 'img1' },
       ],
     })

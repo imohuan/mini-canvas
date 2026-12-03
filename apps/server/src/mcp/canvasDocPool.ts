@@ -23,6 +23,7 @@
  * 代价是 map 会随画布数增长 —— 每项只是一个字符串 + 两个对象引用，可忽略。
  */
 import { CanvasDocument } from './canvasDoc.js'
+import type { NodeTypeLabelOf } from './canvasDoc.js'
 import type { CanvasStore } from '../store/canvasStore.js'
 import type { CanvasResourceStore } from '../store/canvasResources.js'
 
@@ -38,6 +39,11 @@ export class CanvasDocumentPool {
      * 两条路各自的锁，等于这个池白加。
      */
     seed?: Array<{ canvasId: string; doc: CanvasDocument }>,
+    /**
+     * 节点类型 → 中文名（插件自己声明的 label）。
+     * 清单可能晚于画布文档建好（插件装完才扫），所以这里存的是取值函数、每次建文档时现读。
+     */
+    private readonly typeLabelOf?: NodeTypeLabelOf,
   ) {
     for (const s of seed ?? []) this.docs.set(s.canvasId, s.doc)
   }
@@ -46,7 +52,7 @@ export class CanvasDocumentPool {
   for(canvasId: string): CanvasDocument {
     let d = this.docs.get(canvasId)
     if (!d) {
-      d = new CanvasDocument(this.store, this.resources, canvasId)
+      d = new CanvasDocument(this.store, this.resources, canvasId, this.typeLabelOf)
       this.docs.set(canvasId, d)
     }
     return d

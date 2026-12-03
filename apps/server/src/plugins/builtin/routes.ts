@@ -11,6 +11,11 @@
  * 这样「这组接口依赖什么」写在插件上，一眼可见，且装载顺序由依赖决定。
  */
 import type { PluginModule, PluginScope } from '@plume-canvas/kernel'
+import { registerEventName } from '@plume-canvas/kernel'
+
+/** 插件装卸后广播：服务端据此刷新「节点类型 → 中文名」等从插件清单派生的缓存 */
+export const PLUGIN_CATALOG_CHANGED = 'plugin-catalog:changed'
+registerEventName(PLUGIN_CATALOG_CHANGED)
 import { eventsRoutes } from '../../routes/events.js'
 import { canvasesRoutes } from '../../routes/canvases.js'
 import { actionsRoutes } from '../../routes/actions.js'
@@ -360,8 +365,17 @@ export const npmPluginsPlugin: PluginModule = {
             }
           : {}),
         // 热装/热卸：装完当场生效（见 serverFramework/hotLoad.ts）
-        hotInstall: (id) => hotInstallServerPlugin(ctx, need<string>(ctx, S.pluginsDir), id),
-        hotUninstall: async (id) => hotUninstallServerPlugin(ctx, id),
+        hotInstall: async (id) => {
+          const r = await hotInstallServerPlugin(ctx, need<string>(ctx, S.pluginsDir), id)
+          // 装完刷新「节点类型 → 中文名」缓存：新插件的节点默认名才能立刻用上自己声明的 label
+          ctx.emit(PLUGIN_CATALOG_CHANGED, { id })
+          return r
+        },
+        hotUninstall: async (id) => {
+          const r = hotUninstallServerPlugin(ctx, id)
+          ctx.emit(PLUGIN_CATALOG_CHANGED, { id })
+          return r
+        },
         audit: (e) => ctx.tryGet<{ append(x: unknown): Promise<void> }>('auditLog')?.append(e) ?? Promise.resolve(),
       }),
     )
