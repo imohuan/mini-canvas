@@ -30,6 +30,7 @@ import {
   type MediaProbe,
 } from './mediaSize.js'
 import { resourceUrlOfRef, toResourceUrl } from '../store/canvasResources.js'
+import { fetchArtifactBytes } from './fetchArtifact.js'
 
 /** 默认轮询间隔（ms） */
 export const DEFAULT_INTERVAL = 1500
@@ -428,12 +429,8 @@ export class TaskManager {
     try {
       const bytes = this.deps.fetchArtifact
         ? await this.deps.fetchArtifact(raw)
-        : await (async () => {
-            // 加超时：产物地址取不到时不能让「收敛成终态」一直等（超时就当没拿到，任务照常 done）
-            const res = await fetch(raw, { signal: AbortSignal.timeout(30_000) })
-            if (!res.ok) throw new Error('取产物失败 ' + res.status + '：' + raw)
-            return new Uint8Array(await res.arrayBuffer())
-          })()
+        : // 超时/重试口径见 tasks/fetchArtifact：4K 大图十几 MB，30 秒会直接超时
+          await fetchArtifactBytes(raw)
       const fileName = raw.split('?')[0]?.split('/').pop() ?? undefined
       const stored = await doc.saveResource(bytes, fileName ? { fileName } : {})
       /**
