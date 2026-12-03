@@ -25,6 +25,8 @@ const REPO = path.resolve(__dirname, '..')
 const dryRun = process.argv.includes('--dry-run')
 const onlyArg = process.argv.indexOf('--only')
 const only = onlyArg > -1 ? process.argv[onlyArg + 1] : undefined
+/** --exact：--only 按完整相对路径精确匹配（默认按子串，plugin-node-image 会连带 -compare） */
+const exact = process.argv.includes('--exact')
 /** --pin <name>@<version>：强制某个批外依赖用指定版本（修版本时用） */
 const pins = new Map()
 for (let i = 0; i < process.argv.length; i++) {
@@ -66,7 +68,9 @@ const ALL_JOBS = [
   { rel: 'apps/server', kind: 'server' },
 ]
 
-const JOBS = only ? ALL_JOBS.filter((j) => j.rel.includes(only) || j.kind === only) : ALL_JOBS
+const JOBS = only
+  ? ALL_JOBS.filter((j) => (exact ? j.rel === only : j.rel.includes(only) || j.kind === only))
+  : ALL_JOBS
 
 const run = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32', stdio: 'pipe', ...opts })

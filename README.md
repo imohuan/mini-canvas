@@ -115,7 +115,7 @@ https://railway.com/new/github?repo=imohuan/mini-canvas
 
 部署前确认三件事：
 
-1. **Dockerfile 的版本号**：`ARG PLUME_VERSION` 必须等于要上线的 npm 版本（当前 `0.1.34`）。版本号不变时 Docker 会复用旧层，容器里仍是旧版本。
+1. **Dockerfile 的版本号**：`ARG PLUME_VERSION` 必须等于要上线的 npm 版本（当前 `0.1.39`）。版本号不变时 Docker 会复用旧层，容器里仍是旧版本。
 2. **持久卷**：挂载路径必须是 `/data`，与 `-d /data` 对应。不挂卷的话，每次重新部署都会清空画布和设置。
 3. **环境变量**：至少设置 `PLUME_INITIAL_PASSWORD`（首次启动时用来设置登录密码）；`PORT` 留空时 Railway 会注入，Dockerfile 已按 `${PORT:-8865}` 处理。
 
