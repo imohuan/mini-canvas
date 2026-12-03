@@ -184,9 +184,21 @@ const TooltipTrigger = useUiComponent('TooltipTrigger')
               role="img"
               :aria-label="tileIssueMap?.get(tile.key)?.text"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
-                <line x1="12" y1="6" x2="12" y2="13" />
-                <circle cx="12" cy="17.5" r="1.2" fill="currentColor" stroke="none" />
+              <!--
+                图标与预览条下方那颗保持一致（用户 2026-12-03）：
+                圆圈 + 竖杠 + 圆点。以前只有竖杠和点，落在圆底里像一根线。
+              -->
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9.2" />
+                <line x1="12" y1="7.4" x2="12" y2="13" />
+                <circle cx="12" cy="16.4" r="1" fill="currentColor" stroke="none" />
               </svg>
             </span>
             <Button variant="ghost" size="icon-xs"

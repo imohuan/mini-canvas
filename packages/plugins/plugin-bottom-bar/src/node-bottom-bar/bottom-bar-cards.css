@@ -720,16 +720,25 @@
   width: 16px;
   height: 16px;
   border-radius: 999px;
-  background: var(--ui-danger, #ef4444);
-  color: var(--ui-panel, #fff);
+  /*
+    * 不再自绘外圈（用户 2026-12-03 截图）：图标自己就是圆圈，
+    * 底下再垫实心圆、外面再描一圈，等于三层边框叠在 16px 的角上，很脏。
+    * 现在只留图标本身，底色透明。
+    */
+  background: transparent;
+  color: var(--ui-danger, #ef4444);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
 }
 .nb-card .nb-card-warn svg {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
+}
+/* 超限（多出来的那几段）用琥珀色，与预览条文字一致 */
+.nb-card .nb-card-warn.is-warn {
+  color: var(--ui-warn, #b45309);
 }
 /* 卡片红边：一眼能看出「这张卡有问题」，别只靠一颗小图标 */
 .nb-card.is-unsupported {
@@ -738,6 +747,14 @@
 }
 .nb-card.is-unsupported .nb-card-img {
   opacity: 0.55;
+}
+/* 超限的卡片同样标边，但用琥珀色区分「不是发不出去，只是这段用不上」 */
+.nb-card.is-over-limit {
+  border-color: var(--ui-warn, #b45309) !important;
+  background: color-mix(in srgb, var(--ui-warn, #b45309) 10%, transparent);
+}
+.nb-card.is-over-limit .nb-card-img {
+  opacity: 0.7;
 }
 /* hover / 键盘聚焦：感叹号让位，露出原来的删除按钮 */
 .nb-card:hover .nb-card-warn,
