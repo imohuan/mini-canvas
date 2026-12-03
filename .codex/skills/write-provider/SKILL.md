@@ -191,6 +191,8 @@ const cfg = typeof __mcProviderConfig === 'undefined'
 ```
 
 声明之后，参考选择态会把不收的节点灰掉，拖拽和上传也会当场拦住并提示原因。
+而且**连线和参考卡片会一起标红**：换到不收这种素材的模型后，那条边变红、
+卡片右上角出现红色感叹号（悬停变成删除按钮），发送按钮同时禁用。
 **不写 `caps` 等于不限制**（老 provider 行为不变），所以新写的一定要补。
 上限照抄 `GET /v1/media/models` 的 `capabilities.constraints.multi_reference`。
 
