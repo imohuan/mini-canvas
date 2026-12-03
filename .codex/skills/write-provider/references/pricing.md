@@ -190,23 +190,27 @@ curl -s http://127.0.0.1:8865/api/actions/labels -H 'content-type: application/j
 ## 八、让「价格变了」这件事看得见
 
 价格该变却没变时，用户没法判断是平台口径还是功能坏了。
-把当前识别到的输入模式写进 `selectLabel`，等于给用户一个确认信号：
+把当前**选中了什么参数档位**写进 `selectLabel`，让用户一眼看清价格对应的规格：
 
 ```js
 selectLabel(input) {
   const v = input.values || {}
-  const r = input.resources || {}
   const parts = [String(v.duration || 5) + 's', String(v.resolution || '720p'), String(v.ratio || '16:9')]
-  // 3 张图被识别到了，用户能自己对照：价格没动是平台规则，还是没读到
-  if (Number(r.video) > 0) parts.push('参考视频 ' + r.video)
-  else if (Number(r.image) > 0) parts.push('参考图 ' + r.image)
-  else parts.push('文生')
   return parts.join(' · ')
 }
 ```
 
-标题栏只有两百来像素。最该被看到的信息放前面，模式放最后（被截断时先丢的是它）。
-只要价格确实随某个输入变化，`selectLabel` 里就要能看到那个输入的数量或档位。
+标题栏只有两百来像素，要挑最该看的：时长、分辨率、比例这类影响价格的档位放前面，
+被截断时丢的应该是次要信息。
+
+**但别把素材张数塞进标题**（用户 2026-12-03 明确要求去掉「参考视频 1」「参考图 3」）。
+参考区本来就有卡片和「参考 N」角标，标题里再写一遍只会把时长、分辨率顶掉。
+标题只答「参数选成了什么」，不答「连了几张素材」。下面这种是**错的**：
+
+```js
+// 不要这样
+selectLabel(input) { return '5s · 1080p · 16:9 · 参考视频 ' + input.resources.video }
+```
 
 ## 九、素材尺寸从哪来
 

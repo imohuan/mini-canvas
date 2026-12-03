@@ -19,6 +19,7 @@ description: 写或修改 plume-canvas 后台 provider（<数据根>/providers/ 
 | --- | --- | --- |
 | 1 | **调查接口**：读文档、拉模型目录、确认同步还是异步 | 心里有张表：路径、字段、状态值、档位 |
 | 2 | **写参数**：把能配的都做成 `fields` | 下拉里每个档位都能点 |
+| 2.5 | **声明素材能力**：`caps` 说清收图片 / 视频 / 音频各几个 | 用户拖不进模型不吃的素材 |
 | 3 | **写执行**：`submit` / `poll` / `cancel` | 三种返回都有明确分支 |
 | 4 | **写价格**：`selectLabel` / `sendLabel` | 改参数价格会变 |
 | 5 | **静态验**：脚本 + 接口，不花钱 | 没语法错、动作已注册、价格对得上 |
@@ -176,13 +177,30 @@ const cfg = typeof __mcProviderConfig === 'undefined'
 拼提示词的标准写法（把 tag 换成 `@图片1` 这类平台认的编号）见
 [references/execution.md](./references/execution.md) 的「拼提示词」一节。
 
+素材还有一件事必须写：**这个模型到底收哪些**。视频节点本身图片 / 视频 / 音频都能连，
+但模型往往只吃一部分。在动作上声明 `caps`，`0` 或省略表示不收：
+
+```js
+{
+  id: 'my:video',
+  caps: { maxReferenceImages: 9, maxReferenceVideos: 0, maxReferenceAudios: 0 },  // 只收图片
+}
+
+// 或者直接列类型，比推上限更清楚
+{ caps: { accepts: ['image', 'video'] } }
+```
+
+声明之后，参考选择态会把不收的节点灰掉，拖拽和上传也会当场拦住并提示原因。
+**不写 `caps` 等于不限制**（老 provider 行为不变），所以新写的一定要补。
+上限照抄 `GET /v1/media/models` 的 `capabilities.constraints.multi_reference`。
+
 ## 价格与下拉标题
 
 动作上声明两个函数，界面就会显示「当前选了什么」和「这次要花多少」：
 
 ```js
 selectLabel(input) {                 // 参数下拉的标题
-  return '5s · 1080p · 16:9 · 参考图 ' + (input.resources?.image || 0)
+  return '5s · 1080p · 16:9'        // 只写参数档位，不写素材张数
 },
 sendLabel(input) {                   // 发送按钮上的价格
   return '¥' + priceOf(input).toFixed(2)
@@ -211,6 +229,8 @@ sendLabel(input) {                   // 发送按钮上的价格
 | 10 | 变体型号用前缀匹配价格 | `-flare` 查不到价，界面一条横线 |
 | 11 | 参考图 / 视频上限照抄模型目录 | 用户传超了，站点报错 |
 | 12 | 互斥规则写进 `description` | 用户同时传首帧和参考图，直接被拒 |
+| 13 | 写 `caps` 声明收哪些素材 | 视频节点能连、模型不吃，发出去才被拒 |
+| 14 | 不收的类型写 0 或省略，别留空 | 不写等于不限，什么都让拖进来 |
 
 ## 写完怎么验
 

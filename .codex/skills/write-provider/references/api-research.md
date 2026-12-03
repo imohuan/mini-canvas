@@ -117,9 +117,40 @@ Seedance 的一组硬规则（文档原文，2026-12-03）：
 
 这类互斥规则要写进 `fields` 的 `description`，让用户在下拉里就看到。
 
+## 五点五、参考素材：节点能连不等于模型能吃
+
+画布上的视频节点本身图片 / 视频 / 音频都能连，**但单个模型往往只吃一部分**：
+有的只收图片，有的收图片加视频、不收音频。写 provider 时必须把能力声明出来，
+否则用户能拖进来、能点发送，最后才被上游拒绝。
+
+在动作上写 `caps`，数字是上限，`0` 或省略表示不收：
+
+```js
+{
+  id: 'my:video',
+  caps: { maxReferenceImages: 30, maxReferenceVideos: 10, maxReferenceAudios: 10 },
+}
+
+// 只收图片：不收视频、不收音频
+{ caps: { maxReferenceImages: 9, maxReferenceVideos: 0, maxReferenceAudios: 0 } }
+```
+
+也可以显式列类型，比推上限更清楚：
+
+```js
+{ caps: { accepts: ['image', 'text'] } }
+```
+
+前端拿到这份声明后会做三件事：参考选择态里把不收的节点**灰掉**；
+拖到参考格时当场提示「当前模型不支持视频输入」；上传本地文件也先拦一次。
+**不写 `caps` 就等于不限制**（老 provider 行为不变），所以新写的一定要补。
+
+上限从哪来：`GET /v1/media/models` 的 `capabilities.constraints.multi_reference`，
+那里有 `max_images` / `max_videos` / `max_audios`，照抄即可。
+
 ## 六、先在后台验证，别在画布里烧钱
 
-接口摸清后，先用**零成本或低成本**的方式验证：
+
 
 1. `node .codex/skills/write-provider/scripts/check-provider.mjs <file>` 查语法和字段。
 2. `GET /api/actions` 确认动作真的注册上了。
@@ -169,3 +200,4 @@ curl -s http://127.0.0.1:8865/api/actions/labels -H 'content-type: application/j
 6. 错误响应的形状是什么？失败原因从哪个字段读？
 7. 都写完了，先用 `/api/actions/labels` 验价，再去画布里真跑一次。
 
+接口摸清后，先用**零成本或低成本**的方式验证：
