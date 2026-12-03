@@ -230,16 +230,31 @@ describe('token01 请求体拼装', () => {
   /*
    * 用户 2026-12-02：超分按「目标分辨率 → 元/秒」花，档位越高越贵。
    * 价格取自定价接口 video_pricing（单位 per_second）× 线路折扣 0.573。
+   *
+   * 2026-12-03 补正：**2.5 超分只有 720p / 1080p 两档，没有 4k 输出**（站点参数表口径）。
+   * 所以 4k 不再参与这档计价对比；4k 的「贵于 1080p」改由 2.0 超分来验（它支持 4k）。
    */
-  it('超分视频：按目标分辨率分档计价，4k 明显贵于 1080p', async () => {
+  it('超分视频：按目标分辨率分档计价，档位越高越贵', async () => {
     const p = await loadProvider()
     const base = { labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    const priceOf = (action: (typeof p.actions)[number], resolution: string) =>
+      Number(action.sendLabel!({ ...base, actionId: action.id, values: { duration: 5, resolution, ratio: '16:9' } }).slice(1))
+
+    const cf25 = p.actions.find((a) => a.model === 'Seedance2.5-chaofen')!
+    expect(priceOf(cf25, '1080p')).toBeCloseTo(3.7 * 0.573 * 5, 2)
+    expect(priceOf(cf25, '720p')).toBeLessThan(priceOf(cf25, '1080p'))
+
+    // 2.0 超分是真正支持「1080p 输入 → 4k 输出」的那一档：4k 必须明显更贵
+    const cf20 = p.actions.find((a) => a.model === 'Seedance2.0-chaofen')!
+    expect(priceOf(cf20, '4k')).toBeGreaterThan(priceOf(cf20, '1080p'))
+    expect(priceOf(cf20, '1080p')).toBeGreaterThan(priceOf(cf20, '720p'))
+  })
+
+  it('2.5 超分为没有输出的 4k 档不报价（显示「—」，不是拿 720p 的钱糊弄）', async () => {
+    const p = await loadProvider()
     const cf = p.actions.find((a) => a.model === 'Seedance2.5-chaofen')!
-    const at = (resolution: string) =>
-      Number(cf.sendLabel!({ ...base, actionId: cf.id, values: { duration: 5, resolution, ratio: '16:9' } }).slice(1))
-    expect(at('1080p')).toBeCloseTo(3.7 * 0.573 * 5, 2)
-    expect(at('4k')).toBeGreaterThan(at('1080p'))
-    expect(at('720p')).toBeLessThan(at('1080p'))
+    const base = { actionId: cf.id, labels: {}, summary: '', resources: { image: 0, video: 0, audio: 0, text: 0 } }
+    expect(cf.sendLabel!({ ...base, values: { duration: 5, resolution: '4k', ratio: '16:9' } })).toBe('—')
   })
 
   it('把参考图拖进 token 计价视频：只有图不改变价格（官方公式只算视频时长），不报错也不显示横线', async () => {
