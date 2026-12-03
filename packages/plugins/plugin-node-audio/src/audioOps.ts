@@ -20,6 +20,7 @@
  */
 import { isValidWaveform, fallbackWaveform, WAVEFORM_BUCKETS } from './waveform'
 import { analyzeAudio, audioObjectUrl, downloadAudio, pickAudioFile, type AudioInspection } from './audioTransform'
+import { uploadRunState, failedRunState } from '@plume-canvas/canvas-data'
 
 /** 音频加工端口（解码取波形与时长 / 选文件 / 下载 / 生成 objectURL）。
  *
@@ -187,6 +188,8 @@ export async function loadAudio(
   if (metaIn?.resourceId) patch.resourceId = metaIn.resourceId
   ops.write(nodeId, patch)
   ops.writeRuntime(nodeId, { audioWaveform: peaks })
+  /* 加载/上传结束：清掉“上传中 / 加载中”的整块 runState（不合并，免得残留 running） */
+  ops.writeRuntime(nodeId, { runState: { status: 'done', progress: 100 } })
   return true
 }
 
@@ -216,10 +219,25 @@ export async function uploadAudio(
   const picked = file ?? (await transform.pickFile())
   if (!picked) return false
   const name = (picked as File).name
-  // 字节先进资源库、拿回可用地址（createAudioOps.persistAudio 装配）；拿不到才回落 objectURL
-  const persisted = await ops.persistAudio?.(picked, typeof name === 'string' && name ? name : undefined)
+  /*
+   * 上传分两段（用户 2026-12-03）：① 交字节给资源库；② 读地址算波形与时长。
+   * 两段都写进 runState，节点壳的全局加载层会显示「上传中 / 加载中」。
+   */
+  const fileName = typeof name === 'string' && name ? name : undefined
+  ops.writeRuntime(nodeId, { runState: uploadRunState('uploading', fileName) })
+  let persisted: { resourceId: string; url: string } | undefined
+  try {
+    // 字节先进资源库、拿回可用地址（createAudioOps.persistAudio 装配）；拿不到才回落 objectURL
+    persisted = await ops.persistAudio?.(picked, fileName)
+  } catch (err) {
+    ops.writeRuntime(nodeId, {
+      runState: failedRunState('上传失败：' + (err instanceof Error ? err.message : String(err)), '可以重新选择文件再试'),
+    })
+    return false
+  }
   const url = persisted?.url || transform.objectUrl(picked)
   if (!url) return false
+  ops.writeRuntime(nodeId, { runState: uploadRunState('loading', fileName) })
   return loadAudio(
     ops,
     nodeId,

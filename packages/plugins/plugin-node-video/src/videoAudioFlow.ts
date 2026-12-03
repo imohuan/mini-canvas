@@ -67,7 +67,14 @@ function createPendingAudioNode(ctx: Context, sourceId: string, label: string): 
   const data: Record<string, unknown> = {
     label,
     audioName: label,
-    runState: { status: 'running', label: '生成中', message: '后台提取音轨中…', startedAt: Date.now() },
+    runState: {
+      status: 'running',
+      /** 本地长任务：没有后台任务号，轮询器不要拿它去对账 */
+      local: true,
+      label: '生成中',
+      message: '后台提取音轨中…',
+      startedAt: Date.now(),
+    },
   }
   // 统一尺寸（用户 2026-11-14）：音频节点必须有自己的 size，布局/对齐/自动布局读的才是
   // 卡片真实尺寸。取音频类型此刻的 defaultSize（设置面板可能改过），与音频插件自己建节点同一条链。

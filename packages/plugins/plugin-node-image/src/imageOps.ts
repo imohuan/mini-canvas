@@ -27,6 +27,43 @@ import { placeAdjacent, toPixelRect, type Rect } from '@plume-canvas/canvas-rend
 import { cardSizePatch, readImageFitLimits, MIN_CARD_WIDTH, type ImageFitLimits } from './imageFit'
 import { expandImage, isExpandEffective, type ExpandBitmapIO } from './imageExpand'
 import { renderMaskBlob, renderResultBlob, type PaintStroke } from './imagePaint'
+import { uploadRunState, failedRunState } from '@plume-canvas/canvas-data'
+
+/** “加载中”这一帧（裁剪结果还没落盘时） */
+function uploadingToLoading(label: string): Record<string, unknown> {
+  return { status: 'running', local: true, label, message: '正在保存结果…', startedAt: Date.now() }
+}
+
+/**
+ * 图片类“生成”操作的统一起手：先建一个 image 占位节点 + 连线，带加载态。
+ * 与视频裁剪/剪辑、音频提取同一套（见 canvas-data 的 taskPlaceholder）。
+ */
+function createImagePlaceholder(
+  ctx: ImageOpsContext,
+  sourceId: string,
+  label: string,
+): { id: string; label: string } | null {
+  const source = ctx.listNodes?.()?.find((n) => n.id === sourceId)
+  if (!source) return null
+  const nodes = ctx.listNodes?.() ?? []
+  const size = { w: 320, h: 240 }
+  const rectOf = (n: (typeof nodes)[number]) => ({
+    id: n.id, x: n.position.x, y: n.position.y, w: n.size?.w ?? size.w, h: n.size?.h ?? size.h,
+  })
+  const position = placeAdjacent({ size, source: rectOf(source), obstacles: nodes.map(rectOf), gap: CROP_NODE_GAP })
+  const cropLabel = nextCropLabel(nodes.map((n) => ({ type: n.type, data: n.data ?? {} })))
+  const data: Record<string, unknown> = {
+    label: cropLabel,
+    imageName: cropLabel,
+    runState: { status: 'running', local: true, label, message: '正在处理图片…', startedAt: Date.now() },
+  }
+  /*
+   * 占位节点 + 连线走 createNodeWithEdge：内核同一事务内建节点并连边，一次撤销退干净。
+   * 尺寸不在这里写（写尺寸会多一条历史），占位先按类型默认大小，结果出来再定大小。
+   */
+  const created = ctx.createNodeWithEdge?.('image', position, data, sourceId, 'targetToNew')
+  return typeof created === 'string' && created.length > 0 ? { id: created, label: cropLabel } : null
+}
 
 /** 操作所需的读/写句柄（组件与命令各备一份，实现只写一遍） */
 export interface ImageOpsContext {
@@ -38,6 +75,8 @@ export interface ImageOpsContext {
    *   否则一次换图会记两条撤销记录（用户按一次撤销只退半步）。
    */
   write(nodeId: string, data: Record<string, unknown>, size?: { w: number; h: number }): void
+  /** 写运行态（上传/加载进度）：落盘但不进撤销栈 */
+  writeRuntime?(nodeId: string, data: Record<string, unknown>): void
   /**
    * 写**派生尺寸**（图片加载后按 naturalWidth/naturalHeight 自动补卡片尺寸）：
    * 落盘但不进撤销栈。
@@ -57,6 +96,8 @@ export interface ImageOpsContext {
   /** 当前全部节点（找"把它摆在谁左边"时用）；未注入返回 [] */
   listNodes?(): Array<{ id: string; type: string; position: { x: number; y: number }; data?: Record<string, unknown>; size?: { w: number; h: number } }>
   /** 当前全部边（"加素材"要按输入口容量挤最老一条时需要）；未注入返回 [] */
+  /** 取服务（选中态：占位节点建好后立刻选中，加载层才会显示） */
+  tryGet?<T>(name: string): T | undefined
  /**
   * 在一个事务里同时建节点 + 连边（"加素材"必须原子：只能一次 undo）。
   * 未注入时返回 null（调用方据此判断"这个宿主不具备加素材能力"）。
@@ -69,6 +110,8 @@ export interface ImageOpsContext {
    data: Record<string, unknown>,
    target: string,
   edgeDirection?: "newToTarget" | "targetToNew",
+  /** 新节点尺寸（占位节点先按最终卡片大小出现，加载层不会被拉伸） */
+  size?: { w: number; h: number },
  ): string | null
   /**
    * 把一个图片 Blob 存进宿主**资源库**（浏览器里是 IndexedDB）。
@@ -94,6 +137,8 @@ export interface ImageOpsContext {
   transaction?<T>(reason: string, fn: (tx: {
     createNode(type: string, position: { x: number; y: number }, data?: Record<string, unknown>): string
     connectEdge(input: { source: string; target: string; sourceHandle?: string; targetHandle?: string }): { edgeId: string; status: string }
+    updateNode?(id: string, patch: { size?: { w: number; h: number } }): void
+    removeNodes?(ids: string[]): number
   }) => T): T | null
 }
 
@@ -156,6 +201,8 @@ export function createImageOps(svc: ServiceGetter): ImageOpsContext {
   /** 事务里可用的写句柄（建节点 / 连边） */
   interface TxLike {
     createNode(type: string, position: { x: number; y: number }, data?: Record<string, unknown>): string
+    /** 建完立刻写尺寸（占位节点先按最终大小出现） */
+    updateNode?(id: string, patch: { size?: { w: number; h: number } }): void
     addEdge(input: { source: string; target: string }): string
     /** 统一入口：校验 + 满额挤出 + 落边（与 graph.connectEdge 同一实现） */
     connectEdge(input: { source: string; target: string; sourceHandle?: string; targetHandle?: string }): { edgeId: string; status: string }
@@ -214,12 +261,14 @@ export function createImageOps(svc: ServiceGetter): ImageOpsContext {
     },
     fitLimits: () => readImageFitLimits(svc),
     listNodes: () => (doc()?.getNodes() ?? []).map((n) => ({ id: n.id, type: n.type, position: n.position, data: n.data, size: (n as { size?: { w: number; h: number } }).size })),
-    createNodeWithEdge: (type, position, data, target, edgeDirection = 'newToTarget') => {
+    createNodeWithEdge: (type, position, data, target, edgeDirection = 'newToTarget', size) => {
       const g = doc()
       if (!g) return null
       try {
         return g.transaction('add-image-source', (tx) => {
           const id = tx.createNode(type, position, data)
+          // 占位节点先按最终卡片大小出现（加载层不会被默认尺寸拉伸）
+          if (size && size.w > 0 && size.h > 0) tx.updateNode?.(id, { size })
           // 挤出/校验统一走 connectEdge（节点先建，再连边——满额会自动挤掉最老一条）
           // 方向由调用方声明：加素材 = 新节点是上游；裁剪出图 = 原图（target）是上游
           tx.connectEdge(
@@ -336,9 +385,24 @@ export async function uploadImage(
   const current = ctx.read(nodeId)
   if (!current) return false
   if (!ctx.persistImage) return false
-  // 先登记字节（拿到 objectURL 才能量尺寸），再写回；任何一步失败都放弃，不留半截数据
-  const persisted = await ctx.persistImage(file)
+  /*
+   * 上传分两段（用户 2026-12-03）：① 把字节交给资源库（上传）；② 读这个地址拿尺寸（加载）。
+   * 以前只有第二段有反馈，大图上传时界面完全不动。现在两段都写进 runState，
+   * 全局加载层（节点壳）照常显示，不需要图片插件自己画进度条。
+   */
+  const fileName = typeof (file as File).name === 'string' ? (file as File).name : undefined
+  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('uploading', fileName) })
+  let persisted: { resourceId: string; url: string } | undefined
+  try {
+    persisted = await ctx.persistImage(file)
+  } catch (err) {
+    ctx.writeRuntime?.(nodeId, {
+      runState: failedRunState('上传失败：' + (err instanceof Error ? err.message : String(err)), '可以重新选择文件再试'),
+    })
+    return false
+  }
   if (!persisted) return false
+  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('loading', fileName) })
   const size = await transform.readImageSize(persisted.url)
   // 唯一出口：resourceId 是主字段；迁移期同时写显示地址（见 imageSourceFields 注释）
   const patch: Record<string, unknown> = imageSourceFields(persisted.resourceId, persisted.url)
@@ -350,6 +414,9 @@ export async function uploadImage(
     patch.imageHeight = size.height
   }
   // 尺寸与 data 同一次写回（一次撤销退干净）；size 拿不到时 writeImageData 会自动跳过尺寸
+  // 清掉上传态的 runState：否则“上传中”的遮罩会一直盖在已经成功的图上
+  /* 上传成功：用 updateNodeRuntime 把 runState 整块换掉，避免浅合并留下旧的“上传中” */
+  ctx.writeRuntime?.(nodeId, { runState: { status: 'done', progress: 100 } })
   writeImageData(ctx, nodeId, { ...current, ...patch }, size?.width, size?.height)
   return true
 }
@@ -374,30 +441,40 @@ export async function cropImage(
   if (!sourceUrl) return false
   const pixels = toPixelRect(rect)
   if (pixels.width <= 0 || pixels.height <= 0) return false
+  /*
+   * 先出占位节点，再算结果（用户口径 2026-12-03：生成类统一“新节点 + 加载态”）。
+   * 以前是等图片处理完才建节点，大图裁剪时界面什么都不显示。
+   */
+  const placeholder = createImagePlaceholder(ctx, nodeId, '裁剪中')
+  if (!placeholder) return false
+  const select = ctx.tryGet?.<{ set(ids: Iterable<string>): void }>('selection')
+  if (select) select.set([placeholder.id])
   const result = await transform.cropToBlob(sourceUrl, pixels, data.imageWidth ?? 0, data.imageHeight ?? 0)
-  if (!result) return false
-  if (!ctx.persistImage) return false
+  if (!result) {
+    ctx.writeRuntime?.(placeholder.id, { runState: failedRunState('裁剪失败（图片读取或画布环境不支持）', '可以换个图片再试') })
+    return false
+  }
+  if (!ctx.persistImage) {
+    ctx.writeRuntime?.(placeholder.id, { runState: failedRunState('裁剪失败：没有资源库', '请检查后台连接后再试') })
+    return false
+  }
+  ctx.writeRuntime?.(placeholder.id, { runState: uploadingToLoading('加载裁剪结果') })
   const persisted = await ctx.persistImage(result.blob)
-  if (!persisted) return false
-
-  // 定位：原图右边缘 + 间隔（CROP_NODE_GAP）。多个裁剪结果会往右排开，不叠在原图上
-  const source = ctx.listNodes?.()?.find((n) => n.id === nodeId)
-  const position = placeAcrossSource(ctx, nodeId, source, { w: result.width, h: result.height }, CROP_NODE_GAP)
-  // 名字：扫当前画布所有 image 节点里"裁剪 N"的 N，取最大值+1（撤销/删中间节点后也不撞名）
-  const label = nextCropLabel(
-    (ctx.listNodes?.() ?? []).map((n) => ({ type: n.type, data: n.data ?? {} })),
-  )
+  if (!persisted) {
+    ctx.writeRuntime?.(placeholder.id, { runState: failedRunState('裁剪结果保存失败', '可以重试一次') })
+    return false
+  }
   const cropData: Record<string, unknown> = {
-    label,
     ...imageSourceFields(persisted.resourceId, persisted.url),
     imageWidth: result.width,
     imageHeight: result.height,
-    imageName: label,
+    imageName: placeholder.label,
   }
-    // 原子性/校验/连边统一交给 createNodeWithEdge（内部 graph.transaction：一次撤销退干净）
-  // 原图是上游、裁剪结果是下游（用户拖线方向：从原图拉到空白处出新图）
-  const newId = ctx.createNodeWithEdge?.('image', position, cropData, nodeId, 'targetToNew')
-  return typeof newId === 'string' && newId.length > 0
+  /* 结果写进**同一个占位节点**：节点早已出现，这里只补资源与尺寸（一次撤销退干净） */
+  const merged = { ...(ctx.read(placeholder.id) ?? {}), ...cropData }
+  writeImageData(ctx, placeholder.id, merged, result.width, result.height)
+  ctx.writeRuntime?.(placeholder.id, { runState: { status: 'done', progress: 100 } })
+  return true
 }
 
 /**
@@ -413,11 +490,22 @@ export async function rotateImage(
   const current = ctx.read(nodeId)
   const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : asImageData(current).url
   if (!sourceUrl) return false
+  /* 旋转也是“生成类”：先给节点挂加载态，算完再换图（用户口径 2026-12-03） */
+  ctx.writeRuntime?.(nodeId, { runState: { status: 'running', local: true, label: '处理中', message: '正在旋转图片…', startedAt: Date.now() } })
   const result = await transform.rotateToBlob(sourceUrl, 90)
-  if (!result) return false
-  if (!ctx.persistImage) return false
+  if (!result) {
+    ctx.writeRuntime?.(nodeId, { runState: failedRunState('旋转失败（图片读取或画布环境不支持）', '可以换个图片再试') })
+    return false
+  }
+  if (!ctx.persistImage) {
+    ctx.writeRuntime?.(nodeId, { runState: failedRunState('旋转失败：没有资源库', '请检查后台连接后再试') })
+    return false
+  }
   const persisted = await ctx.persistImage(result.blob)
-  if (!persisted) return false
+  if (!persisted) {
+    ctx.writeRuntime?.(nodeId, { runState: failedRunState('旋转结果保存失败', '可以重试一次') })
+    return false
+  }
   // 90°/270° 宽高互换 → 卡片跟着新比例重算（旋转也该"节点宽高跟图片一致"）
   writeImageData(ctx, nodeId, {
     ...ctx.read(nodeId),
@@ -426,6 +514,7 @@ export async function rotateImage(
     imageHeight: result.height,
     imageSize: undefined,
   }, result.width, result.height)
+  ctx.writeRuntime?.(nodeId, { runState: { status: 'done', progress: 100 } })
   return true
 }
 

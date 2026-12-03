@@ -29,6 +29,7 @@ import { clampClipRange, MIN_CLIP_DURATION } from './videoClip'
 import { resolveVideoSrc } from './videoRefs'
 import { mediaCapabilityOf, placeAdjacent, toPixelRect, type Rect } from '@plume-canvas/canvas-render'
 import type { Services } from '@plume-canvas/plugin-sdk'
+import { uploadRunState, failedRunState } from '@plume-canvas/canvas-data'
 
 /** 操作所需的读/写句柄（组件与命令各备一份，实现只写一遍） */
 export interface VideoOpsContext {
@@ -521,6 +522,8 @@ export async function loadVideo(
   }
   // 全新的画面：裁剪框与剪辑范围都属于上一段视频，一并清掉（dataUnset 才真的删得掉键）
   writeVideoData(ctx, nodeId, { ...(ctx.read(nodeId) ?? {}), ...patch }, ['cropRect', 'clipStart', 'clipEnd'])
+  /* 上传/加载结束：清掉“上传中 / 加载中”的整块 runState */
+  ctx.writeRuntime?.(nodeId, { runState: { status: 'done', progress: 100 } })
   return true
 }
 
@@ -550,10 +553,25 @@ export async function uploadVideo(
   const picked = file ?? (await transform.pickFile())
   if (!picked) return false
   const name = (picked as File).name
-  // 字节先进资源库、拿回可用地址（createVideoOps.persistVideo 装配）；拿不到才回落 objectURL
-  const persisted = await ctx.persistVideo?.(picked, typeof name === 'string' && name ? name : undefined)
+  /*
+   * 上传分两段（用户 2026-12-03）：① 把字节交给资源库；② 读这个地址拿宽高与时长。
+   * 两段都写 runState，节点壳的全局加载层会给出「上传中 / 加载中」的反馈。
+   */
+  const fileName = typeof name === 'string' && name ? name : undefined
+  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('uploading', fileName) })
+  let persisted: { resourceId: string; url: string } | undefined
+  try {
+    // 字节先进资源库、拿回可用地址（createVideoOps.persistVideo 装配）；拿不到才回落 objectURL
+    persisted = await ctx.persistVideo?.(picked, fileName)
+  } catch (err) {
+    ctx.writeRuntime?.(nodeId, {
+      runState: failedRunState('上传失败：' + (err instanceof Error ? err.message : String(err)), '可以重新选择文件再试'),
+    })
+    return false
+  }
   const url = persisted?.url || transform.objectUrl(picked)
   if (!url) return false
+  ctx.writeRuntime?.(nodeId, { runState: uploadRunState('loading', fileName) })
   return loadVideo(
     ctx,
     nodeId,
@@ -780,6 +798,8 @@ export function createPendingVideoNode(
     videoName: label,
     runState: {
       status: 'running',
+      /* 本地长任务（一次 HTTP 等结果）：没有后台任务号，轮询器不要对账 */
+      local: true,
       label: '生成中',
       message: opts.kind === 'crop' ? '后台裁剪中…' : '后台剪辑中…',
       startedAt: Date.now(),

@@ -86,9 +86,13 @@ describe('audioOps · 载入音频', () => {
     expect(table.n1.audioName).toBe('a.mp3')
     expect(table.n1.audioDuration).toBe(12.5)
     expect(isValidWaveform(table.n1.audioWaveform)).toBe(true)
-    // 音频信息（进历史）与波形（派生，不进历史）各写一次，不多写
+    /*
+     * 音频信息（进历史）与波形（派生，不进历史）各写一次；
+     * 结束时会再写一次 runState=done 清掉「加载中」遮罩（用户 2026-12-03），所以运行态是两次。
+     */
     expect(writes).toHaveLength(1)
-    expect(runtimeWrites).toHaveLength(1)
+    expect(runtimeWrites).toHaveLength(2)
+    expect((table.n1.runState as { status?: string }).status).toBe('done')
   })
 
   it('解码失败时落确定性回落波形（同地址同形状），而不是留空白', async () => {
@@ -192,6 +196,21 @@ describe('audioOps · 波形与时长只补一次', () => {
 })
 
 describe('audioOps · 上传与重分析', () => {
+  it('上传分两段：先“上传中”，再“加载中”，最后清掉加载态', async () => {
+    const frames: Array<Record<string, unknown>> = []
+    const { ops, table } = fakeOps(
+      { n1: {} },
+      { persistAudio: async () => ({ resourceId: 'res-1', url: 'blob:resolved-res-1' }) },
+    )
+    const base = ops.writeRuntime
+    ops.writeRuntime = (id: string, data: Record<string, unknown>) => {
+      if (data.runState) frames.push(data.runState as Record<string, unknown>)
+      base(id, data)
+    }
+    await uploadAudio(ops, 'n1', { name: 'voice.mp3', size: 1024 } as unknown as Blob, fakeTransform().transform)
+    expect(frames.map((f) => f.label)).toEqual(['上传中', '加载中', undefined])
+    expect((table.n1.runState as { status?: string }).status).toBe('done')
+  })
   it('有资源库时节点里写 resolve 出来的地址（不是 blob: 临时地址）+ 文件名写进 audioName', async () => {
     const { ops, table } = fakeOps(
       { n1: {} },

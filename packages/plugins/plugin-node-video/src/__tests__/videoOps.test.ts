@@ -205,6 +205,19 @@ describe('loadVideo：载入视频', () => {
 })
 
 describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
+  it('上传分两段：先“上传中”，再“加载中”，成功后清掉加载态', async () => {
+    const id = makeNode(env.nodeStore)
+    const ops = createVideoOps(env.ctx)
+    const frames: Array<Record<string, unknown>> = []
+    const base = ops.writeRuntime
+    ops.writeRuntime = (nodeId: string, data: Record<string, unknown>) => {
+      if (data.runState) frames.push(data.runState as Record<string, unknown>)
+      base?.(nodeId, data)
+    }
+    await uploadVideo(ops, id, new File(['x'], 'clip.mp4', { type: 'video/mp4' }), fakeTransform())
+    expect(frames.map((f) => f.label)).toEqual(['上传中', '加载中', undefined])
+    expect((env.nodeStore.getNode(id)!.data.runState as { status?: string }).status).toBe('done')
+  })
   it('有资源库时节点里写 resolve 出来的地址（不是 blob: 临时地址），文件信息一次写完', async () => {
     const id = makeNode(env.nodeStore)
     const ops = createVideoOps(env.ctx)

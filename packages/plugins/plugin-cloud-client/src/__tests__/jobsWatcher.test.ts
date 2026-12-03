@@ -293,6 +293,23 @@ describe('jobsWatcher：一条定时器管整张画布', () => {
     expect(h.runtime[0]!.data.runState).toMatchObject({ status: 'error' })
   })
 
+  it('本地长任务（local / uploadPhase）永远不按“任务丢失”判失败', async () => {
+    /*
+     * 用户 2026-12-03 线上：提取音频一直转、最后报“上次的任务已经不在后台了”。
+     * 裁剪 / 提取音频是一次 HTTP 等结果，没有后台任务号；这类占位节点必须跳过对账，
+     * 由它自己的 Promise 写终态。
+     */
+    const old = Date.now() - 10 * 60_000
+    const nodes = [
+      node({ taskId: '', data: { runState: { status: 'running', local: true, startedAt: old } } }),
+      node({ nodeId: 'n2', taskId: '', data: { runState: { status: 'running', uploadPhase: 'uploading', startedAt: old } } }),
+    ]
+    const h = harness(nodes)
+    await createJobsWatcher(h.deps).tick()
+    expect(h.runtime).toHaveLength(0)
+    expect(h.calls).toHaveLength(0)
+  })
+
   it('页面不可见时跳过（不白问）', async () => {
     const h = harness([node()])
     await createJobsWatcher({ ...h.deps, visible: () => false }).tick()

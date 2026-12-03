@@ -218,6 +218,16 @@ export function createJobsWatcher(deps: JobsWatcherDeps): JobsWatcher {
         withId.push(n)
         continue
       }
+    /*
+     * 本地长任务不归任务表管（用户 2026-12-03 报的「提取音频一直转、最后说过期」）。
+     *
+     * 裁剪/剪辑/抽音轨这类操作是一次 HTTP 请求一直等到后台返回，**没有后台任务号**；
+     * 占位节点上只有 runState.running。以前这里把它当成「提交后任务号迟迟没回来」，
+     * 宽限期一过就判失败。现在由发起方显式标记：runState.local === true / 带 uploadPhase，
+     * 这类节点跳过对账，由它自己的 Promise 写终态。
+     */
+    const state = n.data?.runState as { local?: unknown; uploadPhase?: unknown } | undefined
+    if (state?.local === true || typeof state?.uploadPhase === 'string') continue
       const startedAt = Number((n.data?.runState as { startedAt?: unknown } | undefined)?.startedAt ?? 0)
       if (startedAt > 0 && t - startedAt <= graceMs) continue
       deps.writeRuntime(n.nodeId, {

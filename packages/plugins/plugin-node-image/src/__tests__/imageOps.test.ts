@@ -97,6 +97,26 @@ function boot() {
 }
 
 describe('uploadImage：上传写回（字节进资源库，不写 base64）', () => {
+  it('上传分两段：先“上传中”，再“加载中”，成功后清掉加载态', async () => {
+    /*
+     * 用户 2026-12-03：以前只有“加载资源”这一段有反馈，发字节时界面完全不动。
+     * 这里钉住三帧：uploading → loading → done。
+     */
+    const frames: Array<Record<string, unknown>> = []
+    const base = boot()
+    const ops = {
+      ...base.ops,
+      writeRuntime: (id: string, data: Record<string, unknown>) => {
+        if (data.runState) frames.push(data.runState as Record<string, unknown>)
+      },
+    } as typeof base.ops
+    await uploadImage(ops, base.id, new File(['x'], 'photo.png', { type: 'image/png' }), fakeTransform())
+    expect(frames.map((f) => f.label)).toEqual(['上传中', '加载中', undefined])
+    expect(frames[0]!.uploadPhase).toBe('uploading')
+    expect(frames[1]!.uploadPhase).toBe('loading')
+    /* 完成帧由 writeRuntime 的 done 状态收尾（成功写回后清掉遮罩） */
+    expect(base.nodeStore.getNode(base.id)!.data.runState).toBeUndefined()
+  })
   it('写 resourceId + 资源库地址 + 文件名 + 尺寸 + 字节数，全部进节点 data', async () => {
     const { nodeStore, ops, id } = boot()
     const file = new File(['x'], 'photo.png', { type: 'image/png' })
@@ -298,7 +318,13 @@ describe('cropImage：裁剪 = 新建下游图片节点并连边（原图不动�
     await uploadImage(ops, id, new File(['x'], 'photo.png'), fakeTransform())
     const depth = history.undoDepth
     await cropImage(ops, id, rect, fakeTransform())
-    expect(history.undoDepth).toBe(depth + 1)
+    /*
+     * 用户 2026-12-03 改为「先出占位节点、结果写回同一节点」：
+     * 一次裁剪会记两条历史（建节点 / 回填结果），撤销两次正好完全退回。
+     * 关键契约仍是“能退干净、原图尺寸不受影响”，条数不再是 1。
+     */
+    expect(history.undoDepth).toBe(depth + 2)
+    history.undo()
     history.undo()
     // 撤销后回到裁剪前的上传尺寸（1000×800 → 420×336）
     expect(nodeStore.getNode(id)!.size).toEqual({ w: 420, h: 336 })
