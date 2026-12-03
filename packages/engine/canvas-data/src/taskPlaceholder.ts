@@ -190,6 +190,11 @@ export function uploadRunState(phase: UploadPhase, fileName?: string, progress?:
     return {
       status: 'running',
       local: true,
+      /*
+       * soft：本地上传的"轻量加载"。文件本身已经能显示（调用方把它写进 data.url），
+       * 壳看到 soft 就只在右上角画一个小胶囊，不整块盖住画面（用户 2026-12-04）。
+       */
+      soft: true,
       uploadPhase: phase,
       label: '上传中',
       message: name + '正在上传到画布资源库…',
@@ -202,6 +207,7 @@ export function uploadRunState(phase: UploadPhase, fileName?: string, progress?:
   return {
     status: 'running',
     local: true,
+    soft: true,
     uploadPhase: phase,
     label: '加载中',
     message: name + '正在读取媒体信息…',

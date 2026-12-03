@@ -27,9 +27,22 @@ export interface NodeRunState {
   actionId?: string
   /** 提交时间戳（ms；诊断用） */
   startedAt?: number
+  /**
+   * 轻量加载（用户 2026-12-04）：仍在跑，但画面**已经有东西可看** ——
+   * 本地上传先把文件本身画出来、粘贴先把节点贴出来再补资源。
+   * 节点壳据此只在右上角画一个小胶囊，不整块盖住内容（status 仍是 running）。
+   */
+  soft?: boolean
 }
 
-const STATUSES: ReadonlySet<string> = new Set(['idle', 'running', 'done', 'error'])
+/**
+ * 状态词表。
+ *
+ * 三个真实状态 + 一个**展示变体** `soft`（用户 2026-12-04）：soft 在本层内部
+ * 就是 running（进度、取消、轮询照旧），只是节点壳会把它画成右上角小胶囊 ——
+ * 归一时收敛成 running，后续所有判定都不用认识第四种"任务状态"。
+ */
+const STATUSES: ReadonlySet<string> = new Set(['idle', 'running', 'done', 'error', 'soft'])
 
 /** 收敛进度到 0-100（NaN/Infinity/越界全部夹回合法区间） */
 function clampProgress(v: unknown): number | undefined {
@@ -40,7 +53,8 @@ function clampProgress(v: unknown): number | undefined {
 /** 读节点 data 里的 runState 并归一：缺省 idle，非法值收敛而不是报错 */
 export function readRunState(data: Record<string, unknown> | undefined | null): NodeRunState {
   const raw = (data?.runState ?? {}) as Partial<NodeRunState>
-  const status = typeof raw.status === 'string' && STATUSES.has(raw.status) ? raw.status : 'idle'
+  const rawStatus = typeof raw.status === 'string' && STATUSES.has(raw.status) ? raw.status : 'idle'
+  const status: NodeRunState['status'] = rawStatus === 'soft' ? 'running' : rawStatus
   const out: NodeRunState = { status }
   const progress = clampProgress(raw.progress)
   if (progress !== undefined) out.progress = progress
@@ -51,6 +65,7 @@ export function readRunState(data: Record<string, unknown> | undefined | null): 
   if (typeof raw.taskId === 'string' && raw.taskId) out.taskId = raw.taskId
   if (typeof raw.actionId === 'string' && raw.actionId) out.actionId = raw.actionId
   if (typeof raw.startedAt === 'number' && Number.isFinite(raw.startedAt)) out.startedAt = raw.startedAt
+  if (raw.soft === true || rawStatus === 'soft') out.soft = true
   return out
 }
 

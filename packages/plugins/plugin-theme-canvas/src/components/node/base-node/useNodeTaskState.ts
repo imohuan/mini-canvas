@@ -16,9 +16,11 @@ export function useNodeTaskState(input: NodeTaskStateInput) {
   /** 三态：loading = 正在跑，error = 失败/暂停后整卡覆盖，ready = 正常 */
   const visualState = computed(() => readNodeVisualState({ data: input.data() }))
   const loading = computed(() => visualState.value === 'loading')
+  /** 轻量加载：内容能看，只差后台收尾（右上角小胶囊，见 NodeLoadingState 的 soft 形态） */
+  const soft = computed(() => visualState.value === 'soft')
   const failed = computed(() => visualState.value === 'error')
-  /** 卡上被覆盖层盖住（加载中或失败） */
-  const covered = computed(() => visualState.value !== 'ready')
+  /** 卡上被覆盖层盖住（加载中或失败）—— soft 不算盖住，它只占右上角 */
+  const covered = computed(() => !soft.value && visualState.value !== 'ready')
 
   const runState = computed(
     () => (input.data()?.runState ?? {}) as {
@@ -132,7 +134,7 @@ export function useNodeTaskState(input: NodeTaskStateInput) {
   })
 
   return {
-    visualState, loading, failed, covered, percent, message, label, reason, hint, startedAt,
+    visualState, loading, soft, failed, covered, percent, message, label, reason, hint, startedAt,
     stats, streaming, streamTail,
     displayValue, displaySuffix, displayText,
   }

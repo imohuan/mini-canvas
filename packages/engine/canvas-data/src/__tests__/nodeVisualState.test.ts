@@ -8,6 +8,22 @@ import { describe, expect, it } from 'vitest'
 import { isNodeCovered, readNodeVisualState } from '../nodeVisualState'
 
 describe('readNodeVisualState：三态', () => {
+  /*
+   * 第四种外观状态 soft（用户 2026-12-04）：仍在跑，但画面已经有东西可看。
+   * 本地上传 / 粘贴补资源都走它 —— 壳只画右上角小胶囊，不整块盖住。
+   */
+  it('running + soft → soft（仍算在跑，但不盖住内容）', () => {
+    const node = { data: { runState: { status: 'running', soft: true, label: '上传中' } } }
+    expect(readNodeVisualState(node)).toBe('soft')
+    // 不算"被覆盖"：内容照常可看、可拖、可 resize
+    expect(isNodeCovered(node)).toBe(false)
+  })
+
+  it('running 但没有 soft → 仍是整块加载（只有声明了才降级）', () => {
+    expect(readNodeVisualState({ data: { runState: { status: 'running' } } })).toBe('loading')
+    expect(isNodeCovered({ data: { runState: { status: 'running' } } })).toBe(true)
+  })
+
   it('running → 加载中', () => {
     expect(readNodeVisualState({ data: { runState: { status: 'running', progress: 42 } } })).toBe('loading')
   })

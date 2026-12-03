@@ -136,6 +136,7 @@ const { hideOverlays, hideSlotBars } = visibility
 const taskState = useNodeTaskState({ data: () => props.data })
 const {
   loading,
+  soft: softRunning,
   failed,
   covered,
   percent,
@@ -267,7 +268,7 @@ const {
  * 所以这里不读 hideOverlays / hideSlotBars / resizingThisNode —— 状态是数据，不是临时 UI。
  */
 const hasCustomStateOverlay = computed(() => stateOverlayRegions.value.length > 0)
-const showStateLayer = computed(() => hasCustomStateOverlay.value || covered.value)
+const showStateLayer = computed(() => hasCustomStateOverlay.value || covered.value || softRunning.value)
 
 /**
  * 全屏加载件：**加载中（或失败）就铺**，只有一种形态。
@@ -276,7 +277,26 @@ const showStateLayer = computed(() => hasCustomStateOverlay.value || covered.val
  * 之前这里按「有没有正文」切成两条 UI（全屏件 + 顶部小条），那是多画了一套；
  * 现在只保留全局加载件，流式内容与进度都由它自己渲染。
  */
-const showDefaultState = computed(() => !hasCustomStateOverlay.value && covered.value)
+const showDefaultState = computed(() => !hasCustomStateOverlay.value && (covered.value || softRunning.value))
+
+/**
+ * 这一帧该用**轻量角标**还是**整块遮罩**（用户 2026-12-04）。
+ *
+ * 判据只有一条：运行态里有没有本地预览地址（`previewUrl`），且还没失败。
+ * - 上传 / 粘贴：节点先把**本地资源**画出来（用户当场就能看到自己选的东西），
+ *   后台把字节传到资源库、换成持久地址。这期间画面是好的，再整块盖住反而看不清，
+ *   所以只留右上角一个小胶囊；
+ * - 生成类任务（文生图 / 视频 / 裁剪等）：本来就没有画面可看，照旧整块遮罩 + 进度。
+ *
+ * 为什么判据放在数据里而不是让插件各自决定：壳是唯一画加载层的地方（用户 2026-11-09
+ * 的口径：加载态是全局的），插件只需要在写 runState 时带上 `previewUrl`。
+ */
+/**
+ * 该用轻量角标还是整块遮罩：只看节点状态本身（用户 2026-12-04 —— 这是原生第四种状态，
+ * 不再让插件各自往 runState 里塞 `previewUrl` 之类的附加约定）。
+ * soft = 正在跑、但内容已经有东西可看 → 右上角小胶囊；其余照旧整块。
+ */
+const softLoading = computed(() => softRunning.value && !failed.value)
 
 const feedback = useNodeConnectionFeedback({
   ctx,
@@ -569,6 +589,7 @@ const {
       />
       <NodeLoadingState
         v-if="showDefaultState"
+        :variant="softLoading ? 'soft' : 'fill'"
         :tone="failed ? 'error' : 'loading'"
         :label="taskLabel"
         :percent="failed ? null : progressAsPercent"

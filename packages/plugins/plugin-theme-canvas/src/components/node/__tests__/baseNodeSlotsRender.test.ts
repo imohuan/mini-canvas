@@ -767,6 +767,36 @@ describe('resize 拖柄（用户要求：反缩放，屏幕大小恒定）', () 
   })
 
   /**
+   * 第四种外观状态 soft（用户 2026-12-04）：仍在跑，但内容已经能看。
+   *
+   * 期望：状态层在，但用的是**轻量形态**（is-soft，右上角小胶囊），
+   * 不是整块遮罩（那会把用户刚选的本地图盖住）。
+   */
+  it('★ soft 状态 → 只画右上角小胶囊（不是整块遮罩）', async () => {
+    const r = new NodeRegistry()
+    r.register('image', { in: ContentStub })
+    const html = await renderNode(
+      r,
+      { runState: { status: 'running', soft: true, label: '上传中', message: '正在上传…' } },
+      {},
+      { type: 'image' },
+    )
+    expect(html).toContain('v2-state-layer')
+    expect(html).toContain('is-soft')
+    expect(html).toContain('上传中')
+    /*
+     * 轻量形态**不渲染**整块底色 / 流光（模板里那两个 div 有 v-if，soft 分支下不产出）。
+     * 注意不能断言整段 HTML 里没有这些字样：样式是 scoped CSS，会一起内联进渲染结果。
+     */
+    /*
+     * ld-base / ld-fluid 是 NodeLoadingState 自己的子元素。SSR 会把子组件的 scoped CSS
+     * 连同**样式块里的字符串**一起内联进来，所以只能在"元素"层面断言（`<div class="ld-base"`）。
+     */
+    expect(html).not.toMatch(/<div class="ld-base"/)
+    expect(html).not.toMatch(/<div class="ld-fluid"/)
+  })
+
+  /**
    * 用户口径 2026-11-09：「文案应该由执行请求（即其他地方）自行配置，并且必须要提供对应的字段。」
    *
    * 壳不再替执行方写话术：状态词读 `runState.label`，失败原因读 `runState.reason`

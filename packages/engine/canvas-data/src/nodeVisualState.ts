@@ -14,8 +14,16 @@
  * 而壳只关心「卡上有没有盖着东西」。中间加一层三态，壳不必认识 running/done/idle 的区别。
  */
 
-/** 节点卡片的三种外观状态 */
-export type NodeVisualState = 'loading' | 'error' | 'ready'
+/**
+ * 节点卡片的外观状态。
+ *
+ * 前三种是用户 2026-11-09 定下的全局三态（失败 / 加载中 / 加载成功）。
+ * `soft` 是 2026-12-04 新增的第四种：**内容已经能看，只差后台收尾**
+ * （本地上传先把文件本身画出来、粘贴先把节点贴出来再补资源）。
+ * 它不是额外的插件行为 —— 壳原生就画它（右上角一个小胶囊），
+ * 插件只要在 runState 里声明 `soft: true` 即可。
+ */
+export type NodeVisualState = 'loading' | 'error' | 'ready' | 'soft'
 
 /** 与 nodeRunState 同口径的最小形状 */
 export interface NodeVisualStateLike {
@@ -32,12 +40,21 @@ export function readNodeVisualState(node: NodeVisualStateLike | undefined | null
   const data = node?.data as Record<string, unknown> | undefined | null
   const runState = data?.runState as { status?: unknown } | undefined | null
   const status = runState?.status
-  if (status === 'running') return 'loading'
+  if (status === 'running') {
+    // 轻量加载：仍在跑，但画面已经有东西可看（本地上传 / 粘贴补资源）
+    const soft = runState as { soft?: unknown } | undefined
+    return soft?.soft === true ? 'soft' : 'loading'
+  }
   if (status === 'error') return 'error'
   return 'ready'
 }
 
-/** 卡上是否盖着覆盖层（加载中或错误）—— 壳据此收起 resize 把手、放行覆盖层 */
+/**
+ * 卡上是否盖着覆盖层（加载中或错误）—— 壳据此收起 resize 把手、放行覆盖层。
+ *
+ * `soft` 不算盖住：它只在右上角画一个小胶囊，内容照常可看、可拖、可 resize。
+ */
 export function isNodeCovered(node: NodeVisualStateLike | undefined | null): boolean {
-  return readNodeVisualState(node) !== 'ready'
+  const state = readNodeVisualState(node)
+  return state === 'loading' || state === 'error'
 }

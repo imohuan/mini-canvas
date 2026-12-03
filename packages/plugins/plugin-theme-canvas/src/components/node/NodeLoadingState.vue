@@ -43,8 +43,11 @@ import { useCanvasRender } from '@plume-canvas/canvas-render'
 
 const props = withDefaults(
   defineProps<{
-    /** `fill` 盖满容器（默认）；`chip` 一行小胶囊（状态栏/按钮旁用） */
-    variant?: 'fill' | 'chip'
+    /**
+     * `fill` 盖满容器（默认）；`chip` 一行小胶囊（状态栏/按钮旁用）；
+     * `soft` 只有右上角一小块（"内容已经能看，只差后台收尾"时用，见下）
+     */
+    variant?: 'fill' | 'chip' | 'soft'
     /** 加载中 / 失败（失败只换文案与配色，不做第二套版式） */
     tone?: 'loading' | 'error'
     /** 卡片主题（跟随亮暗）还是视频画面（恒深色） */
@@ -283,11 +286,11 @@ onBeforeUnmount(() => {
     aria-live="polite"
     :aria-label="ariaLabel"
   >
-    <!-- ① 底色：不透明，把底下的内容完全盖住 -->
-    <div class="ld-base" aria-hidden="true" />
+    <!-- ① 底色：不透明，把底下的内容完全盖住（轻量形态不画：它只要右上角那一块） -->
+    <div v-if="variant !== 'soft'" class="ld-base" aria-hidden="true" />
     <!-- ② 流光层：3 个模糊光斑缓慢游走（亮/暗两套配色；视频画面恒深色）。
          失败态**不画**：任务已经失败，底下还在游动会让人以为「还在跑」（用户 2026-11-09）。 -->
-    <div v-if="tone !== 'error'" class="ld-fluid" aria-hidden="true">
+    <div v-if="tone !== 'error' && variant !== 'soft'" class="ld-fluid" aria-hidden="true">
       <span class="ld-blob ld-blob--1" />
       <span class="ld-blob ld-blob--2" />
       <span class="ld-blob ld-blob--3" />
@@ -301,6 +304,16 @@ onBeforeUnmount(() => {
       <span v-if="tailText" class="nls-chip-tail">…{{ tailText }}</span>
       <span v-if="progressLabel !== null" class="nls-chip-pct">{{ progressLabel }}</span>
       <span v-else-if="statsText" class="nls-chip-stats">{{ statsText }}</span>
+    </template>
+
+    <!-- 轻量形态：内容已经能看（本地预览 / 刚贴出来的节点），只差后台收尾 —— 不盖画面，
+         只在右上角放一个小胶囊。用户 2026-12-04：上传期间整块盖住反而看不清自己选的图。 -->
+    <template v-else-if="variant === 'soft'">
+      <div class="ld-soft-chip">
+        <i class="ld-dot" aria-hidden="true" />
+        <span class="ld-soft-label">{{ label || (tone === 'error' ? '处理失败' : '处理中') }}</span>
+        <span v-if="tone === 'error' && message" class="ld-soft-msg">{{ message }}</span>
+      </div>
     </template>
 
     <!-- 整块形态 -->
@@ -762,6 +775,73 @@ html.dark .nls-root.is-error {
    紧凑形态：一行小胶囊（状态栏里用）。
    同一套流光藏在字后面，不铺不透明整块 —— 底下的画面/面板仍然看得见。
    ============================================================ */
+
+/* —— 轻量形态（variant="soft"）——
+   只画右上角一个小胶囊：内容已经能看，这里只说明"后台还在收尾"。
+   不铺底色、不挡画面、不接指针 —— 用户 2026-12-04 的口径：
+   本地资源当场就能显示，加载只该占角落那一点。 */
+.nls-root.is-soft {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  /* 必须显式改成横向：基础样式是 column，在 column 下 align-items:flex-start 是“靠左”、
+     justify-content:flex-end 是“靠下”，胶囊会跑到左下角（实测踩到）。 */
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 8px;
+  background: none;
+  animation: none;
+  overflow: visible;
+  pointer-events: none;
+}
+.nls-root.is-soft .ld-base,
+.nls-root.is-soft .ld-fluid {
+  display: none;
+}
+
+.ld-soft-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-panel, #fff) 88%, transparent);
+  border: 1px solid var(--ui-line, rgb(0 0 0 / 0.08));
+  box-shadow: 0 2px 8px var(--ui-shadow-sm, rgb(0 0 0 / 0.12));
+  backdrop-filter: blur(6px);
+  color: var(--nls-state);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+html.dark .ld-soft-chip {
+  background: color-mix(in srgb, var(--ui-panel, #1b1b1b) 88%, transparent);
+  border-color: var(--ui-line, rgb(255 255 255 / 0.12));
+  color: var(--nls-prompt);
+}
+.nls-root.is-soft.is-error .ld-soft-chip {
+  color: var(--ui-danger, #ef4444);
+  border-color: color-mix(in srgb, var(--ui-danger, #ef4444) 35%, transparent);
+}
+/* 失败态的点不闪：与整块形态同一条规矩（一闪一闪等于还在跑） */
+.nls-root.is-soft.is-error .ld-dot {
+  animation: none;
+  background: var(--ui-danger, #ef4444);
+}
+.ld-soft-label {
+  flex: none;
+}
+.ld-soft-msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nls-prompt);
+  font-weight: 500;
+}
+
 .nls-root.is-chip {
   position: relative;
   inset: auto;
