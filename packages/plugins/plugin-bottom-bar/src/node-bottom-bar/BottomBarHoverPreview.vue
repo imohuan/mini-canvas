@@ -93,6 +93,20 @@ const Button = useUiComponent('Button')
         class="nb-hover-preview-issue"
         :class="{ 'is-warn': previewIssue.level === 'warn' }"
       >
+        <!-- 图标用内联 SVG（用户 2026-12-03）：不用打出来的符号，也不用 CSS 画 -->
+        <svg
+          class="nb-hover-preview-issue-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9.2" />
+          <line x1="12" y1="7.4" x2="12" y2="13" />
+          <circle cx="12" cy="16.4" r="1" fill="currentColor" stroke="none" />
+        </svg>
         {{ previewIssue.text }}
       </p>
     </div>

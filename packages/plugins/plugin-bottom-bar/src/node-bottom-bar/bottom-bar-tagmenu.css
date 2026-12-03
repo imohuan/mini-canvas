@@ -148,35 +148,28 @@
 .nb-hover-preview-issue {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 5px;
   margin: 0;
-  padding: 6px 9px 7px;
-  font-size: 11px;
-  line-height: 1.5;
+  padding: 5px 8px 6px;
+  /* 说明文字比正文小一档：悬停时是辅助信息，不该抢图（用户 2026-12-03） */
+  font-size: 10px;
+  line-height: 1.45;
   font-weight: 500;
   color: var(--ui-danger, #ef4444);
-  background: color-mix(in srgb, var(--ui-danger, #ef4444) 12%, var(--ui-panel, #fff));
-  border-top: 1px solid color-mix(in srgb, var(--ui-danger, #ef4444) 30%, transparent);
+  background: color-mix(in srgb, var(--ui-danger, #ef4444) 9%, var(--ui-panel, #fff));
+  border-top: 1px solid color-mix(in srgb, var(--ui-danger, #ef4444) 22%, transparent);
 }
-/* 左侧感叹号：与卡片上那颗用同一套符号语言 */
-.nb-hover-preview-issue::before {
-  content: '';
+/** 左侧图标（用户 2026-12-03）：要的是**图标**，不是打出来的符号。 */
+.nb-hover-preview-issue-icon {
   flex: none;
-  width: 12px;
-  height: 12px;
-  margin-top: 2px;
-  border-radius: 999px;
-  background-color: var(--ui-danger, #ef4444);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M11 4h2v11h-2zM11 17h2v3h-2z'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M11 4h2v11h-2zM11 17h2v3h-2z'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+  width: 10px;
+  height: 10px;
+  margin-top: 1px;
 }
 .nb-hover-preview-issue.is-warn {
   color: var(--ui-warn, #b45309);
-  background: color-mix(in srgb, var(--ui-warn, #b45309) 12%, var(--ui-panel, #fff));
-  border-top-color: color-mix(in srgb, var(--ui-warn, #b45309) 30%, transparent);
-}
-.nb-hover-preview-issue.is-warn::before {
-  background-color: var(--ui-warn, #b45309);
+  background: color-mix(in srgb, var(--ui-warn, #b45309) 9%, var(--ui-panel, #fff));
+  border-top-color: color-mix(in srgb, var(--ui-warn, #b45309) 22%, transparent);
 }
 /**
  * hover 预览里的「全屏」按钮（用户 2026-11-06）。
