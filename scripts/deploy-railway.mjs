@@ -165,7 +165,11 @@ if (fresh) {
 if (fromSource) {
   run('railway', ['redeploy', '--service', service, '--from-source', '--yes'])
 } else {
-  run('railway', ['up', '--service', service, '--detach', '--message', 'deploy ' + dockerVersion])
+  /*
+   * message 里不要带空格：Windows 走 shell 启动 railway 时，带空格的参数会被拆成两个，
+   * railway 把后半段当成本地文件名（实测报 "IO error for operation on 0.1.39"）。
+   */
+  run('railway', ['up', '--service', service, '--detach', '--message', 'deploy-' + dockerVersion])
 }
 
 console.log('\n部署已提交。查看进度：railway logs')
