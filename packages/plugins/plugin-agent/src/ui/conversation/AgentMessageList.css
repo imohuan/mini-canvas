@@ -417,7 +417,8 @@
   white-space: nowrap;
   font-size: 12px;
   font-weight: 500;
-  line-height: 1;
+  /* 与输入框那颗同一条：行高 1 会把下划线裁掉（用户 2026-12-03） */
+  line-height: 16px;
   color: var(--ui-ink, #f7f7f7);
 }
 

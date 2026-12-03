@@ -31,7 +31,11 @@ export function applyFavorites(ctx: ServerCtx): void {
       '同名文件已存在时不会覆盖，自动加 " (2)" 这样的后缀（旧那份是用户的保命符）。' +
       '想同时收进资产库（之后能从左侧资源库拖到别的画布）就再调 canvas_ui_package。' +
       '前提：这个节点得有界面内容（先 canvas_ui_write）。',
-    input: { canvasId: 'string', nodeId: 'string', name: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '要导出的可视化节点 id' },
+      name: { type: 'string', description: '导出文件名（省略 = 用节点标题）' },
+    },
     required: ['nodeId'],
     handler: async (args) => {
       const picked = await uiNodeOf(ctx, args)
@@ -89,12 +93,12 @@ export function applyFavorites(ctx: ServerCtx): void {
     //    string / number / boolean（见 serverFramework/mcp.ts 的说明），数组传不进来 ——
     //    写成字符串是这套朴素 schema 下唯一能让复杂结构过关的形态（与 canvas_fn_call 的 argsJson 同一条）。
     input: {
-      canvasId: 'string',
-      nodeId: 'string',
-      what: 'string',
-      effect: 'string',
-      inputsJson: 'string',
-      outputsJson: 'string',
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '要写说明书的可视化节点 id' },
+      what: { type: 'string', description: '它做什么（一句话）' },
+      effect: { type: 'string', description: '用户点开/操作后看到什么效果' },
+      inputsJson: { type: 'string', description: '输入参数的 JSON 数组（省略 = 无）' },
+      outputsJson: { type: 'string', description: '输出或影响的 JSON 描述（省略 = 无）' },
     },
     required: ['nodeId', 'what'],
     handler: async (args) => {
@@ -135,7 +139,9 @@ export function applyFavorites(ctx: ServerCtx): void {
       '（做什么 / 效果 / 输入 / 输出）与包里的脚本清单。' +
       '用它来回答「有哪些收藏的节点可以复用」，或者照着挑一个用 canvas_ui_add_favorite 建到画布上。' +
       'keyword 可以按名字 / 说明过滤。',
-    input: { keyword: 'string' },
+    input: {
+      keyword: { type: 'string', description: '按名字/说明筛选（省略 = 全部）' },
+    },
     handler: async (args) => {
       const store = ctx.tryGet<AssetStoreLike>('assetStore')
       if (!store || typeof store.list !== 'function') return { ok: false, error: '宿主没有资产服务，读不了收藏' }
@@ -191,7 +197,13 @@ export function applyFavorites(ctx: ServerCtx): void {
       '建之前会先把包里的脚本写到服务器（有同名不同内容的脚本就整包升版本，不动本机已有的），' +
       '然后把节点数据（含界面与依赖声明）还原到画布上。' +
       '返回建出来的 nodeId —— 之后就能用 canvas_ui_read / canvas_ui_write 改它。',
-    input: { url: 'string', name: 'string', canvasId: 'string', positionX: 'number', positionY: 'number' },
+    input: {
+      url: { type: 'string', description: '资产地址（canvas_ui_favorites 返回的 url）' },
+      name: { type: 'string', description: '包名（与 url 二选一）' },
+      canvasId: { type: 'string', description: '建到哪张画布（省略 = default）' },
+      positionX: { type: 'number', description: '节点横坐标（省略 = 自动摆位）' },
+      positionY: { type: 'number', description: '节点纵坐标（省略 = 自动摆位）' },
+    },
     handler: async (args) => {
       const store = ctx.tryGet<AssetStoreLike>('assetStore')
       if (!store || typeof store.list !== 'function') return { ok: false, error: '宿主没有资产服务，读不了收藏' }

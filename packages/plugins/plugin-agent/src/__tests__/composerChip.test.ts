@@ -63,9 +63,32 @@ describe('@ 菜单里的行（.ac-mrow-name）', () => {
   })
 })
 
-describe('截断之后还读得到全名', () => {
-  it('标签带 title（鼠标停上去看全名）', () => {
-    expect(resources).toMatch(/el\.title\s*=/)
+describe('标签不再挂原生 title', () => {
+  it('输入框标签不带 title（用户 2026-12-03：与 MCP 悬停卡重叠，改由卡片显示全名）', () => {
+    expect(resources).not.toMatch(/\.title\s*=/)
+  })
+
+  it('对话里的标签也不带 title', () => {
+    expect(msgList).not.toMatch(/:title="segTitle\(seg\)"/)
+  })
+})
+
+/**
+ * 下划线必须能看见（用户 2026-12-03：`canvas_fn_info` 显示成 `canvas fn info`）。
+ * 根因是行高等于字号、外层又 overflow:hidden —— 下划线画在基线下方，被裁掉。
+ */
+describe('标签里的下划线不被裁掉', () => {
+  const lineHeightOf = (body: string): number => Number(/line-height:\s*([\d.]+)px/.exec(body)?.[1] ?? 0)
+  const fontSizeOf = (body: string): number => Number(/font-size:\s*([\d.]+)px/.exec(body)?.[1] ?? 0)
+
+  it('输入框标签：行高大于字号', () => {
+    const body = ruleBody(conversation, '.prose-mirror-editor .ac-tag .ac-tag-label')
+    expect(lineHeightOf(body)).toBeGreaterThan(fontSizeOf(body))
+  })
+
+  it('已发送标签：行高也大于字号', () => {
+    const body = ruleBody(msgList, '.ac-sent-tag-label')
+    expect(lineHeightOf(body)).toBeGreaterThan(fontSizeOf(body))
   })
 })
 

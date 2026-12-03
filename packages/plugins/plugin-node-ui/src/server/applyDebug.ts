@@ -59,7 +59,10 @@ export function applyDebug(ctx: ServerCtx): void {
       '用户确认后用 canvas_ui_debug_eval 在这个连接里执行脚本；' +
       '调试完用 canvas_ui_disconnect 断开。连接只对**当前开着画布页面**的节点有效，' +
       '页面没开 / 用户没确认都会让它一直挂着（返回里给了 session，可再次 connect 重发邀请）。',
-    input: { canvasId: 'string', nodeId: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '要调试的可视化节点 id' },
+    },
     required: ['nodeId'],
     handler: async (args) => {
       const picked = await uiNodeOf(ctx, args)
@@ -239,7 +242,10 @@ export function applyDebug(ctx: ServerCtx): void {
       '在**已建立的调试连接**里执行一段 JavaScript（跑在用户确认过的那个标签页的节点 iframe 里，' +
       '与页面同上下文：能读 window、DOM、页面里的变量），把结果或报错拿回来。' +
       '前提：先 canvas_ui_connect 且用户已在某个标签页上确认。结果不能结构化克隆的部分会被 JSON 化。',
-    input: { canvasId: 'string', code: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（调试会话按画布挂）' },
+      code: { type: 'string', description: '要在节点 iframe 里执行的 JavaScript' },
+    },
     required: ['canvasId', 'code'],
     handler: async (args) => {
       const canvasId = typeof args.canvasId === 'string' && args.canvasId ? args.canvasId : 'default'
@@ -283,7 +289,9 @@ export function applyDebug(ctx: ServerCtx): void {
     description:
       '断开某个可视化节点的**调试连接**（canvas_ui_connect 建立的）。节点数据不动、' +
       '页面不动 —— 只是停掉执行通道。断开后 sessionStorage 里的凭据由前端在组件卸载时清。',
-    input: { canvasId: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+    },
     handler: async (args) => {
       const canvasId = typeof args.canvasId === 'string' && args.canvasId ? args.canvasId : 'default'
       const sess = debugSessions.get(canvasId)
@@ -318,7 +326,11 @@ export function applyDebug(ctx: ServerCtx): void {
       '数据更新 = 重跑本工具重写 context.js；' +
       '窗口里的 sdk.js 每 5 秒轮询，context 一变界面自动重画（CanvasUI.onChange 触发）。' +
       'version 可选：传了就生成带版本的独立文件（多版本并存）；不传则覆盖无版本那份。',
-    input: { canvasId: 'string', nodeId: 'string', version: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '要生成调试页的可视化节点 id' },
+      version: { type: 'string', description: '版本后缀（省略 = 覆盖无版本那份）' },
+    },
     required: ['nodeId'],
     handler: async (args) => {
       const picked = await uiNodeOf(ctx, args)

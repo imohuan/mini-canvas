@@ -36,7 +36,7 @@ const {
   hintDismissed, dismissHint, SUGGESTIONS, useSuggestion,
   segmentByAnchor, segmentModelLabel, assistantRows, openThinking,
   hasCardView, viewOf, previewToolMedia,
-  toolGroupTitle, toolRowSummary, toolTitle, toolLineTitle, anyToolRunning, thinkingLive, liveThinkingRow, userSegments, displayUserText, onSegClick, segTitle, segClickable,
+  toolGroupTitle, toolRowSummary, toolTitle, toolLineTitle, anyToolRunning, thinkingLive, liveThinkingRow, userSegments, displayUserText, onSegClick, segClickable,
   sourcesOf, failureOf, isTerminal,
   openUserBubbles, overflowingUser, toggleUserBubble, setUserBubbleBody, msgTimeText, msgTimeTitle,
   copied, copyMessage, beginEditMessage, hasInlineError, pagerByAnchor, pagerTarget,
@@ -365,7 +365,7 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                           <!-- 节点标签**可点击聚焦**（节点存在且没被删时）：与输入框里的标签同一交互。
                            用户口径 2026-10-06：对话里出现的节点标签也要能点。 -->
                           <span v-if="seg.type === 'tag'" class="ac-sent-tag"
-                            :class="{ 'is-clickable': segClickable(seg) }" :title="segTitle(seg)"
+                            :class="{ 'is-clickable': segClickable(seg) }"
                             :role="segClickable(seg) ? 'button' : undefined"
                             :tabindex="segClickable(seg) ? 0 : undefined" @click="onSegClick(seg)"
                             @keydown.enter.prevent="onSegClick(seg)">

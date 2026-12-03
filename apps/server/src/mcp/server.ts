@@ -992,14 +992,22 @@ export function createCanvasMcpServer(
       }
       taken.add(t.name)
       // 参数简表 → zod schema（MCP SDK 只认 zod）
+      //
+      // 每个参数除了类型还可以带一句说明（`{ type, description }`）。
+      // 这句说明必须原样交给 `describe()`：它会进 inputSchema.description，
+      // Agent 面板悬停工具时按它显示「这个参数干什么」。
+      // 只认类型也能跑（老写法不受影响）。
       const shape: Record<string, z.ZodTypeAny> = {}
-      for (const [key, type] of Object.entries(t.input ?? {})) {
-        const base =
+      for (const [key, spec] of Object.entries(t.input ?? {})) {
+        const type = typeof spec === 'string' ? spec : spec?.type
+        const description = typeof spec === 'string' ? '' : String(spec?.description ?? '').trim()
+        let base: z.ZodTypeAny =
           type === 'number'
             ? z.number()
             : type === 'boolean'
               ? z.boolean()
               : z.string()
+        if (description) base = base.describe(description)
         shape[key] = (t.required ?? []).includes(key) ? base : base.optional()
       }
       const cb = async (args: Record<string, unknown>) => {

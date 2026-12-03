@@ -42,7 +42,9 @@ export function applyFunctions(ctx: ServerCtx): void {
       '每个函数带上它的说明书：做什么 / 参数 / 返回 / 示例（作者写了才有；没写会标出来）。' +
       '用它来回答「有哪些后台能力可以用」，或者照着挑一个用 canvas_fn_call 调。' +
       'keyword 可按脚本名 / 函数名 / 说明过滤。',
-    input: { keyword: 'string' },
+    input: {
+      keyword: { type: 'string', description: '按脚本名/函数名/说明筛选（省略 = 全部）' },
+    },
     handler: async (args) => {
       const dir = resolveTaskScriptsDir(ctx)
       const all = await listFunctions(dir)
@@ -91,7 +93,10 @@ export function applyFunctions(ctx: ServerCtx): void {
       '查某个后台功能函数的详情：它做什么、输入参数有哪些（名字 / 类型 / 是否必填 / 说明）、' +
       '返回什么、怎么调用（示例）。给 script（脚本名）与 fn（函数名）。' +
       '说明文字来自脚本作者写的 docs；没写就只能列出参数名（按真实导出）。',
-    input: { script: 'string', fn: 'string' },
+    input: {
+      script: { type: 'string', description: '脚本名（不带 .mjs）' },
+      fn: { type: 'string', description: '函数名（省略 = 列出这个脚本的全部函数）' },
+    },
     required: ['script'],
     handler: async (args) => {
       const dir = resolveTaskScriptsDir(ctx)
@@ -130,13 +135,13 @@ export function applyFunctions(ctx: ServerCtx): void {
       '★ script 允许**下划线打头**：那是在建脚本（还没验证），这样你才能测自己刚写的那份；' +
       '测通过之后把下划线去掉，它才会出现在 canvas_fn_list 里给别人用。',
     input: {
-      script: 'string',
-      fn: 'string',
-      canvasId: 'string',
-      nodeId: 'string',
-      argsJson: 'string',
-      wait: 'boolean',
-      timeoutMs: 'number',
+      script: { type: 'string', description: '脚本名（不带 .mjs）' },
+      fn: { type: 'string', description: '要调的函数名' },
+      canvasId: { type: 'string', description: '虚拟上下文里的画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '虚拟上下文里的节点 id（可选）' },
+      argsJson: { type: 'string', description: '传给函数的参数，JSON 字符串' },
+      wait: { type: 'boolean', description: '是否等函数跑完再返回（省略 = true）' },
+      timeoutMs: { type: 'number', description: '最长等多久（毫秒）' },
     },
     required: ['script', 'fn'],
     handler: async (args) => {

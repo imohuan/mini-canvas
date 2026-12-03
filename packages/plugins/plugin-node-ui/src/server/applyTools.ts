@@ -74,7 +74,9 @@ export function applyTools(ctx: ServerCtx): void {
       '用户一提「可视化节点 / ui 节点 / 面板 / 预览器」，第一个动作就应该是它。' +
       '⚠️ 别去翻项目源码（那是实现、随时会变；本手册是稳定契约）。' +
       '⚠️ 动手前先照手册第〇节**跟用户确认需求**（只展示还是要干活），别埋头就写。',
-    input: { canvasId: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+    },
     handler: async (args) => {
       const canvasId = typeof args.canvasId === 'string' && args.canvasId ? args.canvasId : 'default'
       let list = ''
@@ -115,7 +117,11 @@ export function applyTools(ctx: ServerCtx): void {
       '把一段自包含的 HTML 写进某个**可视化节点**（type = "ui"），节点里立刻渲染出来。' +
       '写之前先调 canvas_ui_guide 读手册（有必须遵守的约定），改之前可先 canvas_ui_read 看现状。' +
       'html 直接给代码本体，不用包 markdown 代码块。只写这一个节点，不动别的。',
-    input: { canvasId: 'string', nodeId: 'string', html: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '可视化节点 id（type = "ui"）' },
+      html: { type: 'string', description: '要写进这个节点的完整 HTML（直接给代码，不要包 markdown 代码块）' },
+    },
     required: ['nodeId', 'html'],
     handler: async (args) => {
       const picked = await uiNodeOf(ctx, args)
@@ -168,7 +174,12 @@ export function applyTools(ctx: ServerCtx): void {
       '例：old: "class=\\\"card\\\"" , new: "class=\\\"card card--big\\\""。' +
       'old 在当前 HTML 里找不到时会报错，并把当前内容的一小段回给你，方便你对着改。' +
       '整段重画用 canvas_ui_write；想先看现状用 canvas_ui_read。',
-    input: { canvasId: 'string', nodeId: 'string', old: 'string', new: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '可视化节点 id' },
+      old: { type: 'string', description: '现在 HTML 里的原片段（必须原样能找到）' },
+      new: { type: 'string', description: '替换后的片段（省略 = 删掉 old）' },
+    },
     required: ['nodeId', 'old'],
     handler: async (args) => {
       const oldText = typeof args.old === 'string' ? args.old : ''
@@ -223,7 +234,10 @@ export function applyTools(ctx: ServerCtx): void {
       '读某个可视化节点：现在渲染的 HTML、它的**功能说明书**（做什么 / 效果 / 输入 / 输出）、' +
       '以及它声明依赖的后台脚本。改之前先看一眼，避免把用户满意的东西改掉。' +
       'html 是空字符串 = 这个节点还没画过。',
-    input: { canvasId: 'string', nodeId: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '可视化节点 id' },
+    },
     required: ['nodeId'],
     handler: async (args) => {
       const picked = await uiNodeOf(ctx, args)
@@ -265,7 +279,10 @@ export function applyTools(ctx: ServerCtx): void {
       '④ 有没有写功能说明书（uiNodeDoc，用 canvas_ui_describe 补）；⑤ 有没有产物落在本节点槽位；' +
       '⑥ 节点是不是可视化节点；⑦ 界面是不是空的。' +
       '写完界面、补完声明、写说明书之后，都该调一次它；`ok: true` 才算交付。',
-    input: { canvasId: 'string', nodeId: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '可视化节点 id' },
+    },
     required: ['nodeId'],
     handler: async (args) => {
       const picked = await uiNodeOf(ctx, args)
@@ -443,7 +460,12 @@ export function applyTools(ctx: ServerCtx): void {
       '只会带**节点声明过的**脚本（data.uiScripts）；声明里列了但机器上没有的，会在 missing 里如实报出来。' +
       '前提：这个节点得有界面内容（先 canvas_ui_write）。' +
       '⚠️ 收藏前建议先 canvas_ui_describe 写功能说明书 —— 库里没有说明书的包，别人只能靠猜。',
-    input: { canvasId: 'string', nodeId: 'string', name: 'string', folderId: 'string' },
+    input: {
+      canvasId: { type: 'string', description: '画布 id（省略 = default）' },
+      nodeId: { type: 'string', description: '要打包的可视化节点 id' },
+      name: { type: 'string', description: '包名（省略 = 用节点标题）' },
+      folderId: { type: 'string', description: '存进哪个资产文件夹（省略 = 个人资产库根）' },
+    },
     required: ['nodeId'],
     handler: async (args) => {
       const picked = await uiNodeOf(ctx, args)

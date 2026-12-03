@@ -90,6 +90,45 @@ describe('MCP 工具清单', () => {
     }
   })
 
+  /**
+   * 插件工具的参数说明会进 inputSchema.description，Agent 面板悬停工具时靠它显示每个参数干什么。
+   * 这里用「声明了说明的参数」真实注册一次，读回 SDK 工具表 —— 光改类型不接线也算通过，那就白改了。
+   */
+  it('插件工具的参数说明真的进了 inputSchema（悬停卡片能显示）', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-plugin-desc-'))
+    try {
+      const doc = new CanvasDocument(new CanvasStore(dir), new CanvasResourceStore(dir))
+      const server = createCanvasMcpServer(doc, undefined, undefined, [
+        {
+          name: 'demo_explained',
+          description: '演示参数说明',
+          input: {
+            plain: 'string',
+            explained: { type: 'number', description: '跑几次' },
+          },
+          required: ['explained'],
+          handler: () => ({ ok: true }),
+        },
+      ])
+      type ZodLike = { description?: string; _def?: { description?: string; innerType?: ZodLike } }
+      const tools = (server as unknown as {
+        _registeredTools?: Record<string, { inputSchema?: { shape?: Record<string, ZodLike> } }>
+      })._registeredTools ?? {}
+      const shape = tools.demo_explained?.inputSchema?.shape
+      expect(shape).toBeTruthy()
+      const peel = (z: ZodLike | undefined): ZodLike | undefined => {
+        let f = z
+        while (f?._def?.innerType) f = f._def.innerType
+        return f
+      }
+      expect(peel(shape!.explained)?._def?.description).toBe('跑几次')
+      // 没写说明的参数不会凭空多出一句
+      expect(peel(shape!.plain)?._def?.description ?? '').toBe('')
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('清单与真实注册一致：TOOL_LIST 里的名字，server 上都注册了', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-tools-'))
     try {

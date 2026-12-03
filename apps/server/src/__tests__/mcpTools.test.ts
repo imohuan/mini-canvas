@@ -62,6 +62,31 @@ describe('ctx.mcp —— 插件注册 MCP 工具', () => {
     expect(listPluginMcpTools(ctx)).toEqual([])
     ctx.stop()
   })
+
+  it('参数可以带说明：类型字符串 / { type, description } 两种写法都行', async () => {
+    const ctx = boot()
+    ctx.plugin({
+      name: 'describer',
+      apply: (c) => {
+        c.mcp.tool({
+          name: 'describer.run',
+          description: '带参数说明的工具',
+          input: {
+            plain: 'string',
+            explained: { type: 'number', description: '跑几次' },
+          },
+          required: ['explained'],
+          handler: () => 1,
+        })
+      },
+    })
+    await ctx.start()
+    expect(listPluginMcpTools(ctx)[0]!.input).toEqual({
+      plain: 'string',
+      explained: { type: 'number', description: '跑几次' },
+    })
+    ctx.stop()
+  })
 })
 
 describe('ctx.agent.tool / ctx.jobs.on（Spec 审查补的缺口）', () => {

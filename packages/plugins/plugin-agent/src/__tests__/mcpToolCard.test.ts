@@ -150,7 +150,7 @@ describe('卡片定位', () => {
     expect(pos.left).toBeGreaterThanOrEqual(12)
   })
 
-  it('左边不够就翻到右边；卡片比屏幕还高时给 maxHeight', () => {
+  it('左边不够就翻到右边；卡片比屏幕还高时给有限的 maxHeight', () => {
     const pos = computeToolCardPosition({
       anchor: { left: 20, top: 300, right: 260, bottom: 330, width: 240, height: 30 },
       card: { width: 320, height: 2000 },
@@ -158,7 +158,8 @@ describe('卡片定位', () => {
       side: 'left',
     })
     expect(pos.side).toBe('right')
-    expect(pos.maxHeight).toBe(900 - 24)
+    // 新契约：卡片自身最多 480px，不再铺满整屏
+    expect(pos.maxHeight).toBe(480)
     // 超高的卡片靠 maxHeight 收住：实际占位是 maxHeight，而不是原始 2000 高
     expect(pos.top + pos.maxHeight).toBeLessThanOrEqual(900 - 12)
   })
@@ -188,5 +189,40 @@ describe('卡片定位', () => {
     expect(['top', 'bottom']).toContain(pos.side)
     const overlapsMenuVertically = pos.top < menu.bottom && pos.top + Math.min(300, pos.maxHeight) > menu.top
     expect(overlapsMenuVertically).toBe(false)
+  })
+
+  it('卡片自身有高度上限：内容再长也不铺满整屏', () => {
+    const pos = computeToolCardPosition({
+      anchor: { left: 600, top: 300, right: 900, bottom: 340, width: 300, height: 40 },
+      card: { width: 320, height: 4000 },
+      viewport: { width: 1280, height: 2000 },
+      side: 'top',
+    })
+    expect(pos.maxHeight).toBeLessThanOrEqual(480)
+    expect(pos.top).toBeGreaterThanOrEqual(12)
+    expect(pos.top + pos.maxHeight).toBeLessThanOrEqual(2000 - 12)
+  })
+
+  it('标签在上方且空间不够：卡片缩到上方可用高度，不压住标签', () => {
+    const chip = { left: 600, top: 400, right: 900, bottom: 422, width: 300, height: 22 }
+    const pos = computeToolCardPosition({
+      anchor: chip,
+      card: { width: 320, height: 460 },
+      viewport: { width: 1280, height: 560 },
+      side: 'top',
+    })
+    expect(pos.side).toBe('top')
+    expect(pos.top + pos.maxHeight).toBeLessThanOrEqual(chip.top - 10)
+    expect(pos.top).toBeGreaterThanOrEqual(12)
+  })
+
+  it('上方空间很窄时，卡片不会只剩几像素：给一个可读的最小高度', () => {
+    const pos = computeToolCardPosition({
+      anchor: { left: 600, top: 130, right: 900, bottom: 152, width: 300, height: 22 },
+      card: { width: 320, height: 460 },
+      viewport: { width: 1280, height: 560 },
+      side: 'top',
+    })
+    expect(pos.maxHeight).toBeGreaterThanOrEqual(120)
   })
 })

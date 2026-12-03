@@ -45,13 +45,15 @@ function iconSpan(svg: string, thumb?: string): HTMLElement {
   return el
 }
 
-/** ProseMirror 造标签时调的工厂：渲染成「[图标] 标题」 */
+/**
+ * ProseMirror 造标签时调的工厂：渲染成「[图标] 标题」。
+ *
+ * 不挂 `title`（用户 2026-12-03）：MCP 标签已有自己的悬停详情卡，再叠一个浏览器原生
+ * tooltip 会跟着鼠标一起出现、和详情卡重叠。全名靠省略号截断后的悬停卡补齐。
+ */
 function renderTag(svg: string, label: string, thumb?: string): HTMLElement {
   const el = document.createElement('span')
   el.className = 'ac-tag'
-  // 名字超长时标签会被样式截断（.ac-tag 有限宽），全名靠 title 补回来：
-  // 悬停能看全，也不影响点击行为。
-  el.title = label
   const lb = document.createElement('span')
   lb.className = 'ac-tag-label'
   lb.textContent = label

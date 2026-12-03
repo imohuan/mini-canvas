@@ -88,7 +88,13 @@
   white-space: nowrap;
   font-size: 12px;
   font-weight: 500;
-  line-height: 1;
+  /*
+   * 行高必须比字号大：`line-height: 1` 时行盒高度 12px，正好贴着字形上沿，
+   * 而下划线（`_`）画在基线下方 1~2px —— `overflow: hidden` 把它裁掉，
+   * 标签上的 `canvas_fn_info` 就显示成 `canvas fn info`（用户 2026-12-03 报的
+   * 「把我的下划线去掉了、变成空格」）。16px 仍能落在 22px 高的标签里、不撑高行。
+   */
+  line-height: 16px;
   color: var(--ui-ink, #f7f7f7);
 }
 

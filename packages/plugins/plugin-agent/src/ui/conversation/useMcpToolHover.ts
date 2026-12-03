@@ -36,6 +36,8 @@ export interface McpToolHoverDeps {
 
 const CARD_WIDTH = 320
 const CARD_MARGIN = 12
+/** 详情卡高度上限：与定位函数默认值一致，内容再多也在卡内滚 */
+const CARD_MAX_HEIGHT = 480
 const SHOW_DELAY_MS = 160
 /** 从工具行移到卡片要跨过 10px 的空隙：给足时间，卡片不会刚出现就消失 */
 const HIDE_DELAY_MS = 260
@@ -48,7 +50,7 @@ export function useMcpToolHover(deps: McpToolHoverDeps) {
     tool: null,
     left: 0,
     top: 0,
-    maxHeight: 360,
+    maxHeight: CARD_MAX_HEIGHT,
     side: 'top',
   })
   const cardEl = ref<HTMLElement | null>(null)
@@ -95,10 +97,11 @@ export function useMcpToolHover(deps: McpToolHoverDeps) {
     /** 卡片 Teleport 到 body，组件 ref 拿不到；按唯一的类名取刚渲染出来的那张 */
     const el = cardEl.value ?? document.querySelector<HTMLElement>('.ac-toolcard')
     /**
-     * 先放开到「视口最大高度」再量：卡片上一步可能带着上一次的 maxHeight，
+     * 先放开到「卡片上限」再量：卡片上一步可能带着上一次的 maxHeight，
      * 直接量会把真实内容高度截短，算出来的位置偏下（长参数列表会压到触发元素上）。
+     * 也不能放到整屏高 —— 内容再长，卡片本身也要有上限。
      */
-    if (el) el.style.maxHeight = Math.max(120, window.innerHeight - 24) + 'px'
+    if (el) el.style.maxHeight = Math.min(CARD_MAX_HEIGHT, Math.max(120, window.innerHeight - CARD_MARGIN * 2)) + 'px'
     const rect = el?.getBoundingClientRect()
     const pos = computeToolCardPosition({
       anchor,
@@ -106,6 +109,7 @@ export function useMcpToolHover(deps: McpToolHoverDeps) {
       viewport: { width: window.innerWidth, height: window.innerHeight },
       side,
       margin: CARD_MARGIN,
+      maxHeight: CARD_MAX_HEIGHT,
       ...(avoid ? { avoid } : {}),
     })
     card.left = pos.left

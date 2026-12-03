@@ -42,25 +42,28 @@ const action = computed(() => (props.tool ? toolTitleText(props.tool.name) : '')
           </span>
         </span>
       </div>
-      <p v-if="pending" class="ac-toolcard-desc is-muted">正在读取工具详情…</p>
-      <p v-else-if="tool.description" class="ac-toolcard-desc">{{ tool.description }}</p>
-      <p v-else class="ac-toolcard-desc is-muted">这个工具没有写说明。</p>
+      <!-- 说明 + 参数放在同一个滚动区：卡片有高度上限，内容超出在卡内滚，标题与全名始终可见 -->
+      <div class="ac-toolcard-body">
+        <p v-if="pending" class="ac-toolcard-desc is-muted">正在读取工具详情…</p>
+        <p v-else-if="tool.description" class="ac-toolcard-desc">{{ tool.description }}</p>
+        <p v-else class="ac-toolcard-desc is-muted">这个工具没有写说明。</p>
 
-      <div v-if="!pending" class="ac-toolcard-section">
-        <span class="ac-toolcard-label">参数</span>
-        <p v-if="!params.length" class="ac-toolcard-empty">不需要参数</p>
-        <ul v-else class="ac-toolcard-params">
-          <li v-for="p in params" :key="p.name" class="ac-toolcard-param">
-            <div class="ac-toolcard-param-top">
-              <code class="ac-toolcard-param-name">{{ p.name }}</code>
-              <span class="ac-toolcard-param-type">{{ p.type }}</span>
-              <span v-if="p.required" class="ac-toolcard-required">必填</span>
-            </div>
-            <p v-if="p.description" class="ac-toolcard-param-desc">{{ p.description }}</p>
-            <p v-if="p.defaultValue" class="ac-toolcard-param-meta">默认：{{ p.defaultValue }}</p>
-            <p v-if="p.enumValues.length" class="ac-toolcard-param-meta">可选：{{ p.enumValues.join(' / ') }}</p>
-          </li>
-        </ul>
+        <div v-if="!pending" class="ac-toolcard-section">
+          <span class="ac-toolcard-label">参数</span>
+          <p v-if="!params.length" class="ac-toolcard-empty">不需要参数</p>
+          <ul v-else class="ac-toolcard-params">
+            <li v-for="p in params" :key="p.name" class="ac-toolcard-param">
+              <div class="ac-toolcard-param-top">
+                <code class="ac-toolcard-param-name">{{ p.name }}</code>
+                <span class="ac-toolcard-param-type">{{ p.type }}</span>
+                <span v-if="p.required" class="ac-toolcard-required">必填</span>
+              </div>
+              <p v-if="p.description" class="ac-toolcard-param-desc">{{ p.description }}</p>
+              <p v-if="p.defaultValue" class="ac-toolcard-param-meta">默认：{{ p.defaultValue }}</p>
+              <p v-if="p.enumValues.length" class="ac-toolcard-param-meta">可选：{{ p.enumValues.join(' / ') }}</p>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <p v-if="fullName" class="ac-toolcard-fullname" :title="fullName">{{ fullName }}</p>

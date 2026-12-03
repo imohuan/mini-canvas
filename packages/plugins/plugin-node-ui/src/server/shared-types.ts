@@ -11,7 +11,14 @@ export interface ServerCtx {
     tool(def: {
       name: string
       description: string
-      input?: Record<string, 'string' | 'number' | 'boolean'>
+      /** 参数简表：类型字符串，或带一句说明的 `{ type, description }` */
+      input?: Record<
+        string,
+        | 'string'
+        | 'number'
+        | 'boolean'
+        | { type: 'string' | 'number' | 'boolean'; description?: string }
+      >
       required?: string[]
       handler(args: Record<string, unknown>): unknown | Promise<unknown>
     }): void

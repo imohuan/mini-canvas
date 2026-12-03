@@ -83,6 +83,25 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * 说明 + 参数共用的滚动区。
+ *
+ * 卡片自身有 maxHeight（由定位函数按触发位置算，且不超过 480px），
+ * 长描述 / 多参数必须在这里滚，不能把卡片撑出容器、也不能被裁掉看不全。
+ * 标题、参数分节标题都留在滚动区外面，滚动时仍认得出是哪个工具。
+ */
+.ac-toolcard-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 细滚动条，不挤占 320px 的正文宽度 */
+  scrollbar-width: thin;
+}
+
 .ac-toolcard-desc.is-muted,
 .ac-toolcard-empty {
   color: var(--ui-ink-mute, #8c95a3);
@@ -91,7 +110,7 @@
 .ac-toolcard-section {
   display: flex;
   /* 不抢剩余高度：参数少时卡片就是内容那么高，不要留一块空白 */
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 6px;
   min-height: 0;
@@ -116,12 +135,11 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  /* 参数很多时最多占视口一半，超出在列表内部滚 */
-  max-height: 46vh;
+  /* 不再自己限高：外层 .ac-toolcard-body 是唯一的滚动层，避免两条滚动条 */
+  max-height: none;
   margin: 0;
   padding: 0 2px 0 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: visible;
   list-style: none;
 }
 
@@ -180,6 +198,8 @@
 
 .ac-toolcard-fullname {
   margin: 0;
+  /* 全名固定在卡片底部，滚动正文时不跟着跑 */
+  flex: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -23,7 +23,7 @@ const probing = cProps.mcpProbing as { value: boolean }
 const {
   agent, s, prompt, editorRef, attached: attachedMaybe, queue, pending,
   showNotifyTip, enableNotify, notifyDismissed, onQueueReorder, hoverRowId, rowMenuId,
-  openPreview, previewItem, userSegments, displayUserText, onSegClick, segTitle, segClickable,
+  openPreview, previewItem, userSegments, displayUserText, onSegClick, segClickable,
   cancelEditQueue, steerItem, removeItem, closeItem, beginEditQueue,
   goalRow, editingGoal, startEditGoalRow, commitGoalBudget, onGoalBudgetKeydown, onGoalBudgetBlur,
   onGoalEditFocus, formatToken, tokenUnit, budgetTokenText, goalMark, goalMarkText, clearGoalMark,
@@ -133,7 +133,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                      否则那串 <ref …> XML 原样露出（用户口径 2026-10-11：气泡/目标/队列三处都要认）。 -->
               <template v-if="row.text">
                 <template v-for="(seg, si) in userSegments(displayUserText(row.text))" :key="si">
-                  <span v-if="seg.type === 'tag'" class="ac-sent-tag is-compact" :title="segTitle(seg)">{{ seg.name
+                  <span v-if="seg.type === 'tag'" class="ac-sent-tag is-compact">{{ seg.name
                     }}</span>
                   <span v-else>{{ seg.value }}</span>
                 </template>
@@ -218,7 +218,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
               <!-- 目标是**用户消息**：正文里的 @节点 / @技能 标记要跟气泡同一套解析渲染成标签，
                      否则那串 <ref …> XML 会原样露出来（用户实测 2026-10-11）。 -->
               <template v-for="(seg, si) in userSegments(s.goal?.objective ?? '')" :key="si">
-                <span v-if="seg.type === 'tag'" class="ac-sent-tag is-compact" :title="segTitle(seg)">{{ seg.name
+                <span v-if="seg.type === 'tag'" class="ac-sent-tag is-compact">{{ seg.name
                   }}</span>
                 <span v-else>{{ seg.value }}</span>
               </template>
