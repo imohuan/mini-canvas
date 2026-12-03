@@ -89,14 +89,16 @@ npx skills use imohuan/mini-canvas@write-provider   # 不安装，只生成提�
 
 ```text
 .codex/skills/write-provider/
-├── SKILL.md                         主文档：流程、红线、自测
+├── SKILL.md                         主文档：六步流程、红线、合格清单
 ├── scripts/
 │   └── check-provider.mjs           静态检查 + 示例回归
 └── references/
     ├── example-provider.js          最小可跑示例（先抄这个）
     ├── demo-provider.js             全功能演示（参数 / 面板 / 异步 / 取消）
+    ├── api-research.md              先调查接口：文档、模型目录、状态机、调用记录
+    ├── pricing.md                   价格：按次 / 按秒 / 按 token、人民币、档位缺项
     ├── naming-and-icons.md          名字、描述、图标
-    ├── fields-and-panels.md         参数控件、预设
+    ├── fields.md                    参数控件、预设、columns、ratio
     ├── panel-html.md                panelHtml 面板
     ├── execution.md                 同步 / 异步 / 进度 / 取消
     ├── config-and-accounts.md       config、多账号、密钥

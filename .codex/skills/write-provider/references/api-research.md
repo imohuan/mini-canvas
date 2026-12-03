@@ -1,0 +1,167 @@
+# 先调查接口，再写代码
+
+用户抱怨过一件事：模型没调通就先去画布里点发送，反复调、反复花钱，
+最后才发现接口字段写错了。**顺序应该是：先把接口摸清，再一次写对。**
+这一页是那份可执行的调查清单。
+
+## 一、找接口文档，不要靠猜
+
+优先找这几类来源，按可信度排：
+
+| 来源 | 拿什么 | 例子 |
+| --- | --- | --- |
+| 模型厂商官方文档 | 参数、字段名、计费公式、限制 | 火山方舟的「模型价格」「创建视频生成任务」 |
+| 中转站的模型目录接口 | 这个 key 能用哪些模型、每个模型真实支持哪些档位 | `GET <baseUrl>/v1/media/models` |
+| 中转站的接口文档 | 提交路径、轮询字段、错误码 | `https://token01.apifox.cn/`（有 `llms.txt` 索引） |
+| 中转站定价接口 | `unit` 和粗略价格区间 | `GET <baseUrl>/api/pricing` |
+
+很多站点有给 AI 读的索引，先试这两个路径，比翻网页快：
+
+```bash
+curl -s https://token01.net/llms.txt        # 站点说明
+curl -s https://token01.apifox.cn/llms.txt  # 接口文档目录
+```
+
+`llms.txt` 里每条都带 `.md` 链接，直接下载就是全文（含 OpenAPI YAML），
+比在浏览器里翻页准确得多。
+
+## 二、模型目录接口：先确认这个模型到底能选什么
+
+token01 这类 New API 站点有 `GET /v1/media/models`，返回数组，每个模型带 `routes`：
+
+```js
+// 取一个模型真实支持的分辨率 / 时长 / 比例 / 参考素材上限
+const res = await fetch(baseUrl + '/v1/media/models', { headers })
+const list = await res.json()            // 直接是数组
+const m = list.find((x) => x.id === 'Doubao-Seedance-2.5')
+const caps = m.routes[0].request_spec.capabilities
+caps.resolutions     // 480p / 720p / 1080p
+caps.durations       // -1 与 4..30
+caps.aspect_ratios   // 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9
+```
+
+三个注意点：
+
+1. `routes` 是多条（automatic 加各分组），**任一条**给出的档位就是它支持的；
+   不要只看第一条 —— 有的模型第一条是空壳。
+2. 这里能拿到「参考图 / 视频 / 音频」各自的上限（在 `caps.constraints` 里），
+   直接抄进动作里，别自己猜。
+3. 这个接口要 API Key，未鉴权时返回 401 和 `Invalid token`。
+   写脚本时把 key 从 `<数据根>/providers-config.json` 读出来。
+
+## 三、同步还是异步：先看提交返回什么
+
+文档里会写清楚，但最可靠的是看提交响应的结构：
+
+| 返回 | 类型 | 怎么写 |
+| --- | --- | --- |
+| `data[0].url` / `data[0].b64_json` | 同步 | `submit` 直接返回 `{ done: true, urls }` |
+| `task_id` / `id` 加状态字段 | 异步 | `submit` 返回 `{ taskId }`，再写 `poll` |
+
+token01 的实际口径（2026-12-03 核对）：
+
+| 类型 | 接口 | 同步 / 异步 |
+| --- | --- | --- |
+| 图片（gpt-image 系列） | `POST /v1/images/generations` | **同步**，直接回图 |
+| 视频 | `POST /v1/video/generations` | **异步**，回 `task_id` |
+| 视频查询 | `GET /v1/video/generations/{id}` | 看 `data.status === "SUCCESS"` |
+| 视频下载 | `GET /v1/videos/{id}/content` | 二进制，要带同一认证头 |
+| 音频 | `POST /v1/audio/speech` 或异步任务 | 按模型而定 |
+
+**图片没有任务查询接口。** 想「先提交再轮询」是做不到的，别去试
+`/v1/images/generations/{id}` 这类路径 —— 只会 404。
+同步接口的超时给长一点（图片 180 秒），并在失败时给出可读原因。
+
+## 四、异步的状态机：别把「查询成功」当成「生成成功」
+
+token01 的视频查询返回 `{"code":"success","data":{...}}`。
+**`code=success` 只表示查询成功**，真正的结果在 `data.status`：
+
+```text
+SUCCESS                                                 成功，读 data.result_url
+FAILURE                                                 失败，看 data.fail_reason
+NOT_START / SUBMITTED / QUEUED / IN_PROGRESS / UNKNOWN  都还在跑
+```
+
+写成集合判断，别用字符串包含：
+
+```js
+const OK = new Set(['succeeded', 'success', 'completed', 'complete', 'SUCCESS'])
+const BAD = new Set(['failed', 'failure', 'error', 'cancelled', 'canceled', 'rejected', 'FAILURE'])
+```
+
+不同中转站的大小写和叫法不一样（`SUCCESS` / `succeeded` / `done`），
+所以用集合覆盖，然后再用 `toUpperCase()` 兜一层。
+
+## 五、字段名要按文档逐个核，不要凭空造
+
+真实踩过的例子：
+
+| 错写 | 正确 | 后果 |
+| --- | --- | --- |
+| `metadata.parameters.ratio`（Seedance） | `metadata.ratio` 或顶层 `ratio` | 比例不生效 |
+| 把 `duration: -1` 当成 5 秒 | `-1` 是「让模型自己决定」 | 时长不对 |
+| 同一请求里既有 `reference_images` 又有 `first_frame_url` | 二选一 | 站点直接报错 |
+
+Seedance 的一组硬规则（文档原文，2026-12-03）：
+
+- 首尾帧各最多 1 张，尾帧必须有首帧；**不能**和参考图片 / 视频 / 音频组合。
+- 2.0 的音频输入必须配至少 1 张图或 1 条视频。
+- 2.5 的首尾帧 `ratio` 只能是省略或 `adaptive`。
+- `camera_fixed=true` 不能和 `reference_image` 组合。
+- 2.0 / 2.5 都不接受 `seed`；2.0 还不接受 `draft` / `output_format`。
+
+这类互斥规则要写进 `fields` 的 `description`，让用户在下拉里就看到。
+
+## 六、先在后台验证，别在画布里烧钱
+
+接口摸清后，先用**零成本或低成本**的方式验证：
+
+1. `node .codex/skills/write-provider/scripts/check-provider.mjs <file>` 查语法和字段。
+2. `GET /api/actions` 确认动作真的注册上了。
+3. `POST /api/actions/labels` 验证价格和标题（**不发真实请求，不花钱**）。
+4. 最后才在画布里真跑一次。
+
+价格这一步尤其要先验，因为它不需要真的生成：
+
+```bash
+curl -s http://127.0.0.1:8865/api/actions/labels -H 'content-type: application/json' \
+  -d '{"items":[{"actionId":"token01:video-Doubao-Seedance-2.5","values":{"duration":5,"resolution":"1080p"}}]}'
+```
+
+## 七、每次真实调用都有原始记录
+
+后台把 provider 的每一个 `fetch` 都记下来了，**不用你在代码里加日志**：
+
+| 位置 | 内容 |
+| --- | --- |
+| `<数据根>/provider-calls/<jobId>.json` | 一条任务一个文件，含全部请求 / 响应 |
+| `GET /api/provider-calls?limit=50` | 列表（不带大字段） |
+| `GET /api/provider-calls/<jobId>` | 单条的完整记录 |
+| 设置 → 集成 →「调用记录」 | 同一份数据的界面 |
+
+记录里有：请求方法、URL、请求头（`Authorization` 等已打码）、请求体、
+响应状态、响应头、响应体、耗时、错误。内嵌的 base64 会压成摘要
+（`<已省略 12345 字节，hash>`），避免文件爆炸。
+
+记录的顶层还存了**这次任务的用户输入**：`input.prompts`（提示词分段）、
+`input.values`（可视化参数）、`input.resources`（素材的 kind / name / url）。
+所以一条记录能还原：用户输入了什么、参数是什么、实际发出什么、对方回了什么、
+失败原因是什么。
+
+**排障顺序：先看这条记录，别先怀疑代码。** 常见结论：
+
+- 请求体里字段名写错 → 记录里能看到实际发出去的 JSON。
+- 上游返回 400 但界面只说「失败」→ 记录里有完整错误体。
+- 素材地址取不到 → 请求体里是 data URL、响应说 URL 不可访问。
+
+## 八、调查清单（照着打勾）
+
+1. 模型 id 写对了？从 `/v1/media/models` 里复制，不要手打。
+2. 支持的档位抄全了？分辨率 / 时长 / 比例 / 参考素材上限。
+3. 同步还是异步？异步的话查询路径和状态字段名是什么？
+4. 素材字段叫什么？有没有互斥规则？
+5. 计费单位是哪个？输入素材怎么折算？（见 [pricing.md](./pricing.md)）
+6. 错误响应的形状是什么？失败原因从哪个字段读？
+7. 都写完了，先用 `/api/actions/labels` 验价，再去画布里真跑一次。
+

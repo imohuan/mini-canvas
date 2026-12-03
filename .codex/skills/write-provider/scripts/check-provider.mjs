@@ -11,7 +11,7 @@
  * 检查的是「能静态看出来」的问题：语法、必填字段、参数声明、图标名、旧字段。
  * 真接口、真产物、真界面仍要在画布里跑一遍。
  */
-import { readFile } from 'node:fs/promises'
+import { access, readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -336,8 +336,42 @@ function report() {
   return 1
 }
 
+/**
+ * 文档互链自检：SKILL.md 和 references 里写的 ./xxx.md 必须真的存在。
+ * 用户 2026-12-03 的要求：技能要「规范、遵循流程」，文档断链就是流程断了。
+ */
+async function checkDocLinks() {
+  const refDir = path.join(SKILL_ROOT, 'references')
+  let names = []
+  try {
+    names = (await readdir(refDir)).filter((n) => n.endsWith('.md'))
+  } catch {
+    return
+  }
+  const docs = [path.join(SKILL_ROOT, 'SKILL.md'), ...names.map((n) => path.join(refDir, n))]
+  const cache = new Map()
+  const exists = async (p) => {
+    if (!cache.has(p)) cache.set(p, await access(p).then(() => true, () => false))
+    return cache.get(p)
+  }
+  for (const file of docs) {
+    let text
+    try {
+      text = await readFile(file, 'utf8')
+    } catch {
+      continue
+    }
+    const re = /\]\((\.{1,2}\/[^)#\s]+\.md)\)/g
+    for (const m of text.matchAll(re)) {
+      const target = path.resolve(path.dirname(file), m[1])
+      if (!(await exists(target))) fail(path.basename(file), '链接', '指向不存在的文档：' + m[1])
+    }
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2)
+  await checkDocLinks()
   if (args.length === 0) {
     console.log('检查技能自带示例…')
     const example = await loadProvider(path.join(SKILL_ROOT, 'references', 'example-provider.js')).catch((err) => {

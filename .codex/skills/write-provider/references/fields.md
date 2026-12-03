@@ -1,4 +1,4 @@
-# 参数控件与预设
+# 参数控件（fields）
 
 `fields` 决定底栏参数区长什么样。先说结论：
 **`type` 管控件，`kind` 只剩 `ratio` 一个**，其它 `kind` 写了也不生效。
@@ -134,3 +134,17 @@ templates: [
 | `type: 'number'` 写 `min` 但没写 `max` | 仍是滑块（有一端范围就会画） | 两端都给，或都不给 |
 | `options` 里 `value` 用了数字、`default` 用了字符串 | 选中态对不上 | 两处保持同一类型 |
 | 参数超过 6 个 | 面板变长、要点开滚动 | 只留常用的，其它放进 `panelHtml` |
+
+
+## 九、其它字段说明
+
+1. `default`：`select` / `grid` 没给时取第一个选项；其余类型没给就是空。
+2. `unit`：只对滑块生效。
+3. `placeholder`：只对 `string` 和无范围的 `number` 生效。
+4. `columns`：只对 `grid` / 带选项的 `number` / `kind: 'ratio'` 生效。
+5. `span`：底栏参数面板不读它。
+6. `component`：作者自带 Vue 组件，优先级最高，什么都不抢（说明文字也不画，自己决定放哪）。
+
+`kind: 'style'` 为什么会被过滤，看 `packages/plugins/plugin-bottom-bar/src/node-bottom-bar/useBottomBarActions.ts`：
+那里有一句 `.filter((p) => p.kind !== 'style')`。风格应该写进提示词，底栏故意不留位置。
+
