@@ -83,6 +83,22 @@ export function canReference(
   return accepts.includes(kind)
 }
 
+/**
+ * 模型声明的素材能力与节点类型的能力**取交集**（用户 2026-12-03）。
+ *
+ * 为什么两套都要看：节点类型说「这个节点能连视频」，模型说「我只吃图片」，
+ * 只按任何一边判都会放进来一个发出去必被拒的素材。
+ * `accepts` 省略 = 模型不限（老 provider 行为不变）。
+ */
+export function acceptsWithAction(
+  accepts: readonly string[] | undefined,
+  kind: string | undefined,
+): boolean {
+  if (!kind) return false
+  if (!accepts || accepts.length === 0) return true
+  return accepts.includes(kind)
+}
+
 /** 选择态里一个节点当前的四种面孔 */
 export type ReferenceNodeState =
   /** 就是当前节点自己：不铺盖层、保持原样（顶栏另给「返回节点」） */

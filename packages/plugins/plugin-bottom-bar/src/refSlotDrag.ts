@@ -11,6 +11,8 @@
  */
 
 import { slotAccepts, slotMismatchHint, mediaLabel, type SlotKind, type SlotMedia } from './slotKinds'
+import { actionAcceptsMedia, mediaUnsupportedHint } from './slotKinds'
+import { mediaKindOfName } from '@plume-canvas/canvas-data'
 
 /** 从节点 data 里认出媒体（image/video/audio/text）与地址/名字；不是资源节点 → null */
 
@@ -22,12 +24,13 @@ export function nodeMediaOf(node: { type?: string; data?: Record<string, unknown
   if (!node) return null
   const data = node.data ?? {}
   const s = (v: unknown) => (typeof v === 'string' && v ? v : '')
-  const imageUrl = s(data.imageUrl) || s(data.panoUrl)
-  if (imageUrl) return { mediaType: 'image', url: imageUrl, name: s(data.label) || s(data.imageName) || '图片' }
-  const videoUrl = s(data.videoUrl)
-  if (videoUrl) return { mediaType: 'video', url: videoUrl, name: s(data.label) || s(data.videoName) || '视频' }
-  const audioUrl = s(data.audioUrl)
-  if (audioUrl) return { mediaType: 'audio', url: audioUrl, name: s(data.label) || s(data.audioName) || '音频' }
+  // 用户 2026-12-02：媒体地址统一成 `data.url`，类型按节点类型 / 文件后缀认
+  const mediaUrl = s(data.url)
+  if (mediaUrl) {
+    const kind = mediaKindOfName(mediaUrl) || (node.type === 'video' ? 'video' : node.type === 'audio' ? 'audio' : 'image')
+    const name = s(data.label) || (kind === 'video' ? s(data.videoName) : kind === 'audio' ? s(data.audioName) : s(data.imageName))
+    return { mediaType: kind, url: mediaUrl, name: name || (kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '图片') }
+  }
   /**
    * 文本（用户 2026-10-28：文本节点也能拖，只要拖到文本格）。
    * 放在媒体之后：同一个节点如果既交了图又交了正文，优先当媒体（与上游素材收集同口径）。
@@ -61,8 +64,18 @@ export function judgeSlotHover(input: {
   kind: SlotKind
   /** 被拖的内容类型（文本节点也算） */
   media: SlotMedia | null
+  /**
+   * 当前模型收哪些素材（用户 2026-12-03）。省略 = 不限，只按格子判。
+   *
+   * 视频节点本身图片 / 视频 / 音频都能连，但有的模型只吃一部分；
+   * 不收的类型必须当场拦住并说清「是模型不支持」，别让人拖进去再被上游拒绝。
+   */
+  accepts?: readonly string[]
 }): { ok: boolean; hint: string } {
   if (!input.media) return { ok: false, hint: '这个节点没有可拖的内容' }
+  if (!actionAcceptsMedia(input.accepts, input.media)) {
+    return { ok: false, hint: mediaUnsupportedHint(input.media) }
+  }
   if (!slotAccepts(input.kind, input.media)) {
     return { ok: false, hint: slotMismatchHint(input.kind, input.media) }
   }

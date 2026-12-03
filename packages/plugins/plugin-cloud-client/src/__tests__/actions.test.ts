@@ -5,6 +5,29 @@ import type { ServerAction } from '../apiTypes'
 const handlers = { run: () => {}, resume: () => {}, onCancel: () => {} }
 
 describe('后端动作 → 底栏动作', () => {
+  it('caps 换算成 accepts / maxRefs（模型不收的类型要能拦住）', () => {
+    const a = toBarAction(
+      { id: 'x:1', title: 'X', caps: { maxReferenceImages: 9, maxReferenceVideos: 0, maxReferenceAudios: 0 } },
+      handlers,
+    )
+    expect(a.accepts).toEqual(['image'])
+    expect(a.maxRefs).toEqual({ image: 9 })
+  })
+
+  it('caps 一条都没声明时不写 accepts（老 provider 行为不变）', () => {
+    const a = toBarAction({ id: 'x:1', title: 'X', caps: {} }, handlers)
+    expect(a.accepts).toBeUndefined()
+    expect(a.maxRefs).toBeUndefined()
+  })
+
+  it('caps.accepts 显式声明时优先（比上限更清楚）', () => {
+    const a = toBarAction(
+      { id: 'x:1', title: 'X', caps: { maxReferenceImages: 9, accepts: ['image', 'text'] } },
+      handlers,
+    )
+    expect(a.accepts).toEqual(['image', 'text'])
+  })
+
   it('字段名换算：nodeTypes → types（漏了它模型会对所有节点类型可见）', () => {
     const a = toBarAction({ id: 'x:1', title: 'X', nodeTypes: ['image', 'video'] }, handlers)
     expect(a.types).toEqual(['image', 'video'])

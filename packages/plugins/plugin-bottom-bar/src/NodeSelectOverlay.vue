@@ -16,6 +16,8 @@ import { useCanvasRender } from '@plume-canvas/canvas-render'
 import {
   referenceNodeState,
   canReference,
+  acceptsWithAction,
+  outputKindOf,
   selectionNodeHint,
   type NodeTypeLike,
   type ReferenceNodeState,
@@ -76,6 +78,23 @@ type DocLike = {
   removeEdges(ids: string[]): number
 }
 
+/**
+ * 当前节点选中的模型收哪些素材（用户 2026-12-03）。
+ *
+ * 选中的动作 id 落在节点 data.barValues.actionId；动作注册在 nodeBar 服务上。
+ * 拿不到（没选模型 / 老 provider 没声明）时返回 undefined，判定回落到只看节点类型。
+ */
+function currentActionAccepts(nodeId: string | undefined): string[] | undefined {
+  if (!nodeId) return undefined
+  const d = ctx.tryGet<DocLike>('doc')
+  const raw = d?.getNode(nodeId)?.data?.barValues as { actionId?: unknown } | undefined
+  const actionId = typeof raw?.actionId === 'string' ? raw.actionId : ''
+  if (!actionId) return undefined
+  const bar = ctx.tryGet<{ get(id: string): { accepts?: string[] } | undefined }>('nodeBar')
+  const accepts = bar?.get(actionId)?.accepts
+  return Array.isArray(accepts) && accepts.length > 0 ? accepts : undefined
+}
+
 const state = computed<null | ReferenceNodeState>(() => {
   void tick.value
   const session = readSelectionSnapshot()
@@ -92,8 +111,19 @@ const state = computed<null | ReferenceNodeState>(() => {
    * 所以文本一直可选、也可拖（拖到文本格）。
    */
   const canUse = canReference(nodeType, ownerType)
+  /*
+   * 还要看**当前模型**收不收这种素材（用户 2026-12-03）。
+   * 视频节点本身图片 / 视频 / 音频都能连，但模型未必都吃；
+   * 只看节点类型会出现「能连上、发出去被拒」。
+   */
+  const accepts = currentActionAccepts(session.owner)
+  const okByAction = acceptsWithAction(accepts, outputKindOf(nodeType))
   const connected = d.getEdges().some((e) => e.source === props.id && e.target === session.owner)
-  return referenceNodeState({ isOwner: props.id === session.owner, canReference: canUse, connected })
+  return referenceNodeState({
+    isOwner: props.id === session.owner,
+    canReference: canUse && okByAction,
+    connected,
+  })
 })
 
 /** 圆角跟随卡片实算值（over:inset 容器是方角，inherit 拿到 0 —— 真机踩过） */

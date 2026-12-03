@@ -26,8 +26,10 @@ import {
   judgeSlotDrop,
   dropVerdictMessage,
   nodeIdOfChip,
+  mediaTypeOf,
   type RefSlotKind,
 } from '../refSlots'
+import { mediaUnsupportedHint } from '../slotKinds'
 import type { BottomBarEditorHandle } from './types'
 
 interface CardDeps {
@@ -47,6 +49,13 @@ interface CardDeps {
   persistValues: () => void
   onPromptText: (v: string) => void
   onOpenTagMenu(item: ResourceItem, anchor: { left: number; top: number; right: number; bottom: number }): void
+  /**
+   * 当前模型收哪些素材（用户 2026-12-03）。省略 = 不限。
+   *
+   * 上传本地文件到参考格时按它判：模型不收的类型当场提示，
+   * 不要先建节点、再被上游拒绝。
+   */
+  accepts?: ComputedRef<string[] | undefined>
 }
 
 /** 参考卡行、上传/换绑、排序、卡片点击与标签刷新。 */
@@ -363,6 +372,13 @@ export function useBottomBarCards(deps: CardDeps) {
 
   async function fillSlotFromFile(kind: RefSlotKind, file: File, target?: RefTarget): Promise<void> {
     const errKey = target?.previousChipId ?? ''
+    /** 模型不收这种素材就别建节点了（用户 2026-12-03） */
+    const fileMedia = mediaTypeOf({ name: file.name, type: file.type })
+    const accepts = deps.accepts?.value
+    if (fileMedia && accepts && accepts.length > 0 && !accepts.includes(fileMedia)) {
+      setSlotError(errKey, mediaUnsupportedHint(fileMedia))
+      return
+    }
     const verdict = judgeSlotDrop(kind, { file })
     if (!verdict.ok) {
       setSlotError(errKey, dropVerdictMessage(kind, verdict))
@@ -403,7 +419,7 @@ export function useBottomBarCards(deps: CardDeps) {
             if (!freshNode) return null
             const d = freshNode.data ?? {}
             const s = (v: unknown) => (typeof v === 'string' && v ? v : '')
-            const url = s(d.imageUrl) || s(d.videoUrl) || s(d.audioUrl)
+            const url = s(d.url)
             const taken = doc.getNodes()
               .filter((n) => n.id !== freshNode.id)
               .map((n) => (typeof n.data?.label === 'string' ? n.data.label : ''))

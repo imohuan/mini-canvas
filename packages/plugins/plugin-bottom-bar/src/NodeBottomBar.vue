@@ -367,6 +367,8 @@ const cardApi = useBottomBarCards({
   ctx,
   props,
   renderEdges,
+  /** 当前模型收哪些素材：上传到参考格时按它拦（用户 2026-12-03） */
+  accepts: computed(() => (currentAction.value as { accepts?: string[] } | undefined)?.accepts),
   refOrder,
   shownMaterials,
   cards,
@@ -760,6 +762,8 @@ const ctrlApi = useCtrlResourceDrag({
   refTiles,
   barShown,
   barEl,
+  /** 当前模型收哪些素材：拖到参考格时按它拦（用户 2026-12-03） */
+  accepts: computed(() => (currentAction.value as { accepts?: string[] } | undefined)?.accepts),
   bindTileToNode,
   markDragEnd,
   cancelPreviewTimers: () => { cancelPreviewSchedule(); cancelPreviewClose() },

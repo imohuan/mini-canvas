@@ -48,6 +48,15 @@ export interface BarActionLike {
   hasSelectLabel?: boolean
   /** 发送按钮文案由 provider 算（同上） */
   hasSendLabel?: boolean
+  /**
+   * 这条动作收哪些参考素材（用户 2026-12-03）。
+   *
+   * 视频节点本身图片 / 视频 / 音频都能连，但单个模型往往只吃一部分。
+   * 由云端的 caps 换算过来，底栏据此把不收的素材灰掉、拦住落点。
+   */
+  accepts?: string[]
+  /** 各类素材上限（同样来自 caps；只用于提示与拦超量） */
+  maxRefs?: Record<string, number>
   run?: (...args: never[]) => unknown
   resume?: (...args: never[]) => unknown
   onCancel?: (...args: never[]) => unknown
@@ -89,6 +98,32 @@ export function toBarAction(
    */
   ...(def.hasSelectLabel === true ? { hasSelectLabel: true } : {}),
   ...(def.hasSendLabel === true ? { hasSendLabel: true } : {}),
+  }
+
+  /**
+   * caps → accepts / maxRefs（用户 2026-12-03）。
+   *
+   * 视频节点本身图片 / 视频 / 音频都能连，但具体模型未必都吃。
+   * 后端 provider 已经声明了每类上限（0 或没写 = 不收），这里换算成底栏认识的形状：
+   * 只保留上限大于 0 的类型，于是「这个模型不收音频」在拖拽时当场就能拦住。
+   * 一条都没声明时不写这两个字段，底栏回落到按节点类型判断（老行为不变）。
+   */
+  const caps = def.caps && typeof def.caps === 'object' ? def.caps : undefined
+  if (caps) {
+    const limits: Record<string, number> = {}
+    const put = (kind: string, n: unknown): void => {
+      if (typeof n === 'number' && Number.isFinite(n) && n > 0) limits[kind] = Math.floor(n)
+    }
+    put('image', caps.maxReferenceImages)
+    put('video', caps.maxReferenceVideos)
+    put('audio', caps.maxReferenceAudios)
+    put('text', caps.maxReferenceTexts)
+    const explicit = Array.isArray(caps.accepts)
+      ? caps.accepts.filter((k): k is string => typeof k === 'string' && k !== '')
+      : []
+    if (explicit.length > 0) out.accepts = [...new Set(explicit)]
+    else if (Object.keys(limits).length > 0) out.accepts = Object.keys(limits)
+    if (Object.keys(limits).length > 0) out.maxRefs = limits
   }
   /*
    * 多账号：清单必须原样带下去（用户 2026-11-10 反馈「二级菜单还没做」）。

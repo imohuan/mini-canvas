@@ -66,6 +66,19 @@ export interface BarAction {
   apply?: 'applier' | 'self'
   externalRunState?: boolean
   order?: number
+  /**
+   * 这条动作**收哪些参考素材**（用户 2026-12-03）。
+   *
+   * 画布上的视频节点本身什么都能连，但具体模型不一定都吃：
+   * 有的只收图片，有的收图片加视频、不收音频。
+   * 这里声明一次，参考选择态和拖拽落点都按它判 —— 不收的素材当场灰掉，
+   * 而不是等发射出去被上游拒绝。
+   *
+   * 省略 = 不限制（沿用节点类型自己的判定，老插件行为不变）。
+   */
+  accepts?: Array<'image' | 'video' | 'audio' | 'text'>
+  /** 各类参考素材的上限（省略 = 不限制；只用于提示，超了由 provider 自己裁） */
+  maxRefs?: Partial<Record<'image' | 'video' | 'audio' | 'text', number>>
   onSelect?(nodeId: string): void
   onDeselect?(nodeId: string): void
   pollIntervalMs?: number

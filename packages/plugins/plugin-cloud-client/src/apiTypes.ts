@@ -31,6 +31,20 @@ export interface ServerAction {
    * 底栏据此决定画不画取消按钮 —— 函数不能过 JSON，只能传这个布尔。
    */
   cancellable?: boolean
+  /**
+   * provider 声明的参考素材能力（用户 2026-12-03）。
+   *
+   * 视频节点什么都能连，但单个模型往往只吃一部分素材；
+   * 底栏按这份声明把不收的类型灰掉，避免发出去才被上游拒绝。
+   */
+  caps?: {
+    maxReferenceImages?: number
+    maxReferenceVideos?: number
+    maxReferenceAudios?: number
+    maxReferenceTexts?: number
+    /** 显式声明收哪些；省略 = 由上面三个上限推（0 表示不收） */
+    accepts?: string[]
+  }
   [k: string]: unknown
 }
 

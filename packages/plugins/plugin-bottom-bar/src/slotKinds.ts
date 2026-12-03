@@ -58,3 +58,22 @@ export function slotMismatchHint(kind: SlotKind, media: SlotMedia): string {
   return '这个槽位只收' + slotAcceptsLabel(kind) + '，你拖的是' + mediaLabel(media)
 }
 
+/**
+ * 当前**模型**收不收这种素材（用户 2026-12-03）。
+ *
+ * 和上面的槽位判定是两件事：槽位问的是「这个格子收什么」，这里问的是
+ * 「这个模型吃不吃」。视频节点本身图片 / 视频 / 音频都能连，但有的模型只收图片，
+ * 有的收图片加视频、不收音频 —— 不收的必须当场灰掉，不能等发出去被上游拒绝。
+ *
+ * `accepts` 为 undefined = 这个动作没声明限制，按节点类型那套老规则走。
+ */
+export function actionAcceptsMedia(accepts: readonly string[] | undefined, media: SlotMedia): boolean {
+  if (!accepts || accepts.length === 0) return true
+  return accepts.includes(media)
+}
+
+/** 模型不收这种素材时给用户的一句话（说清是模型不支持，不是操作错了） */
+export function mediaUnsupportedHint(media: SlotMedia): string {
+  return '当前模型不支持' + mediaLabel(media) + '输入'
+}
+

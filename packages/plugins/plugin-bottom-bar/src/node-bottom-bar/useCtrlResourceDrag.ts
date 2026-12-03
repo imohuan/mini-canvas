@@ -19,6 +19,12 @@ import type { RefSlotKind } from '../refSlots'
 interface CtrlDeps {
   ctx: CanvasRenderContext['ctx']
   props: { id: string; data: Record<string, unknown> }
+  /**
+   * 当前模型收哪些素材（用户 2026-12-03）。省略 = 不限。
+   *
+   * 视频节点图片 / 视频 / 音频都能连，但模型未必都吃；拖到参考格时按它拦。
+   */
+  accepts?: Ref<string[] | undefined>
   renderEdges: CanvasRenderContext['renderEdges']
   refTiles: Ref<RefTile[]>
   barShown: Ref<boolean>
@@ -123,7 +129,7 @@ export function useCtrlResourceDrag(deps: CtrlDeps) {
     if (key && key !== ctrlDrag.targetTileKey) {
       const tile = deps.refTiles.value.find((t) => t.key === key)
       const slotKind = (tile?.kind ?? 'any') as RefSlotKind
-      const verdict = judgeSlotHover({ kind: slotKind ?? 'image', media: ctrlDrag.mediaType })
+      const verdict = judgeSlotHover({ kind: slotKind ?? 'image', media: ctrlDrag.mediaType, accepts: deps.accepts?.value })
       if (!verdict.ok) deps.ctx.get<{ notify(m: string, o?: object): unknown }>('canvas').notify(verdict.hint, { source: 'bottom-bar', followPointer: true, durationMs: 0, once: true })
       else deps.ctx.tryGet<{ notify(m: string, o?: object): unknown }>('canvas')?.notify('', { source: 'bottom-bar' })
     }
@@ -173,7 +179,7 @@ export function useCtrlResourceDrag(deps: CtrlDeps) {
     const tile = deps.refTiles.value.find((t) => t.key === drag.targetTileKey)
     if (tile) {
       const slotKind = (tile.kind ?? 'any') as RefSlotKind
-      const verdict = judgeSlotHover({ kind: slotKind, media: drag.mediaType })
+      const verdict = judgeSlotHover({ kind: slotKind, media: drag.mediaType, accepts: deps.accepts?.value })
       if (!verdict.ok) {
         deps.ctx.get<{ notify(m: string, o?: object): unknown }>('canvas').notify(verdict.hint, { source: 'bottom-bar', followPointer: true, durationMs: 0, once: true })
         return
