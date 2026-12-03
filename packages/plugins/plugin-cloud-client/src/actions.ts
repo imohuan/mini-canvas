@@ -111,8 +111,15 @@ export function toBarAction(
   const caps = def.caps && typeof def.caps === 'object' ? def.caps : undefined
   if (caps) {
     const limits: Record<string, number> = {}
+    /**
+     * provider 有没有真的写上限字段（写 0 也算写了）。
+     * 用来区分「三个都写 0 = 这些都不要」和「一个都没写 = 不限制」。
+     */
+    let declared = false
     const put = (kind: string, n: unknown): void => {
-      if (typeof n === 'number' && Number.isFinite(n) && n > 0) limits[kind] = Math.floor(n)
+      if (typeof n !== 'number' || !Number.isFinite(n)) return
+      declared = true
+      if (n > 0) limits[kind] = Math.floor(n)
     }
     put('image', caps.maxReferenceImages)
     put('video', caps.maxReferenceVideos)
@@ -122,7 +129,7 @@ export function toBarAction(
       ? caps.accepts.filter((k): k is string => typeof k === 'string' && k !== '')
       : []
     if (explicit.length > 0) out.accepts = [...new Set(explicit)]
-    else if (Object.keys(limits).length > 0) {
+    else if (declared) {
       /*
        * 由「媒体上限」推出来的收件类型，必须把 text 算进去。
        *
@@ -132,6 +139,7 @@ export function toBarAction(
        * 卡片标红、连线变红、发送被拦 —— 全是误伤（2026-12-03 审查实测）。
        *
        * 显式写 caps.accepts 的仍按 provider 自己的说法来，不在这里替它加。
+        * 三个都写 0 时这里会只剩 text：那正是「素材一种都不收，只剩文字」的意思。
        */
       out.accepts = [...new Set([...Object.keys(limits), 'text'])]
     }

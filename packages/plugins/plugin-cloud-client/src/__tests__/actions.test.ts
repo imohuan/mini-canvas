@@ -33,6 +33,19 @@ describe('后端动作 → 底栏动作', () => {
     expect(a.accepts).toEqual(['image'])
   })
 
+  /**
+   * 三个上限都写 0 是「素材一种都不收」的明确意思，不能当成「什么都没声明」而放开一切。
+   * 文本仍然放行：它走提示词，不占参考素材名额。
+   */
+  it('上限全写 0 → 只放行文本，不留成「不限制」', () => {
+    const a = toBarAction(
+      { id: 'x:1', title: 'X', caps: { maxReferenceImages: 0, maxReferenceVideos: 0, maxReferenceAudios: 0 } },
+      handlers,
+    )
+    expect(a.accepts).toEqual(['text'])
+    expect(a.maxRefs).toBeUndefined()
+  })
+
   it('caps 一条都没声明时不写 accepts（老 provider 行为不变）', () => {
     const a = toBarAction({ id: 'x:1', title: 'X', caps: {} }, handlers)
     expect(a.accepts).toBeUndefined()
