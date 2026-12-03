@@ -390,6 +390,11 @@ async function readPkgJson(dir: string): Promise<PkgJson> {
   }
 }
 
+/** 包内相对路径 → URL 路径（Windows 反斜杠转正斜杠，并去掉 ./ 前缀） */
+function toUrlPath(rel: string): string {
+  return rel.split(path.sep).join('/').replace(/^\.\//, '')
+}
+
 /**
  * 扫插件目录，生成插件管理要的清单。
  * 目录不存在 → 空清单（不是错误：可能一个插件都还没构建）。
@@ -418,9 +423,14 @@ export async function readServerArtifact(
       continue
     }
     return {
-      // 地址按**配置里的文件名**给出（`/plugins/<插件>/<entry 的文件名>`），
-      // 静态层会把最后一段解析到「插件目录下同名文件」，不再假定它在 dist/ 里。
-      url: "/plugins/" + pkgName + "/" + path.basename(file),
+      /*
+       * 地址保留**配置里的相对路径**（dist/server.js 不能砍成 server.js）。
+       *
+       * 用户 2026-12-03 实测「平台页没有调用记录」：清单里写的是 /plugins/<插件>/web.js，
+       * 而安装副本的根目录恰好也有一份**旧** web.js，静态层优先命中它 → 页面加载旧字节，
+       * 界面上看不到新标签。保留 dist/ 前缀后地址与新产物一一对应，不会再撞到旧副本。
+       */
+      url: "/plugins/" + pkgName + "/" + toUrlPath(declaredEntry ?? path.relative(pkgDir, file)),
       sha256: createHash("sha256").update(text, "utf8").digest("hex"),
       ...(Array.isArray(permissions)
         ? { permissions: permissions.filter((p): p is string => typeof p === "string") }
@@ -523,7 +533,9 @@ export async function buildPluginCatalog(
       title,
       ...(pkg.plume?.description ? { description: pkg.plume.description } : {}),
       // 相对地址：与 ui 同源时直接能用；跨源时前端按清单地址的 origin 补全。
-      url: '/plugins/' + pkgName + '/' + path.basename(declaredEntry),
+      // 保留相对路径（dist/web.js 不要砍成 web.js）：安装副本根部可能还留着旧的同名产物，
+      // 砍掉目录就会命中旧字节（用户 2026-12-03 实测「调用记录」标签消失）。
+      url: '/plugins/' + pkgName + '/' + toUrlPath(declaredEntry),
       format,
       globalName: format === 'umd' ? (globalName ?? '') : '',
       ...(format === 'umd'

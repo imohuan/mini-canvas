@@ -101,22 +101,103 @@ function maskHeader(name: string, value: string): string {
   return value.slice(0, 6) + '…' + value.slice(-4) + '（已打码）'
 }
 
-/** 把体里的内嵌素材压成摘要：只留「确实带了一张图、什么类型、多少字节」 */
+/**
+ * 把体里的内嵌素材压成摘要：只留「确实带了一张图、什么类型、多少字节」。
+ *
+ * **不要用正则扫整段大字符串**（用户 2026-12-03 实测的 `Maximum call stack size exceeded`）：
+ * 带参考图的编辑请求有十几 MB，`String.prototype.replace` 配带量词分支的正则会在 V8 里
+ * 回溯到爆栈；而且它发生在真正的 `fetch` 之前，结果是任务直接失败、请求根本没发出去。
+ * 现在改成一次线性扫描（只做下标推进 + 字符码判断），耗时与输入长度成正比。
+ */
 export function shrinkBody(text: string, limit = MAX_BODY_CHARS): { body: string; truncated: boolean } {
-  let out = text.replace(
-    /data:([a-z0-9.+\-]+\/[a-z0-9.+\-]+);base64,[A-Za-z0-9+/=]{200,}/gi,
-    (m, mime: string) => {
-      const marker = m.indexOf('base64,') + 7
-      const bytes = Math.round(((m.length - marker) * 3) / 4)
-      return 'data:' + mime + ';base64,<已省略 ' + bytes + ' 字节，' + shortHash(m) + '>'
-    },
-  )
-  out = out.replace(/[A-Za-z0-9+/]{4096,}={0,2}/g, (m) => '<base64 省略 ' + m.length + ' 字符，' + shortHash(m) + '>')
+  const out = collapseBareBase64(maskInlineDataUrls(text))
   if (out.length <= limit) return { body: out, truncated: false }
   return {
     body: out.slice(0, limit) + '\n…（已截断，原始长度 ' + out.length + ' 字符）',
     truncated: true,
   }
+}
+
+/** 单个 data URL 里最少要多少个 base64 字符才值得折叠（小图标原样留着，方便排查） */
+const MIN_INLINE_BASE64 = 200
+/** 裸 base64（没有 data: 前缀）的折叠门槛 */
+const MIN_BARE_BASE64 = 4096
+
+/** 把 `data:<mime>;base64,<长串>` 换成摘要；线性扫描，不做正则回溯 */
+function maskInlineDataUrls(text: string): string {
+  const parts: string[] = []
+  const n = text.length
+  let i = 0
+  let plainFrom = 0
+  while (i < n) {
+    if (text.charCodeAt(i) !== 100 /* d */ || !text.startsWith('data:', i)) {
+      i += 1
+      continue
+    }
+    const headerEnd = text.indexOf(',', i)
+    // 头太长说明不是我们在找的那种 data URL，跳过这个 i 继续扫
+    if (headerEnd < 0 || headerEnd - i > 128) {
+      i += 1
+      continue
+    }
+    const header = text.slice(i, headerEnd)
+    if (!header.toLowerCase().endsWith(';base64')) {
+      i = headerEnd + 1
+      continue
+    }
+    let end = headerEnd + 1
+    while (end < n && isBase64Char(text.charCodeAt(end))) end += 1
+    const payloadLength = end - headerEnd - 1
+    if (payloadLength < MIN_INLINE_BASE64) {
+      i = end
+      continue
+    }
+    const mime = header.slice(5, header.length - ';base64'.length)
+    parts.push(text.slice(plainFrom, i))
+    parts.push(
+      'data:' + mime + ';base64,<已省略 ' + Math.round((payloadLength * 3) / 4) + ' 字节，' +
+        shortHash(text.slice(headerEnd + 1, end)) + '>',
+    )
+    plainFrom = end
+    i = end
+  }
+  parts.push(text.slice(plainFrom))
+  return parts.join('')
+}
+
+/** 第二遍：没有 data: 前缀的裸 base64（表单字段等）也压掉 */
+function collapseBareBase64(text: string): string {
+  const parts: string[] = []
+  const n = text.length
+  let i = 0
+  let plainFrom = 0
+  while (i < n) {
+    if (!isBase64Char(text.charCodeAt(i))) {
+      i += 1
+      continue
+    }
+    let end = i
+    while (end < n && isBase64Char(text.charCodeAt(end))) end += 1
+    if (end - i >= MIN_BARE_BASE64) {
+      parts.push(text.slice(plainFrom, i))
+      parts.push('<base64 省略 ' + (end - i) + ' 字符，' + shortHash(text.slice(i, end)) + '>')
+      plainFrom = end
+    }
+    i = end
+  }
+  parts.push(text.slice(plainFrom))
+  return parts.join('')
+}
+
+function isBase64Char(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 43 || // +
+    code === 47 || // /
+    code === 61 // =
+  )
 }
 
 /** 请求体可能是 string / FormData / URLSearchParams / Blob / 流，统一成可读文本 */

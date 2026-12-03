@@ -120,7 +120,8 @@ describe('插件管理清单 /plugin-catalog.json', () => {
         name: 'demo',
         title: '示例插件',
         description: '说明',
-        url: '/plugins/plugin-demo/plugin-demo.js',
+        // 保留入口的相对路径（dist/…）：砍掉目录会命中安装副本根部的旧同名产物
+        url: '/plugins/plugin-demo/dist/plugin-demo.js',
         globalName: 'PlumePluginDemo',
         requiresGlobals: ['Vue', 'PlumeRender'],
         version: '1.2.3',
@@ -294,9 +295,41 @@ describe('前后端成对插件（Task 7）', () => {
     const res = await srv.app.fetch(new Request('http://x/plugin-catalog.json'))
     const body = (await res.json()) as { plugins: Array<{ id: string; server?: { url: string; permissions?: string[] } }> }
     const pair = body.plugins.find((p) => p.id === 'plugin-pair')!
-    expect(pair.server?.url).toBe('/plugins/plugin-pair/server.js')
+    expect(pair.server?.url).toBe('/plugins/plugin-pair/dist/server.js')
     expect(pair.server?.permissions).toEqual(['net', 'store'])
     srv.stop()
+  })
+
+  /*
+   * 用户 2026-12-03 实测：平台页没有「调用记录」标签。
+   * 原因是清单把 `dist/web.js` 砍成 `web.js`，安装副本根部恰好有一份**旧**同名产物，
+   * 静态层优先命中旧字节。清单地址必须保留相对路径，才能和新产物一一对应。
+   */
+  it('清单地址保留 dist/ 前缀（安装副本根部有旧同名产物时也不会命中旧字节）', async () => {
+    const pluginsDir = await makePluginsDir({
+      'plugin-shadow': {
+        file: 'web.js',
+        content: UMD('PlumePluginShadow'),
+        pkg: { name: '@plume-canvas/plugin-shadow', plume: { installable: true, pluginName: 'shadow' } },
+      },
+    })
+    // 模拟安装副本根部残留的旧产物
+    await fs.writeFile(path.join(pluginsDir, 'plugin-shadow', 'web.js'), UMD('PlumePluginShadow', 'e.Old=1'))
+    const srv = await createCloudServer({ port: 0, pluginsDir, watchProviders: false })
+    try {
+      const body = (await (await srv.app.fetch(new Request('http://x/plugin-catalog.json'))).json()) as {
+        plugins: Array<{ id: string; url: string }>
+      }
+      const one = body.plugins.find((p) => p.id === 'plugin-shadow')!
+      expect(one.url).toBe('/plugins/plugin-shadow/dist/web.js')
+      // 该地址取到的必须是新产物，不是根部那份旧字节
+      const res = await srv.app.fetch(new Request('http://x' + one.url))
+      expect(res.status).toBe(200)
+      expect(await res.text()).not.toContain('Old=1')
+    } finally {
+      srv.stop()
+      await fs.rm(pluginsDir, { recursive: true, force: true })
+    }
   })
 
   it('只有前端产物 → 清单项没有 server（合法，不算错）', async () => {

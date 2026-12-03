@@ -152,5 +152,22 @@ describe('shrinkBody', () => {
     expect(truncated).toBe(true)
     expect(body).toContain('已截断')
   })
+
+  /*
+   * 用户 2026-12-03 实测：带两张参考图（其中一张 8.5MB）的图片编辑任务直接报
+   * `Maximum call stack size exceeded`，请求根本没发出去。
+   * 根因是旧实现用带量词分支的正则去 replace 十几 MB 的字符串，V8 回溯爆栈。
+   * 这里锁住「大体积也要能压、而且压得干净」。
+   */
+  it('十几 MB 的请求体也能压缩（不爆栈）', () => {
+    const big = 'data:image/png;base64,' + 'Q'.repeat(11_000_000)
+    const text = JSON.stringify({ model: 'x', prompt: '画一只猫', image: [big, big] })
+    expect(text.length).toBeGreaterThan(20_000_000)
+    const { body, truncated } = shrinkBody(text)
+    expect(truncated).toBe(false)
+    expect(body.length).toBeLessThan(2000)
+    expect(body).toContain('画一只猫')
+    expect(body).toContain('已省略')
+  })
 })
 
