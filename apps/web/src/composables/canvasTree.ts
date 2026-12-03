@@ -164,24 +164,16 @@ function isGroupLike(node: CanvasNodeLike): boolean {
   return t === 'group' || t === 'storyboard'
 }
 
-/** 类型 → 中文名（兜底标题用） */
-const TYPE_LABEL: Record<string, string> = {
-  image: '图片',
-  video: '视频',
-  audio: '音频',
-  text: '文本',
-  group: '分组',
-  '3d-preview': '3D 预览',
-}
-
 /**
  * 节点显示名：与画布里的名字一致。
  *
  * 优先 data.label（用户改名写在它上面：标题条双击改的就是它）—— 这是用户口径
  * 「侧边栏要跟随画布里的名字」。没有 label 时回落节点自带的名字字段，最后才用**类型名**。
+ * 类型名由调用方传入（来自插件自己 `ctx.nodes.register({ label })` 的声明），
+ * 不在这里维护「类型 → 中文」的表 —— 每加一个节点插件都得回来改一次。
  * **不加"节点"后缀**（用户口径），也**不拿节点文本当名字**（同样是他明确不要的）。
  */
-export function nodeDisplayName(node: CanvasNodeLike): string {
+export function nodeDisplayName(node: CanvasNodeLike, typeLabel?: (type: string) => string | undefined): string {
   const d = (node.data ?? {}) as Record<string, unknown>
   const candidates = [d.label, d.imageName, d.audioName, d.videoName, d.title, d.name]
   for (const c of candidates) {
@@ -189,13 +181,13 @@ export function nodeDisplayName(node: CanvasNodeLike): string {
   }
   // 类型名（data.nodeType 优先，它才是节点真正的类型；node.type 可能是渲染层包出来的 custom）
   const t = (typeof d.nodeType === 'string' && d.nodeType) || node.type
-  return TYPE_LABEL[t] ?? t
+  return typeLabel?.(t) ?? t
 }
 
 /**
  * 节点的**缩略图**地址（能塞进 <img> 的图）。拿不到就 undefined（用类型图标兜底）。
  *
- * 视频节点**不再回落到 videoUrl**（裂图根因，用户 2026-10-08 报「视频没有缩略图」）：
+ * 视频节点**不把视频地址当缩略图**（裂图根因，用户 2026-10-08 报「视频没有缩略图」）：
  * mp4 地址塞进 <img> 必然裂图，还给不出任何视频标识。视频的播放地址改走 nodeVideoUrl，
  * 抽屉用 <video preload=metadata> 显示首帧；没有海报图时缩略图就是"没有"，
  * 由渲染方用**视频图标 + 播放角标**兜底（不再是裂图）。
@@ -203,17 +195,17 @@ export function nodeDisplayName(node: CanvasNodeLike): string {
 export function nodeThumbUrl(node: CanvasNodeLike): string | undefined {
   const d = (node.data ?? {}) as Record<string, unknown>
   const t = effectiveType(node)
-  // 视频：先看统一缩略图是否已就绪（同一张图全站复用）；没就绪才回落到 data 里的海报字段
+  // 视频：先看统一缩略图是否已就绪（同一张图全站复用）
   if (t === 'video') {
-    const v = typeof d.videoUrl === 'string' && d.videoUrl.trim() ? d.videoUrl : ''
+    const v = typeof d.url === 'string' && d.url.trim() ? d.url : ''
     const ready = peekTreeVideoThumb(v)
     if (ready) return ready
+    // 统一缩略图没就绪：没有单独的海报字段了，交给「视频图标 + 播放角标」兜底
+    return undefined
   }
-  const candidates = t === 'video' ? [d.posterUrl, d.thumbUrl] : [d.imageUrl, d.thumbUrl, d.panoUrl]
-  for (const c of candidates) {
-    if (typeof c === 'string' && c.trim()) return c
-  }
-  return undefined
+  // 非视频：`data.url` 就是显示地址（用户 2026-12-02 统一）
+  const url = d.url
+  return typeof url === 'string' && url.trim() ? url : undefined
 }
 
 /**
@@ -225,15 +217,15 @@ export function nodeThumbUrl(node: CanvasNodeLike): string | undefined {
 export function nodeVideoUrl(node: CanvasNodeLike): string | undefined {
   if (effectiveType(node) !== 'video') return undefined
   const d = (node.data ?? {}) as Record<string, unknown>
-  const v = d.videoUrl
+  const v = d.url
   return typeof v === 'string' && v.trim() ? v : undefined
 }
 
 /** meta 小字：尺寸 / 时长能给就给，给不了就空串（不硬编"待确认"那类假文案） */
 function metaOf(node: CanvasNodeLike): string {
   const d = (node.data ?? {}) as Record<string, unknown>
-  const w = typeof d.imageWidth === 'number' ? d.imageWidth : undefined
-  const h = typeof d.imageHeight === 'number' ? d.imageHeight : undefined
+  const w = typeof d.imageWidth === 'number' ? d.imageWidth : typeof d.videoWidth === 'number' ? d.videoWidth : undefined
+  const h = typeof d.imageHeight === 'number' ? d.imageHeight : typeof d.videoHeight === 'number' ? d.videoHeight : undefined
   if (w && h) return w + ' × ' + h
   const dur = typeof d.audioDuration === 'number' ? d.audioDuration : undefined
   if (dur && dur > 0) return Math.round(dur) + ' 秒'
@@ -246,7 +238,11 @@ function metaOf(node: CanvasNodeLike): string {
  * 两遍：先建 id → 节点，再把有父的挂上去、没父的（或父不存在的）当根。
  * 这样即使是"子节点先到、父节点后到"的顺序也不受影响。
  */
-export function buildCanvasTree(nodes: CanvasNodeLike[]): TreeNode[] {
+export function buildCanvasTree(
+  nodes: CanvasNodeLike[],
+  /** 类型 → 节点中文名（来自插件注册的 label）；缺省时退回类型名本身 */
+  typeLabel?: (type: string) => string | undefined,
+): TreeNode[] {
   const byId = new Map<string, CanvasNodeLike>()
   for (const n of nodes) byId.set(n.id, n)
 
@@ -291,7 +287,7 @@ export function buildCanvasTree(nodes: CanvasNodeLike[]): TreeNode[] {
     const t = effectiveType(n)
     const node: TreeNode = {
       id: n.id,
-      name: nodeDisplayName(n),
+      name: nodeDisplayName(n, typeLabel),
       meta: metaOf(n),
       icon: iconOf(t),
       x: n.position?.x ?? 0,

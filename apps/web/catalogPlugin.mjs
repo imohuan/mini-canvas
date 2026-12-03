@@ -74,6 +74,8 @@ async function buildCatalog(pluginsDir) {
     const base = {
       id: pkgName,
       name: mc.pluginName ?? String(pkg.name ?? pkgName).replace(/^@[^/]+\//, ''),
+      // 真实 npm 包名（package.json 的 name）：更新 / 卸载按它找来源记录，不能拿目录名拼
+      ...(pkg.name ? { pkg: pkg.name } : {}),
       title: mc.title ?? pkgName,
       ...(mc.description ? { description: mc.description } : {}),
       ...(pkg.version ? { version: pkg.version } : {}),

@@ -31,6 +31,17 @@ describe('normalizeCatalog —— 把来源不明的 JSON 归一成干净清单'
     expect(normalizeCatalog({})).toEqual([])
     expect(normalizeCatalog({ plugins: 'nope' })).toEqual([])
   })
+
+  it('保留真实 npm 包名 pkg（更新 / 卸载按它查来源记录，不靠目录名拼）', () => {
+    const out = normalizeCatalog({
+      plugins: [
+        { id: 'plugin-showcase', name: 'showcase', title: '展示件', pkg: 'plume-canvas-showcase', url: '/plugin-showcase/x.js' },
+        { id: 'no-pkg', name: 'no-pkg', url: '/no-pkg/x.js' },
+      ],
+    })
+    expect(out[0]?.pkg).toBe('plume-canvas-showcase')
+    expect(out[1]?.pkg).toBeUndefined()
+  })
 })
 
 describe('resolveDesiredIds —— 「这次该装哪些」', () => {

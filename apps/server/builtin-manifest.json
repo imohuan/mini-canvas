@@ -23,6 +23,7 @@
     "@plume-canvas/plugin-shortcut-manager": "latest",
     "@plume-canvas/plugin-mini-map": "latest",
     "@plume-canvas/plugin-auto-layout": "latest",
-    "@plume-canvas/plugin-cloud-client": "latest"
+    "@plume-canvas/plugin-cloud-client": "latest",
+    "@plume-canvas/plugin-cursor-effect": "latest"
   }
 }

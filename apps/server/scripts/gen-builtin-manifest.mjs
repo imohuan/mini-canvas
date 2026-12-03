@@ -10,6 +10,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+/** 插件目录（仓库根下的 packages/plugins）——SERVER_ROOT 是 apps/server */
+const PLUGINS_ROOT = path.resolve(SERVER_ROOT, "../../packages/plugins")
 
 // 从 TS 源提取 BUILTIN_PLUGINS 的 dir 字段（避免引入 TS 运行时依赖）。
 // 正则锚定单行对象字面量 { dir: "...", ... }，与 builtinPlugins.ts 的现有格式对齐。
@@ -21,10 +23,18 @@ if (dirs.length === 0) {
 }
 
 
-// 键用 npm 包名（bootstrap 拿它直接 packument）；目录名 = 去 scope 前缀（与 pluginRoots 一致）。
-const manifest = {
-  plugins: Object.fromEntries(dirs.map((d) => ["@plume-canvas/" + d, "latest"])),
+// 键用**真实 npm 包名**（bootstrap 拿它直接 packument）——从每个插件自己的 package.json 读，
+// 不按目录名拼：目录名 ≠ 包名时，拼出来的名字查不到包，首启自动安装会静默失败（2026-12-03 复查）。
+const manifestPlugins = {}
+for (const d of dirs) {
+  let name = "@plume-canvas/" + d
+  try {
+    const pkg = JSON.parse(await readFile(path.join(PLUGINS_ROOT, d, "package.json"), "utf8"))
+    if (typeof pkg.name === "string" && pkg.name) name = pkg.name
+  } catch { /* 读不到就用约定名，与前面行为一致 */ }
+  manifestPlugins[name] = "latest"
 }
+const manifest = { plugins: manifestPlugins }
 
 // 写到包根（package.json files 里列的就是这个位置；发布包自带，dev 下 gen 一次即可）
 const out = path.join(SERVER_ROOT, "builtin-manifest.json")

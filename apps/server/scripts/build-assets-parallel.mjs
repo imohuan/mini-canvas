@@ -248,13 +248,23 @@ function discoverPlugins() {
   return names
 }
 
+/** 插件目录 → 真实包名（package.json 的 name）；读不到才按约定拼 */
+function pkgNameOf(dirName) {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, "packages/plugins", dirName, "package.json"), "utf8"))
+    if (typeof pkg.name === "string" && pkg.name) return pkg.name
+  } catch { /* 读不到就用约定名 */ }
+  return "@plume-canvas/" + dirName
+}
+
 const TASKS = [
   // ui 不 external → externalize:false，指纹覆盖整个工作区依赖闭包
   { name: "@plume-canvas/web", label: "画布界面", dir: path.join(REPO_ROOT, "apps/web"), externalize: false },
   // 每个插件的 build 脚本自己负责前端半与后台半（有后台的包会串 build:server）。
   // 这里全量纳入：发布包要给每个插件都备好产物，界面那边一个都不 import。
   ...[...new Set([...INSTALLABLE_PLUGIN_DIRS, ...discoverPlugins()])].map((d) => ({
-    name: "@plume-canvas/" + d,
+    // 包名从插件自己的 package.json 读（目录名 ≠ 包名），否则 pnpm --filter 找不到包
+    name: pkgNameOf(d),
     label: d,
     dir: path.join(REPO_ROOT, "packages/plugins", d),
     externalize: true,

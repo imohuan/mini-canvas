@@ -10,6 +10,13 @@
 export interface CatalogEntry {
   id: string
   name: string
+  /**
+   * 插件真实的 npm 包名（package.json 的 name）。
+   *
+   * 更新 / 卸载必须按它找来源记录 —— 目录名不等于包名（第三方可能用 `plume-canvas-xxx`
+   * 或自己的 scope）。缺省（老后台）时才退回 `@plume-canvas/<id>`。
+   */
+  pkg?: string
   title?: string
   description?: string
   /** 浏览器可直接请求的 js 地址 */
@@ -37,6 +44,11 @@ export interface CatalogEntry {
   defaultInstalled?: boolean
   /** 是否自带（随应用冷启动、只读展示，不给安装/卸载按钮） */
   builtin?: boolean
+  /**
+   * 这个目录是**从 NPM 安装落盘**的副本（安装路由写进 package.json 的显式标记）。
+   * 详情面板据此区分「registry 上有 README」与「本地 / 第三方源件」。
+   */
+  npmInstalled?: boolean
   /**
    * 本插件**自带的**热重载 SSE 地址（可选）。
    *
@@ -97,6 +109,7 @@ export function normalizeCatalog(raw: unknown): CatalogEntry[] {
     out.push({
       id: e.id,
       name: typeof e.name === 'string' && e.name ? e.name : e.id,
+      ...(typeof e.pkg === 'string' && e.pkg ? { pkg: e.pkg } : {}),
       ...(typeof e.title === 'string' ? { title: e.title } : {}),
       ...(typeof e.description === 'string' ? { description: e.description } : {}),
       url: typeof e.url === 'string' ? e.url : '',
@@ -108,6 +121,7 @@ export function normalizeCatalog(raw: unknown): CatalogEntry[] {
         : {}),
       ...(typeof e.defaultInstalled === 'boolean' ? { defaultInstalled: e.defaultInstalled } : {}),
       ...(e.builtin === true ? { builtin: true } : {}),
+      ...(e.npmInstalled === true ? { npmInstalled: true } : {}),
       ...(typeof e.hotReload === 'string' && e.hotReload ? { hotReload: e.hotReload } : {}),
       ...(e.server && typeof e.server === 'object' && typeof e.server.url === 'string' && e.server.url
         ? {

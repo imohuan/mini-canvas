@@ -72,7 +72,6 @@ export interface ThemeLabColorEntry {
   description: string
   group: ThemeLabGroup
   plugin: string
-  pluginLabel: string
   /** 当前主题模式对应的真实 settings key */
   keys: { light: string; dark: string }
   /** 默认值（来自 settings schema） */
@@ -90,17 +89,6 @@ export interface ThemeLabColorEntry {
 
 export const GROUP_ORDER: ThemeLabGroup[] = ['品牌', '连线', '选择', '切割', '其它']
 
-export const PLUGIN_LABELS: Record<string, string> = {
-  'theme-default': '默认主题',
-  'multi-select': '多选',
-  'align-guide': '对齐参考线',
-  'edge-cutting': '连线切割',
-  'canvas-render': '画布内核',
-  unknown: '其它插件',
-}
-
-/** 可装卸的可选插件（默认主题是画布前提，不在此列） */
-export const OPTIONAL_PLUGINS = ['multi-select', 'align-guide', 'edge-cutting'] as const
 
 export const SCENE_META: Array<{
   id: ThemeLabScene
@@ -364,21 +352,18 @@ export function baseKeyOf(key: string): string {
   return key.replace(/(Light|Dark)$/, '')
 }
 
-/** 主题色板里“几乎总是存在”的宿主字段，不需要对应可装卸插件 */
-const ALWAYS_INSTALLED = new Set(['theme-default', 'canvas-render'])
-
 /**
  * 把 settings 里的真实 color 字段合成工作台的一格一格颜色。
  *
- * 规则（也是“以后新增颜色怎么办”的答案）：
- * - 有字段、有元数据、插件已装 → 显示，并连到真实组件；
- * - 有字段、没元数据 → 仍然显示，但标成“未绑定预览”，不画假线；
- * - 没字段 / 插件没装 → 不显示（配置本来就不存在）。
+ * 规则（也是「以后新增颜色怎么办」的答案）：
+ * - 有字段 → 显示，并连到真实组件；
+ * - 有字段、没元数据 → 仍然显示，但标成「未绑定预览」，不画假线；
+ * - 没字段 → 不显示（配置本来就不存在）。
+ *
+ * 不再按插件名单过滤：字段存在本身就证明声明它的插件已装（settings 由插件注册）。
+ * 以前这里还要对照一份硬编码的中文名表，等于每加一个插件都得回来改一次。
  */
-export function buildColorEntries(
-  fields: DeclaredColorField[],
-  installed: ReadonlySet<string>,
-): ThemeLabColorEntry[] {
+export function buildColorEntries(fields: DeclaredColorField[]): ThemeLabColorEntry[] {
   const colorFields = fields.filter((field) => field.schema?.type === 'color')
 
   const byBase = new Map<string, DeclaredColorField[]>()
@@ -393,9 +378,6 @@ export function buildColorEntries(
   for (const [base, groupFields] of byBase) {
     const meta = COLOR_META[base]
     const plugin = meta?.plugin ?? 'unknown'
-    // 未知来源的字段只会在“声明它的插件已经装上”时才存在于 settings，
-    // 所以这里不能再拿 installed 过滤一遍（否则用户新加的颜色永远不出现）。
-    if (plugin !== 'unknown' && !ALWAYS_INSTALLED.has(plugin) && !installed.has(plugin)) continue
 
     const lightField =
       groupFields.find((field) => field.key === base + 'Light') ??
@@ -418,7 +400,6 @@ export function buildColorEntries(
       description: meta?.description ?? lightField.schema.description ?? '',
       group: meta?.group ?? '其它',
       plugin,
-      pluginLabel: PLUGIN_LABELS[plugin] ?? plugin,
       keys: { light: lightField.key, dark: darkField.key },
       defaults: { light: lightDefault, dark: darkDefault },
       optional,

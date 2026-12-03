@@ -19,13 +19,28 @@ export interface TitleSource {
 }
 
 /**
+ * 取插件**真实的 npm 包名**。
+ *
+ * 优先用清单里 package.json 的 `name`（`entry.pkg`）；老后台没这个字段时，
+ * 才退回 `@plume-canvas/<目录名>`（本仓库自带件的命名约定）。
+ *
+ * 为什么不一律拼：目录名 ≠ 包名 —— 第三方用 `plume-canvas-xxx` 或自己的 scope 时，
+ * 拼出来的包名在安装记录里查不到，更新会 404「无来源记录」（用户 2026-12-03 复查）。
+ */
+export function pluginPackageName(entry: TitleSource | undefined, fallbackId?: string): string {
+  if (entry && typeof entry.pkg === 'string' && entry.pkg) return entry.pkg
+  const id = (entry && typeof entry.id === 'string' && entry.id) || fallbackId || ''
+  return id ? '@plume-canvas/' + id : ''
+}
+
+/**
  * 把包名 / 清单 id / 目录名统一成短名，用来互相比较。
  *
  * 三种写法：`@plume-canvas/plugin-node-video`、`plume-canvas__plugin-node-video`、
  * `plugin-node-video`。都归一到最后一种。
  */
 export function pluginShortName(value: string): string {
-  // 不用正则：避免转义层层嵌套（\`@scope/name\` → \`name\`）
+   // 不用正则：避免转义层层嵌套（`@scope/name` → `name`）
   const withoutScope = value.replace(/^@[^/]+\//, '')
   return withoutScope.replace(/^plume-canvas__/, '')
 }

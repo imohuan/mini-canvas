@@ -31,14 +31,30 @@ export interface PublishRoutesOptions {
   registry?: string
 }
 
-/** 允许发布的白名单：自带插件目录 + ui + server */
-function resolveTarget(dir: string): { pkgDir: string; name: string } | { error: string } {
-  if (dir === "ui") return { pkgDir: path.join(REPO_ROOT, "apps/web"), name: "@plume-canvas/web" }
-  if (dir === "server") return { pkgDir: SERVER_PKG_ROOT, name: "@plume-canvas/server" }
-  if (BUILTIN_BY_DIR.has(dir)) {
-    return { pkgDir: path.join(REPO_ROOT, "packages/plugins", dir), name: "@plume-canvas/" + dir }
+/**
+ * 允许发布的白名单：自带插件目录 + ui + server。
+ *
+ * 包名**以各自的 package.json 为准**，不拿目录名拼 —— 第三方可能改名 / 换 scope，
+ * 拼出来的名字与真实包名不一致时，装完之后按包名更新 / 卸载就查不到来源记录。
+ */
+async function resolveTarget(dir: string): Promise<{ pkgDir: string; name: string } | { error: string }> {
+  const fallback: { pkgDir: string; name: string } | undefined =
+    dir === "ui"
+      ? { pkgDir: path.join(REPO_ROOT, "apps/web"), name: "@plume-canvas/web" }
+      : dir === "server"
+        ? { pkgDir: SERVER_PKG_ROOT, name: "@plume-canvas/server" }
+        : BUILTIN_BY_DIR.has(dir)
+          ? { pkgDir: path.join(REPO_ROOT, "packages/plugins", dir), name: "@plume-canvas/" + dir }
+          : undefined
+  if (!fallback) return { error: "不在发布白名单里（只允许自带插件 / ui / server）：" + dir }
+  try {
+    const raw = await fs.readFile(path.join(fallback.pkgDir, "package.json"), "utf8")
+    const pkg = JSON.parse(raw) as { name?: unknown }
+    if (typeof pkg.name === "string" && pkg.name) return { pkgDir: fallback.pkgDir, name: pkg.name }
+  } catch {
+    /* 读不到 package.json：用白名单约定名兜底 */
   }
-  return { error: "不在发布白名单里（只允许自带插件 / ui / server）：" + dir }
+  return fallback
 }
 
 export function createPublishRoutes(opts: PublishRoutesOptions): Hono {
@@ -106,7 +122,7 @@ export function createPublishRoutes(opts: PublishRoutesOptions): Hono {
     const body = (await c.req.json().catch(() => ({}))) as { dir?: string; dryRun?: boolean }
     const dir = typeof body.dir === "string" ? body.dir : ""
     if (!dir) return c.json({ ok: false, error: "需要 dir（插件目录名 / ui / server）" }, 400)
-    const target = resolveTarget(dir)
+    const target = await resolveTarget(dir)
     if ("error" in target) return c.json({ ok: false, error: target.error }, 400)
     if (!registry && !body.dryRun) {
       return c.json({ ok: false, error: "服务端未配置 PLUME_REGISTRY，拒绝发布（只允许 dry-run）" }, 400)

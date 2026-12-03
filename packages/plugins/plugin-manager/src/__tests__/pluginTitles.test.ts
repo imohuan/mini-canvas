@@ -1,10 +1,22 @@
 import { describe, it, expect } from 'vitest'
-import { pluginShortName, pluginTitleOf } from '../pluginTitles'
+import { pluginPackageName, pluginShortName, pluginTitleOf } from '../pluginTitles'
 
 /**
  * 用户口径 2026-12-03：显示名只来自插件自己的 package.json（plume.title），
  * 代码里不维护任何硬编码名字表。
  */
+
+describe('pluginPackageName', () => {
+  it('用清单里 package.json 的真实包名（第三方可能不叫 @plume-canvas/<目录名>）', () => {
+    expect(pluginPackageName({ id: 'plugin-showcase', pkg: 'plume-canvas-showcase' })).toBe('plume-canvas-showcase')
+    expect(pluginPackageName({ id: 'plugin-x', pkg: '@otherscope/plugin-x' })).toBe('@otherscope/plugin-x')
+  })
+
+  it('老后台没有 pkg 字段时才按自带件约定拼 @plume-canvas/', () => {
+    expect(pluginPackageName({ id: 'plugin-node-image' })).toBe('@plume-canvas/plugin-node-image')
+    expect(pluginPackageName(undefined, 'plugin-node-image')).toBe('@plume-canvas/plugin-node-image')
+  })
+})
 
 describe('pluginShortName', () => {
   it('包名 / 清单 id / 目录名归一成同一个短名', () => {

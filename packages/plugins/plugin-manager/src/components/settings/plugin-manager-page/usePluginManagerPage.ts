@@ -10,7 +10,7 @@ import type { FeedbackService } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/plugin-sdk'
 import { usePluginManager } from '../../../usePluginManager'
 import { baseOfCatalogUrl, type PluginRow } from '../../../pluginManagerService'
-import { pluginShortName, pluginTitleOf } from '../../../pluginTitles'
+import { pluginPackageName, pluginShortName, pluginTitleOf } from '../../../pluginTitles'
 import type {
   PluginCardAction,
   PluginCardTone,
@@ -98,7 +98,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
 
   function badgeOf(row: Row): { text: string; tone: PluginCardTone } {
     if (row.entry.builtin === true) {
-      const pkg = '@plume-canvas/' + row.entry.id
+      const pkg = pluginPackageName(row.entry)
       if (justUpdated.value.has(pkg)) return { text: '已更新', tone: 'on' }
       if (builtinUpdateOf(row)) return { text: '可更新', tone: 'warn' }
       return { text: '自带', tone: 'builtin' }
@@ -142,10 +142,11 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   /** 自带插件是否有可用更新（pkg 名对应 npm 包名） */
   function builtinUpdateOf(row: Row): string | undefined {
     if (row.entry.builtin !== true) return undefined
-    // 报告键是 npm 包名(@plume-canvas/<目录名>);entry.name 是画布里的插件名(如 agent),
-    // 两者都对一遍 —— 更新报告用的是包名,而清单用的是 pluginName。
+    // 报告键是**真实 npm 包名**（清单 entry.pkg = package.json 的 name）；
+    // entry.name 是画布里的插件名（如 agent），老后台可能仍按目录名发报告，两边都对一遍。
+    const pkg = pluginPackageName(row.entry)
     const latest =
-      npmUpdates.value['@plume-canvas/' + row.entry.id] ?? npmUpdates.value[row.entry.name]
+      npmUpdates.value[pkg] ?? npmUpdates.value['@plume-canvas/' + row.entry.id] ?? npmUpdates.value[row.entry.name]
     if (!latest) return undefined
     // 报告是 30 分钟快照，可能落后于真实状态（用户实测 2026-11-23）。
     // 这里用「当前实际在跑的版本」(row.entry.version) 判断，不读 npmInstalled —— 后者可能来自
@@ -226,17 +227,17 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       actions: builtinUpdateOf(row)
         ? [
             {
-              // key 用 npm 包名(@plume-canvas/<目录名>) —— /api/npm-plugins/update 按包名查来源记录;
-              // entry.name 是画布插件名(如 bottom-bar),不是包名(实测 404「无来源记录」)。
-              key: 'npm-update:@plume-canvas/' + row.entry.id,
+              // key 用**真实 npm 包名**（package.json 的 name）—— /api/npm-plugins/update 按它查来源记录;
+              // 目录名不等于包名，拼 @plume-canvas/ 只适用于本仓库自带件（第三方会 404「无来源记录」）。
+              key: 'npm-update:' + pluginPackageName(row.entry),
               label: '更新',
               variant: 'default',
               disabled: row.busy,
             },
           ]
         : [],
-      footerNote: justUpdated.value.has('@plume-canvas/' + row.entry.id)
-        ? '已更新到 v' + (justUpdatedVersion.value.get('@plume-canvas/' + row.entry.id) ?? '')
+      footerNote: justUpdated.value.has(pluginPackageName(row.entry))
+        ? '已更新到 v' + (justUpdatedVersion.value.get(pluginPackageName(row.entry)) ?? '')
         : '随应用启动，不能卸载',
     })),
   )
@@ -257,7 +258,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   const builtinNpmPkgs = computed(() => {
     const set = new Set(reportBuiltinPkgs.value)
     for (const row of s.rows) {
-      if (row.entry.builtin === true) set.add('@plume-canvas/' + row.entry.id)
+      if (row.entry.builtin === true) set.add(pluginPackageName(row.entry))
     }
     return set
   })
@@ -599,10 +600,8 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         throw new Error('市场列表拉取失败：' + (err instanceof Error ? err.message : String(err)))
       }
       npmInstalled.value = await svc.listNpmInstalled()
-      // 优先用服务端缓存的更新报告（启动/定时已算好，快）；没有再走 browse 全量比对
-      const report = await svc.fetchUpdateReport()
-      npmUpdates.value = report ?? await svc.checkNpmUpdates()
-      void svc.fetchBuiltinPkgs().then((set) => { reportBuiltinPkgs.value = set })
+      // 更新表与自带名单统一走 refreshUpdateState：优先服务端报告（启动/定时已算好），没有再全量比对
+      await refreshUpdateState()
       writeMarketCache({
         marketList: marketList.value,
       })
@@ -621,9 +620,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     const liveRefresh = async (): Promise<void> => {
       try {
         npmInstalled.value = await svc.listNpmInstalled()
-        const report = await svc.fetchUpdateReport()
-        npmUpdates.value = report ?? await svc.checkNpmUpdates()
-        void svc.fetchBuiltinPkgs().then((set) => { reportBuiltinPkgs.value = set })
+        await refreshUpdateState()
       } catch (err) {
         // 失败保留旧值；但要让用户知道（notify + 日志，用户口径 2026-11-24）
         logError('插件源「' + (s.sources.find((x) => x.id === s.activeSourceId)?.name || s.activeSourceId) + '」数据刷新', err)
@@ -651,6 +648,9 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     try {
       marketList.value = await svc.searchNpmPlugins(q)
       npmInstalled.value = await svc.listNpmInstalled()
+      // 搜索结果可能是另一次请求（或另一个源）来的：更新表与自带名单要跟着重取，
+      // 否则「可更新」用的是上一批包的版本，列表会出现假的更新按钮。
+      await refreshUpdateState()
       // 搜索结果也进缓存：下次进 tab 直接用（30 分钟内足够新鲜；更新表沿用当前值）
       writeMarketCache({
         marketList: marketList.value,
@@ -659,6 +659,22 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       npmError.value = err instanceof Error ? err.message : String(err)
     } finally {
       npmSearching.value = false
+    }
+  }
+
+  /**
+   * 更新表与自带名单（都会随时间变化）：装 / 卸 / 更新 / 换源后统一重取。
+   *
+   * 抽成一个函数是因为以前每处各写一遍，搜索结果、缓存路径都漏了其中一步，
+   * 表现为「刚更新完还挂着更新按钮」「自带件出现卸载按钮」。
+   */
+  async function refreshUpdateState(): Promise<void> {
+    try {
+      const report = await svc.fetchUpdateReport()
+      npmUpdates.value = report ?? await svc.checkNpmUpdates()
+      void svc.fetchBuiltinPkgs().then((set) => { reportBuiltinPkgs.value = set })
+    } catch {
+      /* 失败保留旧值：界面仍可用，刷新按钮可重试 */
     }
   }
 

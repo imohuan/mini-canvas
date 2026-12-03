@@ -31,6 +31,13 @@ export interface PluginCatalogEntry {
   id: string
   /** 插件在画布里的**真实名字**（源码 export 的 name；可用 package.json 的 plume.pluginName 声明） */
   name: string
+  /**
+   * 插件**真实的 npm 包名**（package.json 的 name，如 `@plume-canvas/plugin-node-image`）。
+   *
+   * 为什么单列：目录名不等于包名 —— 第三方可能发 `plume-canvas-xxx` 或自定义 scope。
+   * 前端更新 / 卸载要按真实包名找来源记录，不能再拿目录名拼 `@plume-canvas/`。
+   */
+  pkg?: string
   /** 面板上显示的名字（package.json 的 plume.title，缺省用 id） */
   title: string
   description?: string
@@ -530,6 +537,7 @@ export async function buildPluginCatalog(
     plugins.push({
       id,
       name,
+      ...(typeof pkg.name === 'string' && pkg.name ? { pkg: pkg.name } : {}),
       title,
       ...(pkg.plume?.description ? { description: pkg.plume.description } : {}),
       // 相对地址：与 ui 同源时直接能用；跨源时前端按清单地址的 origin 补全。

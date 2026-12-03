@@ -1155,29 +1155,29 @@ export function createPluginManagerService(
     return { ok: true, pkg: json.pkg, note: json.note }
   }
 
-  /** 打开插件详情面板：NPM 包走 readme 代理；本地 dev 插件（无 scope）直接用清单信息拼详情 */
+  /** 打开插件详情面板：NPM 包走 readme 代理；本地 / 第三方源的可装卸件直接用清单信息拼详情 */
   async function openDetail(pkg: string): Promise<void> {
     state.detailPkg = pkg
     state.detailReadme = ''
     state.detailError = ''
     // 本地 dev 插件：npm registry 上没有它，readme 代理只会回「包名不在允许的前缀内」。
     // 用清单里的信息拼一份 markdown 详情（用户口径 2026-11-24：本地件也要能进详情）。
-    if (!pkg.startsWith('@')) {
-      const row = state.rows.find((r) => r.entry.id === pkg)
-      const entry = row?.entry
-      if (entry) {
-        state.detailReadme = [
-          '# ' + (entry.title || pkg),
-          '',
-          (entry.description || '这个插件没有写说明。'),
-          '',
-          '- **版本**：' + (entry.version || '未知（本地 dev 包）'),
-          '- **来源**：本地 / dev 服务清单',
-          '- **插件名**：' + (entry.name || pkg),
-        ].join('\n')
-        state.detailLoading = false
-        return
-      }
+    // 判据是「清单里有这一行且不是 NPM 安装副本」，不再看包名带不带 @：
+    // 第三方清单源给的可装卸件也可能带 scope，但 registry 上没有它。
+    const row = state.rows.find((r) => r.entry.id === pkg || r.entry.name === pkg || r.entry.pkg === pkg)
+    if (row && row.entry.npmInstalled !== true) {
+      const entry = row.entry
+      state.detailReadme = [
+        '# ' + (entry.title || pkg),
+        '',
+        (entry.description || '这个插件没有写说明。'),
+        '',
+        '- **版本**：' + (entry.version || '未知（本地 dev 包）'),
+        '- **来源**：本地 / dev 服务清单',
+        '- **插件名**：' + (entry.name || pkg),
+      ].join('\n')
+      state.detailLoading = false
+      return
     }
     state.detailLoading = true
     try {

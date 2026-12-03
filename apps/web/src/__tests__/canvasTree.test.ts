@@ -14,34 +14,44 @@ import type { TreeNode } from '../composables/ui'
  * thumb 以前回落到了 videoUrl —— mp4 地址塞进 <img> 必然裂图，也没有任何视频标识。
  * 修法：thumb 只认真图片（海报图）；视频播放地址单独走 nodeVideoUrl（抽屉用 <video> 显示首帧）。
  */
-describe('nodeThumbUrl / nodeVideoUrl —— 视频节点不再把 mp4 当图片地址', () => {
-  it('视频节点：有海报图（posterUrl / thumbUrl）时用海报当缩略图', () => {
-    expect(nodeThumbUrl({ id: 'v', type: 'video', data: { posterUrl: '/p.png', videoUrl: '/v.mp4' } })).toBe('/p.png')
-    expect(nodeThumbUrl({ id: 'v', type: 'video', data: { thumbUrl: '/t.png' } })).toBe('/t.png')
+describe('nodeThumbUrl / nodeVideoUrl —— 视频节点不把 mp4 当图片地址', () => {
+  it('视频节点：没有统一缩略图时不拿 mp4 当图片', () => {
+    expect(nodeThumbUrl({ id: 'v', type: 'video', data: { url: '/v.mp4' } })).toBe(undefined)
   })
 
-  it('视频节点只有 videoUrl：缩略图拿不到（undefined），播放地址走 nodeVideoUrl', () => {
-    const n = { id: 'v', type: 'video', data: { videoUrl: '/v.mp4' } }
+  it('视频节点只有 url：缩略图拿不到（undefined），播放地址走 nodeVideoUrl', () => {
+    const n = { id: 'v', type: 'video', data: { url: '/v.mp4' } }
     expect(nodeThumbUrl(n)).toBe(undefined)
     expect(nodeVideoUrl(n)).toBe('/v.mp4')
   })
 
   it('nodeVideoUrl：只有视频节点给值；图片/文本/分组不给', () => {
-    expect(nodeVideoUrl({ id: 'i', type: 'image', data: { imageUrl: '/i.png', videoUrl: '/x.mp4' } })).toBe(undefined)
+    expect(nodeVideoUrl({ id: 'i', type: 'image', data: { url: '/i.png' } })).toBe(undefined)
     expect(nodeVideoUrl({ id: 't', type: 'text', data: {} })).toBe(undefined)
     expect(nodeVideoUrl({ id: 'g', type: 'group', data: {} })).toBe(undefined)
     // 渲染层把视频包成 custom 时按 data.nodeType 认
-    expect(nodeVideoUrl({ id: 'v', type: 'custom', data: { nodeType: 'video', videoUrl: '/v.mp4' } })).toBe('/v.mp4')
+    expect(nodeVideoUrl({ id: 'v', type: 'custom', data: { nodeType: 'video', url: '/v.mp4' } })).toBe('/v.mp4')
   })
 
   it('buildCanvasTree：无海报的视频节点带 video 字段、不带 thumb（裂图根因的回归守卫）', () => {
-    const tree = buildCanvasTree([{ id: 'v', type: 'video', position: { x: 0, y: 0 }, data: { videoUrl: '/v.mp4', label: '视频 1' } }])
+    const tree = buildCanvasTree([{ id: 'v', type: 'video', position: { x: 0, y: 0 }, data: { url: '/v.mp4', label: '视频 1' } }])
     expect(tree[0].thumb).toBe(undefined)
     expect(tree[0].video).toBe('/v.mp4')
   })
 })
 
 describe('buildCanvasTree —— 按 parentId 组织成分组树', () => {
+  /** 模拟插件注册时声明的类型中文名（来自 ctx.nodes.register({ label })） */
+  const labels: Record<string, string> = {
+    image: '图片',
+    video: '视频',
+    audio: '音频',
+    text: '文本',
+    group: '分组',
+    '3d-preview': '3D 预览',
+  }
+  const typeLabel = (type: string): string | undefined => labels[type]
+
   it('有 parentId 的节点挂到父组下，没父的当根', () => {
     const tree = buildCanvasTree([
       { id: 'g', type: 'group', position: { x: 0, y: 0 }, data: { title: '分组 A' } },
@@ -89,12 +99,12 @@ describe('buildCanvasTree —— 按 parentId 组织成分组树', () => {
     expect(nodeDisplayName({ id: '1', type: 'image', data: { label: '图片 1' } })).toBe('图片 1')
     expect(nodeDisplayName({ id: '2', type: 'text', data: { label: '文本 3' } })).toBe('文本 3')
     // 没有 label 才回落「<类型> 节点」
-    expect(nodeDisplayName({ id: '4', type: 'image', data: {} })).toBe('图片')
+    expect(nodeDisplayName({ id: '4', type: 'image', data: {} }, typeLabel)).toBe('图片')
   })
 
   it('名字后面不带「节点」后缀，也不拿节点文本当名字（用户口径）', () => {
-    expect(nodeDisplayName({ id: 'g', type: 'group', data: { nodeType: 'group' } })).toBe('分组')
-    expect(nodeDisplayName({ id: 't', type: 'text', data: { text: '一段提示词' } })).toBe('文本')
+    expect(nodeDisplayName({ id: 'g', type: 'group', data: { nodeType: 'group' } }, typeLabel)).toBe('分组')
+    expect(nodeDisplayName({ id: 't', type: 'text', data: { text: '一段提示词' } }, typeLabel)).toBe('文本')
     // 有 label（用户改过名）时优先用它，且只取首行
     expect(nodeDisplayName({ id: 'x', type: 'text', data: { label: '我的标题\n第二行', text: '正文' } })).toBe('我的标题')
     // 图片有 imageName 时用它（与画布上显示的一致）
@@ -103,7 +113,9 @@ describe('buildCanvasTree —— 按 parentId 组织成分组树', () => {
 
   it('图片读 imageName（跟随画布显示），文本只回落到类型名', () => {
     expect(nodeDisplayName({ id: '1', type: 'image', data: { imageName: 'x.png' } })).toBe('x.png')
-    expect(nodeDisplayName({ id: '2', type: 'text', data: { text: '一段提示词' } })).toBe('文本')
+    expect(nodeDisplayName({ id: '2', type: 'text', data: { text: '一段提示词' } }, typeLabel)).toBe('文本')
+    // 类型没注册（插件没装）时退回类型名本身，不编造中文
+    expect(nodeDisplayName({ id: '3', type: 'unknown-type', data: {} })).toBe('unknown-type')
   })
 
   it('携带画布坐标（点击居中要用）', () => {

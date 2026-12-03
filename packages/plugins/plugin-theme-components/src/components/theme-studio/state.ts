@@ -2,7 +2,6 @@ import { computed, ref } from 'vue'
 import type { SettingsPanelSource } from '@plume-canvas/canvas-render'
 import {
   GROUP_ORDER,
-  PLUGIN_LABELS,
   buildColorEntries,
   type DeclaredColorField,
   type ThemeLabColorEntry,
@@ -68,8 +67,8 @@ export function useThemeStudioState(settingsSource: SettingsPanelSource) {
   // 是外壳已经装配完成后的字段。SSR / 独立预览也因此不会先闪一屏“没有颜色”。
   fields.value = readFields()
 
-  /** 字段存在 = 声明它的插件已装；不再拿插件名单二次过滤。 */
-  const entries = computed(() => buildColorEntries(fields.value, new Set(Object.keys(PLUGIN_LABELS))))
+  /** 字段存在 = 声明它的插件已装；不再拿任何硬编码插件名单二次过滤。 */
+  const entries = computed(() => buildColorEntries(fields.value))
   const activeTheme = computed(() => themes.value.find((theme) => theme.id === activeId.value) ?? themes.value[0])
   const groups = computed(() =>
     GROUP_ORDER.map((group) => ({ group, items: entries.value.filter((entry) => entry.group === group) })).filter(

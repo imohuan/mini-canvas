@@ -57,10 +57,7 @@ function colorFields(store: SettingsStore): DeclaredColorField[] {
 
 describe('颜色配方契约', () => {
   it('真实配置能合成所有分组色签', () => {
-    const entries = buildColorEntries(
-      colorFields(createTestSettings()),
-      new Set(['theme-default', 'multi-select', 'align-guide', 'edge-cutting']),
-    )
+    const entries = buildColorEntries(colorFields(createTestSettings()))
     expect(entries.length).toBeGreaterThan(8)
     expect(entries.map((entry) => entry.id)).toContain('accentColor')
     expect(entries.map((entry) => entry.id)).toContain('bladeColor')
@@ -72,10 +69,7 @@ describe('颜色配方契约', () => {
   })
 
   it('配色等于某套模板 → 选中那套；只要有一格不同 → 自定义', () => {
-    const entries = buildColorEntries(
-      colorFields(createTestSettings()),
-      new Set(['theme-default', 'multi-select', 'align-guide', 'edge-cutting']),
-    )
+    const entries = buildColorEntries(colorFields(createTestSettings()))
     const modes = ['light', 'dark'] as const
 
     // 按某一套模板展开成"每格的值"：声明过的用 overrides，其余回落字段默认值

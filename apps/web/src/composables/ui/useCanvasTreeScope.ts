@@ -22,10 +22,20 @@ export function createCanvasTreeScope(state: UiState, host: UiHostScope) {
   type DocTreeLike = { getNodes(): unknown[]; subscribe(cb: () => void): () => void }
   const docSvc = (): DocTreeLike | undefined => hostCtx()?.get<DocTreeLike>('doc')
 
+  /**
+   * 类型 → 节点中文名：来自插件自己 `ctx.nodes.register({ type, label })` 的声明
+   * （doc.types）。不在前端维护「类型 → 中文」的硬编码表，新加节点插件不用改这里。
+   */
+  function typeLabelOf(type: string): string | undefined {
+    const doc = hostCtx()?.tryGet?.<{ types?: ReadonlyMap<string, { label?: string }> }>('doc')
+    const label = doc?.types?.get(type)?.label
+    return typeof label === 'string' && label ? label : undefined
+  }
+
   /** 从画布数据重建抽屉树（原地替换内容，绑定不换对象、不闪） */
   function refreshCanvasTree(): void {
     const nodes = (docSvc()?.getNodes?.() ?? []) as never
-    const built = buildCanvasTree(nodes)
+    const built = buildCanvasTree(nodes, typeLabelOf)
     tree.splice(0, tree.length, ...built)
     // 视频缩略图：统一走 video 服务（一个视频一张图，全站复用）。
     // 这里只负责"预热 + 取到后重绘一次"；取不到就保持图标兜底，不阻塞渲染。
@@ -40,7 +50,7 @@ export function createCanvasTreeScope(state: UiState, host: UiHostScope) {
       const thumb = videoSvc.thumb.bind(videoSvc)
       const urls = (nodes as Array<{ type?: string; data?: Record<string, unknown> }>).map((n) => {
         const d = n.data ?? {}
-        const v = d.videoUrl
+        const v = d.url
         return typeof v === 'string' && v.trim() ? v : undefined
       })
       void prefetchVideoThumbs(urls, thumb).then((touched) => {
