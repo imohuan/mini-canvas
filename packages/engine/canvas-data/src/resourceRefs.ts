@@ -71,64 +71,58 @@ export function resourceRefOfUrl(url: string): string | undefined {
 }
 
 /**
- * 节点类型 → 产物地址写进哪个字段。
+ * **唯一的媒体地址字段**（用户 2026-12-02 拍板：不再分 imageUrl / videoUrl / audioUrl …）。
  *
- * 一张表管到底：后台写产物、云端恢复、兜底对账都读它。以前四份表各记一套，
- * 少一个 `ui` / `audio` 就会「任务成功但卡片空白」。
+ * 任何节点、任何类型（图片 / 视频 / 音频 / 3D / 可视化 / 新类型）的产物地址都写在这里，
+ * 长期正身仍是 `resourceId`，`url` 只是它在本次会话里的显示投影。
+ * 没有按类型分表的映射 —— 新增节点类型不需要改这里。
  */
-const MEDIA_URL_FIELDS_BY_TYPE: Readonly<Record<string, readonly string[]>> = {
-  image: ['imageUrl'],
-  video: ['videoUrl'],
-  audio: ['audioUrl'],
-  /** 可视化节点：产物地址在 uiOutputUrl，类型另有 uiOutputType */
-  ui: ['uiOutputUrl'],
-  '3d-preview': ['imageUrl'],
-  'image-compare': ['leftImageUrl', 'rightImageUrl'],
-}
+export const MEDIA_URL_FIELD = 'url'
 
-/** 已知媒体地址字段（类型未知时按"节点上现有的键"兜底） */
-export const RESOURCE_URL_FIELDS = [
-  'imageUrl',
-  'videoUrl',
-  'audioUrl',
-  'posterUrl',
-  'thumbUrl',
-  'maskUrl',
-  'panoUrl',
-  'leftImageUrl',
-  'rightImageUrl',
-  'uiOutputUrl',
-] as const
+/** 已知媒体地址字段（只有 `url` 一个；保留数组形态给遍历调用方） */
+export const RESOURCE_URL_FIELDS = [MEDIA_URL_FIELD] as const
 
 /** 媒体地址字段的字面量联合（落盘清理、归属修复按它遍历） */
 export type ResourceUrlField = (typeof RESOURCE_URL_FIELDS)[number]
 
 /**
- * 某节点恢复/写入产物时该用哪些地址字段。
+ * 某节点恢复 / 写入产物时的地址字段。
  *
- * 先按类型声明走（节点自己读哪个键是确定的）；类型未知时才退回扫 data 里现有的键。
- * `node.data.nodeType` 是旧存档的类型镜像，一并认。
+ * 统一后只有 `url` 一个：不再按节点类型查表（新增类型不用改这里）。
  */
-export function mediaUrlFieldsOf(node: { type?: string; data?: Record<string, unknown> }): string[] {
-  const mirrored = typeof node.data?.nodeType === 'string' ? node.data.nodeType : ''
-  const declared = MEDIA_URL_FIELDS_BY_TYPE[node.type || mirrored]
-  if (declared) return [...declared]
-  return RESOURCE_URL_FIELDS.filter((key) => typeof node.data?.[key] === 'string')
+export function mediaUrlFieldsOf(_node?: { type?: string; data?: Record<string, unknown> }): string[] {
+  return [MEDIA_URL_FIELD]
+}
+
+/** 节点类型的产物地址字段（后台写产物用）。统一后恒为 `url`。 */
+export function mediaUrlFieldOf(_nodeType?: string): string {
+  return MEDIA_URL_FIELD
 }
 
 /**
- * 节点类型的**主**产物地址字段（后台写产物时用；同类型多槽时取第一个）。
- * 认不出类型退回 imageUrl（图片是最常见的产物）。
+ * 地址 / 字段 → 资源种类（决定落盘分类与解析后端）。
+ *
+ * 字段名不再区分类型（恒为 url），所以先按**地址本身**的后缀认；认不出才退回
+ * 节点类型的惯例（视频节点 → video、音频节点 → audio，其余 → image）。
  */
-export function mediaUrlFieldOf(nodeType: string | undefined): string {
-  return MEDIA_URL_FIELDS_BY_TYPE[nodeType ?? '']?.[0] ?? 'imageUrl'
+export function mediaKindOf(
+  nodeType: string | undefined,
+  value?: string,
+): 'image' | 'video' | 'audio' {
+  const byExt = value ? mediaKindOfName(value) : null
+  if (byExt) return byExt
+  if (nodeType === 'video') return 'video'
+  if (nodeType === 'audio') return 'audio'
+  return 'image'
 }
 
-/** 节点类型 / 字段 → 资源种类（决定落盘分类与解析后端） */
-export function mediaKindOf(nodeType: string | undefined, field?: string): 'image' | 'video' | 'audio' {
-  if (field === 'videoUrl' || nodeType === 'video') return 'video'
-  if (field === 'audioUrl' || nodeType === 'audio') return 'audio'
-  return 'image'
+/** 按文件名 / 地址后缀认种类；认不出返回 null（不猜） */
+export function mediaKindOfName(name: string): 'image' | 'video' | 'audio' | null {
+  const ext = (String(name ?? '').match(/\.([a-z0-9]+)(?:\?|#|$)/i)?.[1] ?? '').toLowerCase()
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'svg'].includes(ext)) return 'image'
+  if (['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi'].includes(ext)) return 'video'
+  if (['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus'].includes(ext)) return 'audio'
+  return null
 }
 
 /**
@@ -177,24 +171,21 @@ export function resourceResolvePort(
 export interface MediaSourceFields {
   /** 持久资源引用（目标形态，唯一应当长期保存的字段） */
   resourceId: string
-  /** 迁移期显示地址（新写入不再只写它；旧存档回退用） */
-  legacyUrl: string
+  /** 显示地址（`data.url`，资源引用的本轮投影） */
+  url: string
 }
 
-/** 读节点上的引用与旧地址；都不是字符串时给空串 */
-export function readMediaSourceFields(
-  data: Record<string, unknown> | undefined,
-  urlField: string,
-): MediaSourceFields {
+/** 读节点上的引用与显示地址；都不是字符串时给空串 */
+export function readMediaSourceFields(data: Record<string, unknown> | undefined): MediaSourceFields {
   const resourceId = typeof data?.resourceId === 'string' ? data.resourceId : ''
-  const legacyUrl = typeof data?.[urlField] === 'string' ? (data[urlField] as string) : ''
-  return { resourceId, legacyUrl }
+  const url = typeof data?.[MEDIA_URL_FIELD] === 'string' ? (data[MEDIA_URL_FIELD] as string) : ''
+  return { resourceId, url }
 }
 
 /**
  * 节点 data → 「当前能直接放出来的地址」。**图片 / 视频 / 音频 / 对比 / 3D / 网格切分都走这一处。**
  *
- * 顺序固定：引用 → 资源服务 resolve → 迁移期回退旧地址；两者都没有给空串。
+ * 顺序固定：引用 → 资源服务 resolve → 回退 `data.url`；两者都没有给空串。
  * 结果只用于渲染，调用方**不得写回 data**（"只存引用"这条规矩靠这一点成立）。
  *
  * 为什么必须收成一处：以前 image / image-compare / 3d-preview 各写一份，连"引用本身已经是地址"
@@ -203,10 +194,9 @@ export function readMediaSourceFields(
 export async function resolveMediaSrc(
   ctx: { tryGet?(name: string): unknown; get?(name: string): unknown } | undefined,
   data: Record<string, unknown> | undefined,
-  urlField: string,
 ): Promise<string> {
-  const { resourceId, legacyUrl } = readMediaSourceFields(data, urlField)
-  if (!resourceId) return legacyUrl
+  const { resourceId, url } = readMediaSourceFields(data)
+  if (!resourceId) return url
   // 旧写入方可能把"已解析好的地址"塞进引用：那它本身就是地址，别再问资源服务。
   if (isDisplayUrl(resourceId)) return resourceId
   const port = resourceResolvePort(ctx)
@@ -215,8 +205,8 @@ export async function resolveMediaSrc(
       const url = await port.resolve(resourceId)
       if (url) return url
     } catch {
-      // 资源服务异常按"取不到"处理，下面回退旧地址（不能让整张卡片渲染失败）
+      // 资源服务异常按"取不到"处理，下面回退 data.url（不能让整张卡片渲染失败）
     }
   }
-  return legacyUrl
+  return url
 }

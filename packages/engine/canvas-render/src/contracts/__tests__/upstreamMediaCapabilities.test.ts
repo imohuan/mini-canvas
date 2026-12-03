@@ -100,17 +100,17 @@ function mediaOf(
 
 describe('upstream 能力：一层与无限向上', () => {
   /**
-   * 用户 2026-11-17：可视化节点的输出类型写在节点 data 里（uiOutputType）。
+   * 用户 2026-11-17：可视化节点的输出类型写在节点 data 里（outputType）。
    * 下游读上游时要按**这个节点**算产出，而不是按类型写死 —— 否则音频下游永远读不到。
    */
   it('★ 产出按节点 data 现算：没有输出类型读不到，有就能按 kind 读到', () => {
     // 同一个文件里其它用例共用 TYPES；这里加上 'ui'，跑完删掉，避免污染后续断言
     TYPES.set('ui', {
       producesFromData: (data: Record<string, unknown>) => {
-        const kind = typeof data.uiOutputType === 'string' ? data.uiOutputType : ''
+        const kind = typeof data.outputType === 'string' ? data.outputType : ''
         if (!kind) return {}
         if (kind === 'text') return { text: { kind: 'text', valueField: 'text' } }
-        return { [kind]: { kind, externalUrlField: 'uiOutputUrl' } }
+        return { [kind]: { kind, externalUrlField: 'url' } }
       },
     })
     const restore = (): void => {
@@ -118,7 +118,7 @@ describe('upstream 能力：一层与无限向上', () => {
     }
     try {
       const nodes = [
-        { id: 'ui', type: 'ui', data: { uiOutputType: 'audio', uiOutputUrl: '/api/x.mp3' } },
+        { id: 'ui', type: 'ui', data: { outputType: 'audio', url: '/api/x.mp3' } },
         { id: 'out', type: 'output' },
       ]
       const up = upstreamOf(nodes, [{ source: 'ui', target: 'out' }], { id: 'out', type: 'output' })
@@ -127,7 +127,7 @@ describe('upstream 能力：一层与无限向上', () => {
       expect(up.ofType('image')).toEqual([])
 
       // 没有输出类型：什么都不产出（下游读不到）
-      nodes[0]!.data = { uiOutputUrl: '/api/x.mp3', uiOutputType: '' }
+      nodes[0]!.data = { url: '/api/x.mp3', outputType: '' }
       const up2 = upstreamOf(nodes, [{ source: 'ui', target: 'out' }], { id: 'out', type: 'output' })
       expect(up2.nodes()[0]!.outputs).toEqual({})
     } finally {

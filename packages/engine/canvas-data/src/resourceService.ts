@@ -1,7 +1,7 @@
 /**
  * resourceService —— 资源生命周期管理（画布内 Blob/object URL 的登记与回收）。
  *
- * 解决的问题（全量审查 P1-14）：plugin-file-drop 把 URL.createObjectURL(file) 直接写进节点 data.imageUrl，
+ * 解决的问题（全量审查 P1-14）：plugin-file-drop 把 URL.createObjectURL(file) 直接写进节点 data.url，
  * 而 object URL 只在当前文档生命周期有效——刷新图片失效；删除节点/关闭宿主也没有统一 revoke，
  * 会造成内存泄漏与"已删资源仍被引用"。
  *
@@ -156,7 +156,7 @@ export const RESOURCE_REF_FIELDS = ['resourceId', 'frameResourceId', 'leftResour
  * 保存前的资源归属清理：**画布就是文件夹**，节点里不许出现别人的地址。
  *
  * 做两件事：
- * 1. 媒体地址字段（`imageUrl` 等）指向别的画布 / 外站 → 删掉（地址只是本次渲染的副本，删了不丢字节）；
+ * 1. 媒体地址字段（`data.url`）指向别的画布 / 外站 → 删掉（地址只是本次渲染的副本，删了不丢字节）；
  * 2. 引用字段（`resourceId` 等）指向别的画布 → **保留**并记进返回值，交给打开时的修复流程
  *    先取字节、复制进本画布。现在就删会连“去哪儿取字节”的线索也一起丢掉。
  *
@@ -197,15 +197,7 @@ export function sanitizeForeignResourceRefs<T extends { id?: string; data?: Reco
 
 /** 媒体地址字段 → 它对应的引用字段（修复时把字节收进来，写回哪个 ID） */
 const URL_FIELD_TO_REF: Record<string, string> = {
-  imageUrl: 'resourceId',
-  videoUrl: 'resourceId',
-  audioUrl: 'resourceId',
-  panoUrl: 'resourceId',
-  posterUrl: 'resourceId',
-  thumbUrl: 'resourceId',
-  maskUrl: 'resourceId',
-  leftImageUrl: 'leftResourceId',
-  rightImageUrl: 'rightResourceId',
+  url: 'resourceId',
 }
 
 export interface AdoptNodeResourcesResult<T> {
@@ -259,7 +251,7 @@ export async function adoptNodeResources<T extends { id?: string; type?: string;
         }
         continue
       }
-      const made = await port.adopt(value, { kind: mediaKindOf(node.type, field) })
+      const made = await port.adopt(value, { kind: mediaKindOf(node.type, value) })
       if (made) {
         next[field] = made
         adopted += 1
@@ -293,7 +285,7 @@ export async function adoptNodeResources<T extends { id?: string; type?: string;
         delete next[key]
         continue
       }
-      const made = await port.adopt(value, { kind: mediaKindOf(node.type, key) })
+      const made = await port.adopt(value, { kind: mediaKindOf(node.type, value) })
       if (made) {
         next[refField] = made
         delete next[key]
@@ -337,12 +329,13 @@ export async function restoreNodeMediaUrls<T extends { type?: string; data?: Rec
     if (!resourceId || !data) continue
     const fields = pendingMediaRestoreFields(node)
     if (fields.length === 0) continue
-    const kind = node.type === "video" ? "video" : "image"
+    // 种类按地址（或引用里的文件名）认，认不出才退回节点类型 —— 音频节点不能按图片取。
+    const kind = mediaKindOf(node.type, String(data[fields[0]!] ?? resourceId))
     const url = await restore(resourceId, kind)
     for (const key of fields) {
       // 只存 ID 的目标形态：解析结果不写回 data。
-      // 但旧存档 / 旧组件仍可能读 xxxUrl（迁移期），这里只在字段**缺失或仍是失效 blob:/data:** 时
-      // 补一份会话内副本；已有的持久地址不动，解析失败时只清掉失效地址，不新增空字段。
+      // 地址字段只有 url 一种形态；这里只在它**缺失或仍是失效 blob:/data:** 时补一份会话内副本，
+      // 已有的持久地址不动，解析失败时只清掉失效地址，不新增空字段。
       if (!url) {
         const current = data[key]
         if (typeof current === "string" && /^(blob:|data:)/i.test(current)) delete data[key]

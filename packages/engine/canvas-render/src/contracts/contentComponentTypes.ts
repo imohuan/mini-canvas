@@ -12,7 +12,7 @@ import type { Component } from 'vue'
 
 /** 段组件从 BaseNode 壳收到的节点数据载荷（浅读 data；写操作请经服务如 ctx.get('text').editText 完成） */
 export interface SegmentNodeData {
-  /** 任意业务数据（imageUrl/text/parentId 等） */
+  /** 任意业务数据（url/text/parentId 等） */
   [key: string]: unknown
   /** 通用标题字段（BaseNode 就地改名写回 data.label） */
   label?: string

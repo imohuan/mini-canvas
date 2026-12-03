@@ -42,40 +42,39 @@ function fakeBackend() {
 }
 
 describe('ResourceStore 资源生命周期', () => {
-  it('视频节点按 node.type 恢复 videoUrl（不能读 data.nodeType）', async () => {
+  it('任何节点都按统一字段 url 恢复', async () => {
     const nodes = [
       { id: 'v1', type: 'video', data: { resourceId: 'res-v', videoName: 'a.mp4' } as Record<string, unknown> },
-      { id: 'i1', type: 'image', data: { resourceId: 'res-i', imageUrl: 'blob:dead' } as Record<string, unknown> },
+      { id: 'i1', type: 'image', data: { resourceId: 'res-i', url: 'blob:dead' } as Record<string, unknown> },
     ]
-    expect(mediaUrlFieldsOf(nodes[0])).toEqual(['videoUrl'])
+    expect(mediaUrlFieldsOf(nodes[0])).toEqual(['url'])
     const count = await restoreNodeMediaUrls(nodes, async (id) => `blob:ok-${id}`)
     expect(count).toBe(2)
-    expect(nodes[0].data.videoUrl).toBe('blob:ok-res-v')
-    expect(nodes[0].data.imageUrl).toBeUndefined()
-    expect(nodes[1].data.imageUrl).toBe('blob:ok-res-i')
+    expect(nodes[0].data.url).toBe('blob:ok-res-v')
+    expect(nodes[1].data.url).toBe('blob:ok-res-i')
   })
 
   it('资源已不在时清掉失效地址，且不碰已持久化的地址', async () => {
     const nodes = [
-      { id: 'v1', type: 'video', data: { resourceId: 'res-gone', videoUrl: 'blob:dead' } as Record<string, unknown> },
-      { id: 'v2', type: 'video', data: { resourceId: 'res-keep', videoUrl: '/uploads/ok.mp4' } as Record<string, unknown> },
+      { id: 'v1', type: 'video', data: { resourceId: 'res-gone', url: 'blob:dead' } as Record<string, unknown> },
+      { id: 'v2', type: 'video', data: { resourceId: 'res-keep', url: '/uploads/ok.mp4' } as Record<string, unknown> },
     ]
     const count = await restoreNodeMediaUrls(nodes, async (id) => (id === 'res-keep' ? 'blob:new' : undefined))
     // v2 已是持久地址 → 不需要重建，故重建计数为 0（计数只统计真的写了新地址的节点）
     expect(count).toBe(0)
-    expect(nodes[0].data.videoUrl).toBeUndefined()
-    expect(nodes[1].data.videoUrl).toBe('/uploads/ok.mp4')
+    expect(nodes[0].data.url).toBeUndefined()
+    expect(nodes[1].data.url).toBe('/uploads/ok.mp4')
   })
 
   it('已有持久地址不被解析结果覆盖（只存 ID 目标形态）', async () => {
     const nodes = [
-      { id: 'i1', type: 'image', data: { resourceId: 'res-i', imageUrl: '/stable/key.png' } as Record<string, unknown> },
+      { id: 'i1', type: 'image', data: { resourceId: 'res-i', url: '/stable/key.png' } as Record<string, unknown> },
     ]
     const count = await restoreNodeMediaUrls(nodes, async () => 'blob:new-temporary')
     // 已有持久地址不需要重建 → 重建计数为 0（计数只统计真的补了地址的节点）
     expect(count).toBe(0)
     // 已有持久地址保留，不被会话内临时地址覆盖
-    expect(nodes[0].data.imageUrl).toBe('/stable/key.png')
+    expect(nodes[0].data.url).toBe('/stable/key.png')
   })
   it('资源 id 可跨页面恢复 Blob，旧 blob URL 不参与保存', async () => {
     // 存字节 → 只拿回 ref（不拿 URL）；显示地址靠 resolve 现算
@@ -91,14 +90,14 @@ describe('ResourceStore 资源生命周期', () => {
     expect(await rs2.resolve(ref)).toBe('blob:resolved-res-1')
 
     // 落盘时 blob: 被清掉、resourceId 保留（刷新后靠它重建）
-    const saved = sanitizeTransientResourceUrls([{ id: '1', data: { imageUrl: 'blob:old', resourceId: ref, label: 'x' } }])
+    const saved = sanitizeTransientResourceUrls([{ id: '1', data: { url: 'blob:old', resourceId: ref, label: 'x' } }])
     expect(saved[0].data).toEqual({ resourceId: ref, label: 'x' })
     // 带 resourceId 的 dataURL：字节已在持久化资源表里，节点里这份是冗余副本 → 删
-    const dup = sanitizeTransientResourceUrls([{ id: '3', data: { imageUrl: 'data:image/png;base64,AAAA', resourceId: 'res-x' } }])
-    expect(dup[0].data.imageUrl).toBeUndefined()
+    const dup = sanitizeTransientResourceUrls([{ id: '3', data: { url: 'data:image/png;base64,AAAA', resourceId: 'res-x' } }])
+    expect(dup[0].data.url).toBeUndefined()
     // 不带 resourceId 的 dataURL（图片上传/裁剪/旋转/扩展的产物）：它是这张图**唯一**的一份 → 必须留下
-    const large = sanitizeTransientResourceUrls([{ id: '2', data: { imageUrl: 'data:image/png;base64,' + 'A'.repeat(70000) } }])
-    expect(large[0].data.imageUrl).toBe('data:image/png;base64,' + 'A'.repeat(70000))
+    const large = sanitizeTransientResourceUrls([{ id: '2', data: { url: 'data:image/png;base64,' + 'A'.repeat(70000) } }])
+    expect(large[0].data.url).toBe('data:image/png;base64,' + 'A'.repeat(70000))
   })
   it('put 返回持久引用，之后 url/alive/get 可读', async () => {
     const { backend } = fakeBackend()
@@ -262,7 +261,7 @@ describe('保存清理与打开修复', () => {
 
   it('有 resourceId 时不再保留地址字段（地址是副本，不是第二份真相）', () => {
     const got = sanitizeForeignResourceRefs(
-      [{ id: '1', data: { resourceId: 'a/hash1', imageUrl: '/api/canvases/a/resources/hash1.png', label: 'x' } }],
+      [{ id: '1', data: { resourceId: 'a/hash1', url: '/api/canvases/a/resources/hash1.png', label: 'x' } }],
       { isForeign },
     )
     expect(got.nodes[0].data).toEqual({ resourceId: 'a/hash1', label: 'x' })
@@ -271,11 +270,11 @@ describe('保存清理与打开修复', () => {
 
   it('外来地址删掉；外来引用保留并单独记下来待修复', () => {
     const got = sanitizeForeignResourceRefs(
-      [{ id: '1', data: { imageUrl: '/api/canvases/b/resources/hash2.png' } },
+      [{ id: '1', data: { url: '/api/canvases/b/resources/hash2.png' } },
        { id: '2', data: { resourceId: 'b/hash3.png' } }],
       { isForeign },
     )
-    expect(got.nodes[0].data.imageUrl).toBeUndefined()
+    expect(got.nodes[0].data.url).toBeUndefined()
     expect(got.nodes[1].data.resourceId).toBe('b/hash3.png')
     expect(got.foreign).toEqual([{ id: '2', field: 'resourceId', value: 'b/hash3.png' }])
   })
@@ -300,8 +299,8 @@ describe('保存清理与打开修复', () => {
   it('打开时把本画布的旧地址升级成引用（地址只是副本，不落存档）', async () => {
     const got = await adoptNodeResources(
       [
-        { id: '1', type: 'image', data: { imageUrl: '/api/canvases/a/resources/hash1.png' } },
-        { id: '2', type: 'video', data: { resourceId: 'a/hash2.mp4', videoUrl: '/api/canvases/a/resources/hash2.mp4' } },
+        { id: '1', type: 'image', data: { url: '/api/canvases/a/resources/hash1.png' } },
+        { id: '2', type: 'video', data: { resourceId: 'a/hash2.mp4', url: '/api/canvases/a/resources/hash2.mp4' } },
       ],
       {
         isForeign: (v: string) => v.startsWith('b/'),
