@@ -10,6 +10,7 @@
  * npmClient 由调用方注入（测试用假 registry；生产用 createNpmClient()）。
  */
 import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 
 /** 已装记录（与 npmPlugins.ts 的 InstallRecord 对齐） */
 interface InstalledRecord {
@@ -18,11 +19,14 @@ interface InstalledRecord {
   installedAt: string
 }
 
+/** 包名 → 落盘目录名（与 npmPlugins.ts 的 dirNameOf 一致） */
+const dirNameOf = (pkg: string): string => pkg.replace(/^@/, '').replace('/', '__')
+
 export interface UpdateReport {
   /** server 自身有新版时才有 */
   server?: { current: string; latest: string }
   /** 有新版的已装插件 */
-  plugins: Array<{ pkg: string; local: string; latest: string; builtin: boolean }>
+  plugins: Array<{ pkg: string; local: string; latest: string; builtin: boolean; title?: string }>
   /** 本次检查时间 */
   checkedAt: string
 }
@@ -42,6 +46,11 @@ export interface UpdateCheckerOptions {
   serverPkgName: string
   currentServerVersion: string
   builtinManifest: { plugins: Record<string, string> }
+  /**
+   * 插件落盘目录。给了就从每个插件自己的 package.json 读 `plume.title`，
+   * 让更新报告直接带中文名（用户 2026-12-03：名字来自包本身，不许在代码里硬编码）。
+   */
+  pluginsDir?: string
 }
 
 export interface UpdateChecker {
@@ -100,6 +109,19 @@ async function readInstalled(file: string): Promise<Record<string, InstalledReco
   }
 }
 
+/** 读插件落盘 package.json 里的 `plume.title`（没有就 undefined，绝不猜） */
+async function readPluginTitle(pluginsDir: string | undefined, pkg: string): Promise<string | undefined> {
+  if (!pluginsDir) return undefined
+  try {
+    const raw = await readFile(path.join(pluginsDir, dirNameOf(pkg), 'package.json'), 'utf8')
+    const pj = JSON.parse(raw) as { plume?: { title?: unknown } }
+    const title = typeof pj.plume?.title === 'string' ? pj.plume.title.trim() : ''
+    return title || undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function createUpdateChecker(opts: UpdateCheckerOptions): UpdateChecker {
   async function checkAll(): Promise<UpdateReport> {
     const report: UpdateReport = { plugins: [], checkedAt: new Date().toISOString() }
@@ -114,8 +136,15 @@ export function createUpdateChecker(opts: UpdateCheckerOptions): UpdateChecker {
     )
 
     // 并发查所有已装插件 + server 自身；单个失败跳过（网络抖动不该炸整个检查）
-    const targets: Array<{ name: string; local: string; builtin: boolean }> = [
-      ...Object.values(installed).map((r) => ({ name: r.pkg, local: r.version, builtin: builtinSet.has(r.pkg) })),
+    const targets: Array<{ name: string; local: string; builtin: boolean; title?: string }> = [
+      ...(await Promise.all(
+        Object.values(installed).map(async (r) => ({
+          name: r.pkg,
+          local: r.version,
+          builtin: builtinSet.has(r.pkg),
+          title: await readPluginTitle(opts.pluginsDir, r.pkg),
+        })),
+      )),
       { name: opts.serverPkgName, local: opts.currentServerVersion, builtin: false },
     ]
     await Promise.all(
@@ -128,7 +157,14 @@ export function createUpdateChecker(opts: UpdateCheckerOptions): UpdateChecker {
             if (t.name === opts.serverPkgName) {
               report.server = { current: t.local, latest }
             } else {
-              report.plugins.push({ pkg: t.name, local: t.local, latest, builtin: t.builtin })
+              const title = t.title
+              report.plugins.push({
+                pkg: t.name,
+                local: t.local,
+                latest,
+                builtin: t.builtin,
+                ...(title ? { title } : {}),
+              })
             }
           }
         } catch {

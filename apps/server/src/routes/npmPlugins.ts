@@ -103,6 +103,11 @@ interface InstallRecord {
   version: string
   installedAt: string
   serverSha256?: string
+  /**
+   * 插件自己的 package.json 里的 `plume.title`（安装时落盘后读一次记下）。
+   * 界面用它显示中文名，不显示 npm 包名（用户 2026-12-03）。
+   */
+  title?: string
 }
 
 export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
@@ -298,16 +303,29 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
         pool = await candidateNames(extra)
       }
 
-      // ② 名称校验：只留包名包含搜索词的（大小写不敏感）。
-      //    搜全名 / 前缀 / 词片段都能命中；搜无关内容则一个都不留（正确行为）。
-      //    注意："包名含搜索词"用**词义包含**（去掉 scope 前缀后再比），这样 plugin-demo
-      //    能命中 @plume-canvas/plugin-demo，而乱七八糟的词一个都不留。
+      // ② 匹配：英文按**包名**校验（搜全名 / 前缀 / 词片段都能命中，无关词一个都不留）；
+      //    中文等非 ASCII 搜索词不可能出现在包名里，改按**卡片标题 / 描述**匹配。
+      //    不加这条中文分支，搜「光标」「搜索」永远是 0 条（用户 2026-12-02 实测）。
       const needle = q.toLowerCase()
-      const matched = [...pool].filter((n) => {
-        const bare = n.replace(/^@[^/]+\//, '').toLowerCase()
-        return n.toLowerCase().includes(needle) || bare.includes(needle)
-      })
-      return c.json({ ok: true, results: await describeCandidates(matched) })
+      const isAsciiQuery = /^[\x20-\x7e]+$/.test(q)
+      let results
+      if (isAsciiQuery) {
+        const matched = [...pool].filter((n) => {
+          const bare = n.replace(/^@[^/]+\//, '').toLowerCase()
+          return n.toLowerCase().includes(needle) || bare.includes(needle)
+        })
+        results = await describeCandidates(matched)
+      } else {
+        // 中文：候选池是全量插件（数量有限），拿到标题/描述后再筛，保证能搜到
+        const all = await describeCandidates(await candidateNames())
+        results = all.filter(
+          (r) =>
+            r.title.toLowerCase().includes(needle) ||
+            r.description.toLowerCase().includes(needle) ||
+            r.pkg.toLowerCase().includes(needle),
+        )
+      }
+      return c.json({ ok: true, results })
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502)
     }
@@ -509,11 +527,17 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
 
       // ⑧ 记来源
       const recs = await readRecords()
+      // 记下插件自己的名字（package.json 的 plume.title），列表/通知都用它，不显示包名
+      const installedTitle =
+        typeof pkgObj.plume?.title === 'string' && (pkgObj.plume.title as string).trim()
+          ? (pkgObj.plume.title as string).trim()
+          : undefined
       recs[pkg] = {
         pkg,
         version,
         installedAt: new Date().toISOString(),
         ...(serverSha ? { serverSha256: serverSha } : {}),
+        ...(installedTitle ? { title: installedTitle } : {}),
       }
       await writeRecords(recs)
 
@@ -606,7 +630,22 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
 
   app.get('/api/npm-plugins/installed', async (c) => {
     const recs = await readRecords()
-    return c.json({ ok: true, plugins: Object.values(recs) })
+    // 老记录的 title 可能是空的（记录里没存）：现读落盘 package.json 的 plume.title 补上，
+    // 让界面始终有中文名可用，而不是把 npm 包名甩给用户（用户 2026-12-03）。
+    const plugins = await Promise.all(
+      Object.values(recs).map(async (rec) => {
+        if (rec.title) return rec
+        try {
+          const raw = await fs.readFile(path.join(opts.pluginsDir, dirNameOf(rec.pkg), 'package.json'), 'utf8')
+          const pj = JSON.parse(raw) as { plume?: { title?: unknown } }
+          const title = typeof pj.plume?.title === 'string' ? pj.plume.title.trim() : ''
+          return title ? { ...rec, title } : rec
+        } catch {
+          return rec
+        }
+      }),
+    )
+    return c.json({ ok: true, plugins })
   })
 
   // 卸载：删来源记录 + 两个半的落盘文件（后台半重启后真正消失；前端半 catalog 即时少一条）

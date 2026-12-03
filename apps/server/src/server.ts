@@ -653,6 +653,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         serverPkgName: '@plume-canvas/server',
         currentServerVersion: currentVersion,
         builtinManifest: manifest,
+        // 插件自己的 package.json 里的 plume.title 一并带进报告 —— 前端提示直接用它，
+        // 不在代码里维护一份硬编码名字表。
+        pluginsDir,
       })
       const report = await checker.checkAll()
       await fs.mkdir(dataDir, { recursive: true })

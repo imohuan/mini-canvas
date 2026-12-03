@@ -11,6 +11,7 @@
 import type { Context } from '@plume-canvas/plugin-sdk'
 import type { NotifyContract } from '@plume-canvas/canvas-data'
 import { baseOfCatalogUrl, type PluginManagerService } from './pluginManagerService'
+import { pluginShortName, pluginTitleOf } from './pluginTitles'
 
 interface NotifyInfo {
   pending?: boolean
@@ -18,12 +19,19 @@ interface NotifyInfo {
   read?: Record<string, boolean>
 }
 
-interface ReportItem { pkg: string; local: string; latest: string; builtin?: boolean }
+/** /api/updates 报告项。`title` 是后台从插件 package.json 的 plume.title 读出来的。 */
+interface ReportItem { pkg: string; local: string; latest: string; builtin?: boolean; title?: string }
 
 const POLL_PENDING_MS = 5000
 /** 到点后报告没换新时的重试间隔（服务端定时器可能有秒级延迟） */
 const RETRY_LAG_MS = 10000
 const MAX_LAG_RETRIES = 3
+/**
+ * 更新通知的固定 id：「已读」后列表变空、或等待期间重复触发时，都原地更新这一条，
+ * 不叠加第二、第三条（用户 2026-12-02：一次只出现一条，样式才不会变来变去）。
+ * 也能保证通知里不再出现「已读的插件又列一遍」。
+ */
+const UPDATE_TOAST_ID = 'plume-plugin-updates'
 
 export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): void {
   const maybeNotify = ctx.tryGet<NotifyContract>('notify')
@@ -35,6 +43,38 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
   /** 本次页面生命周期里已弹过的报告（checkedAt）：开着页面不重复弹同一条 */
   let lastToastedCheckedAt = ''
   let lagRetries = 0
+  /**
+   * 插件自己的名字表（pkg → package.json 的 plume.title）。
+   *
+   * 来源是服务端清单 /plugin-catalog.json（后台从每个插件包的 package.json 读的 title），
+   * 只缓存不硬编码。报告项没带 title、清单行也还没加载时，用它兜底。
+   */
+  const catalogTitles = new Map<string, string>()
+  let catalogLoading: Promise<void> | undefined
+
+  function loadCatalogTitles(): Promise<void> {
+    if (catalogLoading) return catalogLoading
+    catalogLoading = (async () => {
+      try {
+        // catalogUrl 缺省就是同源的 /plugin-catalog.json，直接用它。
+        const res = await fetch(svc.state.catalogUrl || '/plugin-catalog.json', {
+          headers: { accept: 'application/json' },
+        })
+        if (!res.ok) return
+        const body = (await res.json()) as { plugins?: Array<{ id?: string; name?: string; title?: string }> }
+        for (const item of body.plugins ?? []) {
+          const title = typeof item.title === 'string' ? item.title.trim() : ''
+          if (!title) continue
+          for (const key of [item.id, item.name]) {
+            if (typeof key === 'string' && key) catalogTitles.set(pluginShortName(key), title)
+          }
+        }
+      } catch {
+        /* 清单拿不到就不兜底，下面还有清单行可用 */
+      }
+    })()
+    return catalogLoading
+  }
 
   async function fetchOnce(): Promise<{ report?: { plugins?: ReportItem[]; checkedAt?: string | null }; notify?: NotifyInfo } | null> {
     try {
@@ -51,30 +91,19 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
   }
 
   /**
-   * 清单还没拉回来时的兜底中文名（通知可能在插件页从未打开过时就弹出）。
-   *
-   * 只覆盖常见自带插件；清单就绪后仍以清单里的 plume.title 为准，
-   * 这样新插件不用改这里也能显示中文名。
-   */
-  const NPM_NAME_FALLBACK: Record<string, string> = {
-    'plugin-node-ui': '可视化节点',
-    'plugin-theme-components': '主题通用组件',
-    'plugin-theme-canvas': '主题画布外观',
-    'plugin-manager': '插件管理',
-    'plugin-agent': 'Agent 对话助手',
-    'plugin-bottom-bar': '底部状态栏',
-  }
-
-  /**
    * pkg -> 中文标题（给用户看的是 package.json 的 plume.title，例如「可视化节点」）。
    *
-   * 依次尝试：清单 rows 的 entry.title / name → 常见自带插件的兜底表 → 去掉 @scope 的包名。
-   * 不能直接显示 plugin-node-ui 这种包名（用户 2026-12-01 口径：要用中文名）。
+   * 优先用报告项自带的 title（后台读的落盘 package.json）；没有再查清单行。
+   * 都没有才退回短包名 —— 不再维护任何硬编码名字表（用户 2026-12-03）。
    */
-  function titleOf(pkg: string): string {
-    const id = pkg.replace(/^@[^/]+\//, '')
-    const row = svc.state.rows.find((r) => r.entry.id === id)
-    return row?.entry.title || row?.entry.name || NPM_NAME_FALLBACK[id] || id
+  function titleOf(item: ReportItem): string {
+    const catalogTitle = catalogTitles.get(pluginShortName(item.pkg))
+    return pluginTitleOf(
+      item.pkg,
+      { pkg: item.pkg, title: item.title },
+      catalogTitle ? { pkg: item.pkg, title: catalogTitle } : undefined,
+      ...svc.state.rows.map((r) => r.entry),
+    )
   }
 
   async function tick(): Promise<void> {
@@ -95,16 +124,20 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
         if (!svc.state.rows.length && !svc.state.loading) {
           await svc.refresh().catch(() => {})
         }
+        // 清单行也没有时（插件页没打开过），用服务端清单里的 title（同样来自 package.json）。
+        if (!svc.state.rows.length) await loadCatalogTitles()
         // 一行一个：中文名：当前版本 → 最新版本；当前版本缺失时只写最新版。
         const lines = unread
           .map((p) => {
             const current = p.local ? 'v' + p.local : ''
             const latest = 'v' + p.latest
-            return titleOf(p.pkg) + '：' + (current ? current + ' → ' + latest : latest)
+            return titleOf(p) + '：' + (current ? current + ' → ' + latest : latest)
           })
           .join('\n')
         const label = unread.length === 1 ? '1 个插件有新版本' : unread.length + ' 个插件有新版本'
         notify.warning(label, {
+          // 固定 id：原地更新同一条，绝不叠加（页面生命周期内只该有一条更新通知）
+          id: UPDATE_TOAST_ID,
           // 布局交给 UiToaster 的 .plume-notify 样式：标题一行（按钮靠右、与标题顶端对齐），
           // 插件清单独立占第二行。默认布局会把说明挤在按钮旁边，长名字会被折成两行（用户 2026-12-01）。
           class: 'plume-notify',
@@ -128,6 +161,9 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
             },
           },
         })
+      } else {
+        // 别的标签页点了「已读」/ 已经全部更新完：收掉这一条，别留着旧清单。
+        notify.dismiss(UPDATE_TOAST_ID)
       }
       lagRetries = 0
     } else if (lagRetries < MAX_LAG_RETRIES) {

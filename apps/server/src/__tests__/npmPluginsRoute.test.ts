@@ -280,6 +280,8 @@ describe('NPM 插件路由（假 registry 全流程）', () => {
 
     const list = await j(await call(host, '/api/npm-plugins/installed'))
     expect((list.plugins as Array<{ pkg: string; version: string }>)[0]).toMatchObject({ pkg: '@plume-canvas/plugin-demo', version: '1.0.0' })
+    // 中文名来自包自己的 package.json（plume.title = 'Demo'），界面不显示 npm 包名
+    expect((list.plugins as Array<{ title?: string }>)[0]?.title).toBe('Demo')
 
     const upd = await j(await call(host, '/api/npm-plugins/update', 'POST', { package: '@plume-canvas/plugin-demo', confirm: true }))
     expect(upd.updated).toBe(false)

@@ -10,6 +10,7 @@ import type { FeedbackService } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/plugin-sdk'
 import { usePluginManager } from '../../../usePluginManager'
 import { baseOfCatalogUrl, type PluginRow } from '../../../pluginManagerService'
+import { pluginShortName, pluginTitleOf } from '../../../pluginTitles'
 import type {
   PluginCardAction,
   PluginCardTone,
@@ -263,7 +264,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   function logError(pkg: string, err: unknown): void {
     // 失败走全局 notify 弹窗即可（用户口径 2026-11-24：不要页内错误块/面板）
     const message = err instanceof Error ? err.message : String(err)
-    notify?.error('「' + pkg + '」' + message)
+    notify?.error('「' + titleOfPkg(pkg) + '」' + message)
   }
   /** 「日志」视图开关（用户口径 2026-11-24）：打开后主区切换为插件加载日志 */
   const showLogView = ref(false)
@@ -459,7 +460,8 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       }
       return {
         id: entry.pkg,
-        title: hit?.title || entry.pkg,
+        // 标题也从插件自己的 package.json 来（清单行 / 市场条目的 title），不显示 npm 包名
+        title: titleOfPkg(entry.pkg),
         busyAction: busy ? busyAction : undefined,
         description: hit?.description || '已从 NPM 安装的插件。',
         versionDiff: update && entry.version !== update
@@ -484,6 +486,23 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         .filter((value): value is string => Boolean(value))
         .some((value) => value.toLowerCase().includes(q)),
     )
+  }
+
+  /**
+   * 包名 → 给用户看的中文名。
+   *
+   * 用户口径（2026-12-03）：更新成功/失败的提示里不能出现
+   * `@plume-canvas/plugin-node-image` 这种 npm 包名。
+   * 名字只从插件自己的 package.json 取：清单行 / 市场条目的 title
+   * （后台读的就是 `plume.title`）；都没有才退回短包名，不猜中文。
+   */
+  function titleOfPkg(pkg: string): string {
+    const short = pluginShortName(pkg)
+    const row = s.rows.find((r) => pluginShortName(r.entry.id) === short || pluginShortName(r.entry.name) === short)
+    const market = marketList.value.find((item) => item.pkg === pkg)
+    // 已装记录里存着安装时从 package.json 读到的 title，是这条链路最可靠的一份
+    const installed = npmInstalled.value.find((entry) => entry.pkg === pkg)
+    return pluginTitleOf(pkg, row?.entry, market, installed)
   }
 
   // 已装 tab = NPM 已装 + 本地清单 + 自带（非 NPM 形态的内置件），统一一个列表（用户口径 2026-11-23）
@@ -562,8 +581,23 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   async function fetchMarket(): Promise<void> {
     npmSearching.value = true
     npmError.value = ''
+    // 看门狗：market 接口在真实网络里可能长时间不返回（用户 2026-12-02 实测：
+    // 页面一直 0 条、也没有任何报错）。超时就当成失败并把原因写出来，别再静默空着。
+    const watchdog = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('市场列表请求超时（30 秒没有响应）')), 30_000)
+    })
     try {
-      marketList.value = await svc.browseNpmPlugins()
+      /**
+       * 市场列表拉不到（服务端 /api/npm-plugins/browse 出错）时，要显示"源加载失败"，
+       * 不能只留"没有匹配的插件"——用户会以为插件被下架了（2026-12-02 实测：
+       * 市场计数 0，但 /api/npm-plugins/browse 本身是 200 且返回 32 个包）。
+       */
+      try {
+        marketList.value = await Promise.race([svc.browseNpmPlugins(), watchdog])
+      } catch (err) {
+        marketList.value = []
+        throw new Error('市场列表拉取失败：' + (err instanceof Error ? err.message : String(err)))
+      }
       npmInstalled.value = await svc.listNpmInstalled()
       // 优先用服务端缓存的更新报告（启动/定时已算好，快）；没有再走 browse 全量比对
       const report = await svc.fetchUpdateReport()
@@ -631,7 +665,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   async function onNpmInstall(pkg: string, hasServer: boolean): Promise<void> {
     if (hasServer) {
       const ok = await feedback?.confirm({
-        title: '从 NPM 安装「' + pkg + '」',
+        title: '从 NPM 安装「' + titleOfPkg(pkg) + '」',
         description:
           '这个包包含后台部分。后台插件会以服务端权限在本机运行（可读写文件、发起网络请求）。\n\n' +
           '只在你信任这个包来源时才继续。',
@@ -670,14 +704,15 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         // 本地已知最新:把报告里的更新项摘掉,否则「已更新」徽章旁边还挂着更新按钮
         // (报告是定时快照,刷新前仍带旧数据 —— 用户实测 2026-11-23)。
         delete npmUpdates.value[pkg]
-        notify?.success('「' + pkg + '」已更新到 v' + (r.to ?? ''))
+        // 提示里用中文名（用户 2026-12-03：不能再显示 @plume-canvas/xxx 这种包名）。
+        notify?.success('「' + titleOfPkg(pkg) + '」已更新到 v' + (r.to ?? ''))
       } else {
-        notify?.info('「' + pkg + '」已是最新版本')
+        notify?.info('「' + titleOfPkg(pkg) + '」已是最新版本')
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       npmError.value = msg
-      notify?.error('更新「' + pkg + '」失败：' + msg)
+      notify?.error('更新「' + titleOfPkg(pkg) + '」失败：' + msg)
       logError(pkg, err)
 
     } finally {
@@ -687,7 +722,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
 
   async function onNpmUninstall(pkg: string): Promise<void> {
     const ok = await feedback?.confirm({
-      title: '从 NPM 卸载「' + pkg + '」',
+      title: '从 NPM 卸载「' + titleOfPkg(pkg) + '」',
       description: '卸载后，后台那一半要重启服务才会消失。',
       confirmText: '卸载',
       cancelText: '取消',
@@ -701,7 +736,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       npmInstalled.value = await svc.listNpmInstalled()
       clearMarketCache()
       await loadMarket(true)
-      notify?.success('已卸载「' + pkg + '」')
+      notify?.success('已卸载「' + titleOfPkg(pkg) + '」')
     } catch (err) {
       npmError.value = err instanceof Error ? err.message : String(err)
       logError(pkg, err)
@@ -785,6 +820,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     onNpmSearch,
     npmQuery,
     npmSearching,
+    npmError,
     marketCards,
     visibleInstalledCards,
     visibleLocalCards,

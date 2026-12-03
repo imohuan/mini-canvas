@@ -197,6 +197,8 @@ export interface NpmInstalledEntry {
   version: string
   installedAt: string
   serverSha256?: string
+  /** 插件 package.json 里的 `plume.title`（安装时后台记下）；缺省时界面退回短包名 */
+  title?: string
 }
 
 /**

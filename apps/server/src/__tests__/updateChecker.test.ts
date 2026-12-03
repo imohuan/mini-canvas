@@ -42,6 +42,49 @@ const fakeClient = (latestMap: Record<string, string>) => ({
 })
 
 describe('createUpdateChecker', () => {
+  it('从插件落盘 package.json 读 plume.title 带进报告（不在代码里硬编码名字）', async () => {
+    const rec = path.join(dir, '.npm-installed.json')
+    await fs.writeFile(rec, JSON.stringify({ '@plume-canvas/plugin-node-image': { pkg: '@plume-canvas/plugin-node-image', version: '0.1.7', installedAt: '2026-01-01' } }))
+    const pluginsDir = path.join(dir, 'plugins')
+    const pkgDir = path.join(pluginsDir, 'plume-canvas__plugin-node-image')
+    await fs.mkdir(pkgDir, { recursive: true })
+    await fs.writeFile(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@plume-canvas/plugin-node-image', plume: { title: '图片节点' } }))
+    const checker = createUpdateChecker({
+      npmClient: fakeClient({ '@plume-canvas/plugin-node-image': '0.1.8' }),
+      installedRecordFile: rec,
+      serverPkgName: '@plume-canvas/server',
+      currentServerVersion: '0.1.0',
+      builtinManifest: { plugins: { '@plume-canvas/plugin-node-image': 'latest' } },
+      pluginsDir,
+    })
+    const report = await checker.checkAll()
+    expect(report.plugins).toContainEqual({
+      pkg: '@plume-canvas/plugin-node-image',
+      local: '0.1.7',
+      latest: '0.1.8',
+      builtin: true,
+      title: '图片节点',
+    })
+  })
+
+  it('package.json 里没有 plume.title 时，报告不带 title（前端退回短包名，不编造）', async () => {
+    const rec = path.join(dir, '.npm-installed.json')
+    await fs.writeFile(rec, JSON.stringify({ 'plugin-a': { pkg: 'plugin-a', version: '1.0.0', installedAt: '2026-01-01' } }))
+    const pluginsDir = path.join(dir, 'plugins')
+    await fs.mkdir(path.join(pluginsDir, 'plugin-a'), { recursive: true })
+    await fs.writeFile(path.join(pluginsDir, 'plugin-a', 'package.json'), JSON.stringify({ name: 'plugin-a', plume: {} }))
+    const checker = createUpdateChecker({
+      npmClient: fakeClient({ 'plugin-a': '2.0.0' }),
+      installedRecordFile: rec,
+      serverPkgName: '@plume-canvas/server',
+      currentServerVersion: '0.1.0',
+      builtinManifest: { plugins: {} },
+      pluginsDir,
+    })
+    const report = await checker.checkAll()
+    expect(report.plugins[0]?.title).toBeUndefined()
+  })
+
   it('已装插件有新版 → 报告列出', async () => {
     const rec = path.join(dir, '.npm-installed.json')
     await fs.writeFile(rec, JSON.stringify({ 'plugin-a': { pkg: 'plugin-a', version: '1.0.0', installedAt: '2026-01-01' } }))
