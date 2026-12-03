@@ -1,0 +1,4 @@
+interface:
+  display_name: "插件开发"
+  short_description: "照着做就能写 plume-canvas 插件：区域、顶栏插槽、菜单、设置、命令、媒体、后台半"
+  default_prompt: "使用 $plugin-development 帮我从零写一个 plume-canvas 插件，并把界面挂到正确的位置。"
