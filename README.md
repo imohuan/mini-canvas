@@ -2,11 +2,11 @@
 
 > 可扩展的 AI 画布：画布只负责节点、连线、视口和保存，文本、图片、视频、音频、3D、Agent 对话、插件管理都由插件加进来。
 
-[在线体验](https://plume.up.railway.app/#/) · [文档](https://imohuan.github.io/mini-canvas/) · [源码](https://github.com/imohuan/mini-canvas) · [问题反馈](https://github.com/imohuan/mini-canvas/issues)
+[文档](https://imohuan.github.io/mini-canvas/) · [源码](https://github.com/imohuan/mini-canvas) · [问题反馈](https://github.com/imohuan/mini-canvas/issues)
 
 | 项目地址 | 地址 |
 | --- | --- |
-| 在线应用 | <https://plume.up.railway.app/#/> |
+| 在线应用 | <https://plume.up.railway.app/#/>（登录密码 `admin`） |
 | Railway 控制台 | <https://railway.com/dashboard> |
 | 文档站 | <https://imohuan.github.io/mini-canvas/> |
 | 代码仓库 | <https://github.com/imohuan/mini-canvas> |
@@ -61,7 +61,9 @@
 
 ### 直接用线上版
 
-打开 <https://plume.up.railway.app/#/>，输入部署时设置的登录密码即可。线上版的数据在 Railway 的持久卷 `/data` 里。
+打开 <https://plume.up.railway.app/#/>，登录密码是 **`admin`**。
+
+线上版是公开演示环境，数据在 Railway 的持久卷 `/data` 里；请不要放隐私内容，部署者会定期清空。
 
 ### 本机跑起来
 
@@ -96,7 +98,7 @@ npx @plume-canvas/server@latest serve -d ./.plume --port 8865
 
 ## 部署到 Railway
 
-Railway 上的服务名是 `mini-canvas`，公开地址 <https://plume.up.railway.app/>，数据卷挂在 `/data`。
+Railway 上的服务名是 `mini-canvas`，公开地址 <https://plume.up.railway.app/>（登录密码 `admin`），数据卷挂在 `/data`。
 仓库根目录的 `Dockerfile` 就是线上使用的镜像：它只安装 npm 上的服务端包，首次启动时再拉取界面与插件。
 
 ### 一键部署（推荐）
