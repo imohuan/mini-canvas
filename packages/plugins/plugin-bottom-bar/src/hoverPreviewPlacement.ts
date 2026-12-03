@@ -35,6 +35,12 @@ export function placeHoverPreview(
   card: { left: number; right: number; top: number; bottom: number; width: number },
   viewport: { width: number; height: number },
   box?: { width: number; height: number },
+  /**
+   * 强制方向（用户 2026-12-03）：预览一旦弹出来，就不再因为尺寸变化改到另一侧。
+   * 以前每次量到素材尺寸都重算一次「够不够放上面」，
+   * 靠近视口顶部时就会在上/下之间来回翻，两个浮层叠到一起。
+   */
+  forceAbove?: boolean,
 ): PreviewPlacement {
   const boxWidth = box?.width ?? HOVER_PREVIEW_WIDTH
   const boxHeight = box?.height ?? ESTIMATE_HEIGHT
@@ -42,7 +48,7 @@ export function placeHoverPreview(
   const left = Math.round(
     Math.min(Math.max(MARGIN, card.left + card.width / 2 - boxWidth / 2), maxLeft),
   )
-  const above = card.top - boxHeight - GAP >= MARGIN
+  const above = typeof forceAbove === 'boolean' ? forceAbove : card.top - boxHeight - GAP >= MARGIN
   return above
     ? { left, top: Math.round(card.top - GAP), above: true }
     : { left, top: Math.round(card.bottom + GAP), above: false }

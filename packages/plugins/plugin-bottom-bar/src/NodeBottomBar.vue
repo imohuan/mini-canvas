@@ -25,6 +25,7 @@ import { paramSummary as paramSummaryOf } from './node-bottom-bar/paramSummary'
 import { exitReference, referenceActive, referenceOwner, selectionEpoch, toggleReference as toggleReferenceMode } from './referenceMode'
 import { resolveBottomBarShown } from './bottomBarOverlay'
 import { invalidRefHint, type RefTile } from './refTiles'
+import { refTileIssues, summarizeIssues } from './refTileIssues'
 import { registerStartDragHandler } from './ctrlDragMode'
 import { exitCtrlDragMode as unifiedExitCtrlDragMode } from './selectionMode'
 import {
@@ -465,6 +466,33 @@ const {
 // 菜单不管从哪条路关（点外 / Esc / 选中 / 失效），都把标签恢复成缩略图
 watch(tagMenuOpen, (open) => { if (!open) restoreEditingChip() })
 
+/**
+ * 当前模型收哪些素材、每类最多几个（用户 2026-12-03）。
+ *
+ * 视频节点本身图片 / 视频 / 音频都能连，但模型未必都吃。
+ * 已经连进来的不收素材要当着用户的面标出来，不能等点发送才被上游拒绝。
+ */
+const actionAccepts = computed(() => (currentAction.value as { accepts?: string[] } | undefined)?.accepts)
+const maxRefs = computed(() => (currentAction.value as { maxRefs?: Record<string, number> } | undefined)?.maxRefs)
+
+/**
+ * 每张卡片的「为什么不能用」。
+ *
+ * 两种问题分开算：模型不吃这种素材（发不出去），或这类连多了（多出来的用不上）。
+ * 判定本身在 refTileIssues.ts 里，纯函数，可单测。
+ */
+const tileIssueMap = computed(() => {
+  const map = new Map<string, { level: string; text: string }>()
+  const list = refTileIssues(refTiles.value, { accepts: actionAccepts.value, maxRefs: maxRefs.value })
+  for (const one of list) map.set(one.key, { level: one.level, text: one.text })
+  return map
+})
+
+/** 预览框下方那行说明用同一份判定，所以三处说的是同一句话 */
+function previewIssueOf(tile: RefTile): { level: string; text: string } | undefined {
+  return tileIssueMap.value.get(tile.key)
+}
+
 // —— 悬浮预览 ——
 const previewApi = useBottomBarPreview({
   refTiles,
@@ -475,11 +503,13 @@ const previewApi = useBottomBarPreview({
     kind: tile.kind ?? 'image',
     ...(tile.url ? { url: tile.url } : {}),
   }),
+  issueOf: previewIssueOf,
 })
 const {
   previewPos,
   previewBox,
   livePreviewTile,
+  previewIssue,
   schedulePreview,
   onPreviewMediaReady,
   cancelPreviewSchedule,
@@ -507,44 +537,23 @@ function toggleReference(): void {
 const invalidHint = computed(() => invalidRefHint(refTiles.value))
 const invalidTiles = computed(() => refTiles.value.filter((t) => t.invalid))
 
-/**
- * 当前模型收哪些素材（用户 2026-12-03）。
- *
- * 视频节点本身图片 / 视频 / 音频都能连，但模型未必都吃。
- * 已经连进来的不支持素材要当着用户的面标出来，不能等点发送才被上游拒绝。
- */
-const actionAccepts = computed(() => (currentAction.value as { accepts?: string[] } | undefined)?.accepts)
+/** 发不出去的卡片（模型不收）—— 只有这一种挡住发送 */
+const blockingTiles = computed(() =>
+  refTiles.value.filter((t) => tileIssueMap.value.get(t.key)?.level === 'error'),
+)
 
-/** 素材 kind 转成中文名（提示里用） */
-function mediaLabelOf(kind: string): string {
-  return kind === 'video' ? '视频' : kind === 'audio' ? '音频' : kind === 'text' ? '文本' : '图片'
-}
-
-/** 已经连进来、但当前模型不吃的素材 */
-const unsupportedTiles = computed(() => {
-  const accepts = actionAccepts.value
-  if (!accepts || accepts.length === 0) return []
-  return refTiles.value.filter((t) => {
-    if (t.pending || t.invalid || !t.kind) return false
-    return !accepts.includes(t.kind)
-  })
-})
-
-/** 给底栏警告图标和发送按钮的一句话 */
+/** 给底栏警告图标和发送按钮的一句话：先说发不出去的，再说用不上的 */
 const unsupportedHint = computed(() => {
-  const bad = unsupportedTiles.value
-  if (bad.length === 0) return ''
-  const byKind = new Map<string, number>()
-  for (const t of bad) {
-    if (!t.kind) continue
-    byKind.set(t.kind, (byKind.get(t.kind) || 0) + 1)
-  }
-  const parts = [...byKind.entries()].map(([k, n]) => mediaLabelOf(k) + ' ' + n + ' 个')
-  return '当前模型不支持' + parts.join('、') + '输入，请移除后再发送'
+  const issues = [...tileIssueMap.value.values()].map((i) => ({
+    level: i.level === 'error' ? ('error' as const) : ('warn' as const),
+    text: i.text,
+  }))
+  return summarizeIssues(issues)
 })
 
 /** 失效引用和模型不收的素材都挡住发送 */
 const blockHint = computed(() => invalidHint.value || unsupportedHint.value)
+
 async function clearInvalidRefs(): Promise<void> {
   const ids = invalidTiles.value.map((t) => t.key).filter(Boolean)
   if (ids.length === 0) return
@@ -888,7 +897,7 @@ onBeforeUnmount(() => {
         :card-image-of="cardImageOf"
         :card-tooltip="cardTooltip"
         :slot-error-of="slotErrorOf"
-        :unsupported-tiles="unsupportedTiles"
+        :tile-issue-map="tileIssueMap"
         @drag-end="onDragEndMark"
         @reorder="onReorderTiles"
         @drag-start="dragging = true"
@@ -914,6 +923,7 @@ onBeforeUnmount(() => {
         :preview-pos="previewPos"
         :preview-box="previewBox"
         :card-image-of="cardImageOf"
+        :preview-issue="previewIssue"
         @enter="cancelPreviewClose"
         @leave="schedulePreviewClose"
         @media-ready="onPreviewMediaReady"

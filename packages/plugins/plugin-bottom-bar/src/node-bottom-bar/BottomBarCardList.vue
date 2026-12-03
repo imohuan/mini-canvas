@@ -13,8 +13,13 @@ defineProps<{
   cardImageOf: (tile: { url?: string; kind?: string | null }) => string
   cardTooltip: (tile: RefTile) => string
   slotErrorOf: (tile: { key: string }) => string
-  /** 当前模型不收的卡片（用户 2026-12-03）：标红并说清原因，点了也发不出去 */
-  unsupportedTiles?: RefTile[]
+  /**
+   * 每张卡片的「为什么不能用」（用户 2026-12-03）。
+   *
+   * error = 模型不吃这种素材，发不出去；warn = 这类连多了，多出来的用不上。
+   * 卡片上据此换颜色与角标，hover 时在预览框下方给出整句说明。
+   */
+  tileIssueMap?: Map<string, { level: string; text: string }>
 }>()
 
 const emit = defineEmits<{
@@ -74,7 +79,8 @@ const TooltipTrigger = useUiComponent('TooltipTrigger')
       :class="{
         'is-pending': tile.pending,
         'is-invalid': tile.invalid,
-        'is-unsupported': unsupportedTiles?.includes(tile),
+        'is-unsupported': tileIssueMap?.get(tile.key)?.level === 'error',
+        'is-over-limit': tileIssueMap?.get(tile.key)?.level === 'warn',
       }"
       :style="tile.pending ? 'cursor: pointer' : ''"
       :aria-label="cardTooltip(tile)"
@@ -172,10 +178,11 @@ const TooltipTrigger = useUiComponent('TooltipTrigger')
               两个按钮叠在同一条 CSS 格子里，hover 只换可见的那一个，位置不跳。
             -->
             <span
-              v-if="unsupportedTiles?.includes(tile)"
+              v-if="tileIssueMap?.get(tile.key)"
               class="nb-card-warn"
+              :class="{ 'is-warn': tileIssueMap?.get(tile.key)?.level === 'warn' }"
               role="img"
-              :aria-label="'当前模型不支持这种素材'"
+              :aria-label="tileIssueMap?.get(tile.key)?.text"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
                 <line x1="12" y1="6" x2="12" y2="13" />

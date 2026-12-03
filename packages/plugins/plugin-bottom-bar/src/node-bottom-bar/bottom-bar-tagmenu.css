@@ -97,10 +97,15 @@
 .nb-hover-preview-media {
   display: block;
   width: 100%;
-  /* 盒子已经按原比例算好，图直接铺满，绝不裁切也绝不留黑边 */
-  height: 100%;
-  max-height: 200px;
-  object-fit: contain;
+  /*
+   * 盒子已经按原比例算好（previewBox 由素材宽高比推出，最长边 200）。
+   * 这里**不能**再写 height: 100%：只要外层因为某次量尺寸多出几像素，
+   * 图就会跟着被拉高，上下露出黑边（用户 2026-12-03 的截图）。
+   * 让高度跟随自身比例走，盒子多出来的部分就不该存在。
+   */
+  height: auto;
+  max-height: none;
+  object-fit: cover;
 }
 /*
  * 黑衬底只给**视频**（用户 2026-10-29 第 1.1 点：图片预览四周有黑边）。
@@ -114,6 +119,29 @@
   background: var(--ui-tip, #000);
 }
 .nb-hover-preview-empty {
+
+/*
+ * 预览框下方的问题说明（用户 2026-12-03）。
+ *
+ * 用户口径：上面缩略图保持不变，下面弹一段文字说清为什么不能用。
+ * 所以它必须是**图下方独立的一行**，不覆盖图片、不参与预览方向的判定 ——
+ * 否则文字变长时会把整个浮层往上顶，和底栏提示叠在一起。
+ */
+.nb-hover-preview-issue {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ui-danger, #ef4444);
+  background: color-mix(in srgb, var(--ui-danger, #ef4444) 10%, var(--ui-panel, #fff));
+  border-top: 1px solid color-mix(in srgb, var(--ui-danger, #ef4444) 25%, transparent);
+}
+.nb-hover-preview-issue.is-warn {
+  color: var(--ui-warn, #b45309);
+  background: color-mix(in srgb, var(--ui-warn, #b45309) 10%, var(--ui-panel, #fff));
+  border-top-color: color-mix(in srgb, var(--ui-warn, #b45309) 25%, transparent);
+}
+
   display: flex;
   align-items: center;
   justify-content: center;

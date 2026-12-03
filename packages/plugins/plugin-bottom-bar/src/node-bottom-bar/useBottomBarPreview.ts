@@ -7,6 +7,8 @@ interface PreviewDeps {
   refTiles: Ref<RefTile[]>
   cardImageOf(tile: { url?: string; kind?: string | null }): string
   openFullscreen(tile: RefTile): void
+  /** 这张卡片当前有什么问题（用户 2026-12-03）：预览框下方补一行说明 */
+  issueOf?(tile: RefTile): { level: string; text: string } | undefined
 }
 
 /** 卡片 hover 预览：计时、定位、媒体尺寸、音频播放。 */
@@ -17,6 +19,8 @@ export function useBottomBarPreview(deps: PreviewDeps) {
   let previewTimer: ReturnType<typeof setTimeout> | null = null
   let previewCloseTimer: ReturnType<typeof setTimeout> | null = null
   let previewAnchor: DOMRect | null = null
+  /** 本次预览固定在上方还是下方：打开时定一次，之后不再翻（用户 2026-12-03） */
+  let previewAbove: boolean | undefined
 
   function schedulePreview(tile: RefTile, anchorRect: DOMRect): void {
     cancelPreviewClose()
@@ -26,7 +30,9 @@ export function useBottomBarPreview(deps: PreviewDeps) {
       previewTile.value = tile
       previewAnchor = anchorRect
       previewBox.value = { width: HOVER_PREVIEW_MAX_SIDE, height: HOVER_PREVIEW_MAX_SIDE }
-      previewPos.value = placeHoverPreview(anchorRect, { width: window.innerWidth, height: window.innerHeight }, previewBox.value)
+      const placed = placeHoverPreview(anchorRect, { width: window.innerWidth, height: window.innerHeight }, previewBox.value)
+      previewAbove = placed.above
+      previewPos.value = placed
     }, 600)
   }
 
@@ -38,7 +44,8 @@ export function useBottomBarPreview(deps: PreviewDeps) {
     if (same) return
     previewBox.value = next
     if (previewAnchor) {
-      previewPos.value = placeHoverPreview(previewAnchor, { width: window.innerWidth, height: window.innerHeight }, next)
+      /* 方向沿用打开时那一次，尺寸变化只调整横向与纵向偏移 */
+      previewPos.value = placeHoverPreview(previewAnchor, { width: window.innerWidth, height: window.innerHeight }, next, previewAbove)
     } else {
       previewPos.value = clampPreviewLeft(previewPos.value, next)
     }
@@ -71,6 +78,11 @@ export function useBottomBarPreview(deps: PreviewDeps) {
     const tile = deps.refTiles.value.find((t) => t.key === current.key) ?? null
     return tile && !tile.invalid ? tile : null
   })
+  /** 预览框下方那行说明：跟着当前悬停的卡片走 */
+  const previewIssue = computed(() => {
+    const tile = livePreviewTile.value
+    return tile ? deps.issueOf?.(tile) : undefined
+  })
   watch(livePreviewTile, (v) => {
     if (!v && previewTile.value) closePreviewNow()
   })
@@ -99,6 +111,7 @@ export function useBottomBarPreview(deps: PreviewDeps) {
     previewPos,
     previewBox,
     livePreviewTile,
+    previewIssue,
     schedulePreview,
     onPreviewMediaReady,
     cancelPreviewSchedule,
