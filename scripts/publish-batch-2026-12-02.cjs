@@ -92,6 +92,19 @@ function npmLatest(name) {
   return all.sort(cmp).at(-1)
 }
 
+/**
+ * 线上**稳定版**（最新正式版）：忽略 prerelease（如 npm 账号暂存时的 `0.0.0-stage`）。
+ *
+ * 为什么需要（用户 2026-12-03 发现）：新插件第一次发布前，registry 里只有一个占位
+ * `0.0.0-stage`；直接拿它当依赖版本会把依赖写成一个不存在的版本。
+ */
+function npmStable(name) {
+  const stable = [...npmVersions(name)]
+    .filter((v) => /^[0-9]+\.[0-9]+\.[0-9]+$/.test(String(v)))
+    .sort(cmp)
+  return stable.length > 0 ? stable.at(-1) : null
+}
+
 function cmp(a, b) {
   const pa = String(a).split('-')[0].split('.').map(Number)
   const pb = String(b).split('-')[0].split('.').map(Number)
@@ -136,8 +149,10 @@ const DEP_SECTIONS = ['dependencies', 'peerDependencies', 'devDependencies', 'op
 function depVersion(name, planned) {
   if (planned.has(name)) return planned.get(name)
   if (pins.has(name)) return pins.get(name)
-  const latest = npmLatest(name)
+  const latest = npmStable(name)
   if (latest) return latest
+  // 从未正式发布过：registry 只有占位 prerelease 时，绝不把它写进依赖
+  if ([...npmVersions(name)].length === 0) return '0.1.0'
   throw new Error('找不到依赖 ' + name + ' 的线上版本')
 }
 
@@ -254,7 +269,12 @@ for (const job of JOBS) {
       pkg.version = next
       toPublishForm(dir, pkg, job.kind, planned)
       fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n')
-      const args = ['publish', '--access', 'public']
+      /*
+       * 必须带 --tag latest（用户 2026-12-03 发现）：没有它，npm 第一次发某个包时
+       * 只写版本号、不写 latest 指针；之后各包再发又各自把 latest 指回新版本，
+       * 只有第一次发的那个包永远停在旧版本。显式指定就能保证每个包都更新 latest。
+       */
+      const args = ['publish', '--access', 'public', '--tag', 'latest']
       if (dryRun) args.push('--dry-run')
       run('npm', args, { cwd: dir })
       results.push((dryRun ? 'DRY  ' : 'OK   ') + pkg.name + '@' + next)
