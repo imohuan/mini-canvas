@@ -164,7 +164,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   const refreshNodeTypeLabels = async (): Promise<void> => {
     try {
       const { buildPluginCatalog } = await import('./plugins/catalog.js')
-      const catalog = await buildPluginCatalog(pluginsDir)
+      /*
+       * 必须传**两个根**，不能只传可写的 global 目录（用户报「MCP 建的节点叫 text 1」的根因）：
+       * 开箱即用的插件住在随包目录 assets/plugins，只扫 global 时清单是空的，
+       * 类型名表拿不到插件声明的「文本」，MCP 建节点就退回英文类型名。
+       */
+      const catalog = await buildPluginCatalog(pluginRoots)
       const next = new Map<string, string>()
       for (const p of catalog.plugins) for (const t of p.nodeTypes ?? []) if (!next.has(t.type)) next.set(t.type, t.label)
       nodeTypeLabels = next

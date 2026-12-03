@@ -101,6 +101,7 @@ describe('内置插件 · 行为不变（Task 3）', () => {
         'plugin-presence',
         'projects',
         'provider-admin',
+        'provider-calls',
       ].sort(),
     )
     // health 无依赖；其余都该声明 inject（不然就是漏写了）
