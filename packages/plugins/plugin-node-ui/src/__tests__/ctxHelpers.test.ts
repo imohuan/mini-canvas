@@ -119,11 +119,10 @@ describe('Bootstrap 里的三个助手（拼出来的代码，只能断言形状
    * （宿主直连的那份 doc 只管默认画布）。
    */
   describe('save → 写节点字段', () => {
-    it('默认落本节点槽位时，四种类型映射到四个字段名', () => {
-      expect(code).toContain('? "videoUrl"')
-      expect(code).toContain('? "audioUrl"')
-      expect(code).toContain('? "text" : "imageUrl"')
-      expect(code).toContain('uiOutputUrl: j.url')
+    it('默认落本节点槽位时，媒体写统一字段 url，文本写 text', () => {
+      expect(code).toContain('const field = kind === "text" ? "text" : "url"')
+      expect(code).toContain('outputType')
+      expect(code).toContain('url: j.url')
     })
 
     /**

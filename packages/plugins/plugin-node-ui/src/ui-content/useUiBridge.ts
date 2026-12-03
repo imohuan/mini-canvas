@@ -156,11 +156,12 @@ export function useUiBridge(options: UseUiBridgeOptions) {
         const versioned = url + bust + Date.now()
         const field: UiOutputField = outputFieldForName(url)
         // 产物落地即定输出类型（右侧端口类型跟着它走）
-        const patch: Record<string, unknown> = { uiOutputUrl: url, uiOutputType: outputTypeForName(url) }
+        const patch: Record<string, unknown> = { outputType: outputTypeForName(url) }
         // 地址只是引用的投影（与后台产物落地同一规矩）：两份一起写，保存时才不会只剩一个地址
         const ref = resourceRefFromUiUrl(url)
         if (ref) patch.resourceId = ref
         if (field === 'text') {
+          // 文本产物只写正文；没有正文就保留节点原值，绝不把地址写进 text
           if (typeof m.text === 'string') patch.text = m.text
         } else {
           patch[field] = versioned
@@ -173,7 +174,7 @@ export function useUiBridge(options: UseUiBridgeOptions) {
         // 页面自己声明「我产出的是什么」：右侧端口与可连对象立刻跟着变，
         // 原来连出去的线如果不匹配，由数据层自动断开（GraphDocument 负责）。
         const v = typeof m.value === 'string' ? m.value.trim().toLowerCase() : ''
-        doc.updateNode(options.nodeId, { data: { uiOutputType: v } })
+        doc.updateNode(options.nodeId, { data: { outputType: v } })
       }
     } catch {
       // 节点可能已被删掉：静默跳过（不该因为一次上报把页面搞崩）

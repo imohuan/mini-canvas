@@ -44,7 +44,7 @@ export function peekAgentVideoThumb(url: string | undefined): string | undefined
  * 资源引用（resourceId）→ 可显示地址的缓存。
  *
  * 为什么要它：图片 / 视频节点**长期只存 resourceId**（显示地址每次现取、不写回 data），
- * 所以标签拿不到 imageUrl，得问资源服务要一次地址。取到的地址同样只留在内存里。
+ * 所以标签拿不到现成地址，得问资源服务要一次。取到的地址同样只留在内存里。
  */
 const refCache = new Map<string, string>()
 const refPending = new Map<string, Promise<string | null>>()

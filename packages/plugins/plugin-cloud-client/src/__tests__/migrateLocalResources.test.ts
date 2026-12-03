@@ -34,12 +34,12 @@ describe('migrateLocalResources：首次上云把本地资源搬上去', () => {
         return ref === 'res-1-local' ? 'data:image/png;base64,AAAA' : undefined
       },
     }
-    const nodes = [{ id: 'n1', type: 'image', data: { resourceId: 'res-1-local', imageUrl: 'blob:old' } }]
+    const nodes = [{ id: 'n1', type: 'image', data: { resourceId: 'res-1-local', url: 'blob:old' } }]
     const out = (await migrateLocalResources(nodes, local, api)) as Array<{ data: Record<string, unknown> }>
     expect(uploads).toHaveLength(1)
     // 画布就是文件夹：节点里只留本画布的引用；地址是渲染副本，不落存档。
     expect(out[0].data.resourceId).toBe('default/abc123.png')
-    expect(out[0].data.imageUrl).toBeUndefined()
+    expect(out[0].data.url).toBeUndefined()
   })
 
   it('已是云端引用（资源 URL）→ 不重复上传', async () => {
@@ -70,16 +70,16 @@ describe('migrateLocalResources：首次上云把本地资源搬上去', () => {
     const out = (await migrateLocalResources(nodes, local, api)) as Array<{ data: Record<string, unknown> }>
     expect(uploads).toHaveLength(1)
     expect(out[0].data.resourceId).toBe('default/abc123.png')
-    expect(out[0].data.imageUrl).toBeUndefined()
+    expect(out[0].data.url).toBeUndefined()
   })
 
   it('取不到字节 → 不留外来的 blob 地址（画布不指向别人的东西）', async () => {
     const { api, uploads } = fakeApi()
     const local = { async resolveResource() { return undefined } }
-    const nodes = [{ id: 'n1', type: 'image', data: { resourceId: 'res-gone', imageUrl: 'blob:x' } }]
+    const nodes = [{ id: 'n1', type: 'image', data: { resourceId: 'res-gone', url: 'blob:x' } }]
     const out = (await migrateLocalResources(nodes, local, api)) as Array<{ data: Record<string, unknown> }>
     expect(uploads).toHaveLength(0)
-    expect(out[0].data.imageUrl).toBeUndefined()
+    expect(out[0].data.url).toBeUndefined()
   })
 
   it('同一张图被多个节点引用 → 只传一次', async () => {

@@ -115,7 +115,7 @@ describe('云端优先', () => {
   it('服务器那份里节点只有 resourceId（引用）→ 覆盖本地前必须重建可显示地址', async () => {
     // 用户 2026-10-10 报的「刷新后图片/视频变空白」。
     //
-    // 根因：服务器存的是节点 data.resourceId（引用），而渲染层只认 imageUrl/videoUrl（地址）。
+    // 根因：服务器存的是节点 data.resourceId（引用），而渲染层只认 data.url（地址）。
     // 本地加载路径有「按引用重建地址」这一步，但云端恢复发生在那之后、且只做整包覆盖 ——
     // 覆盖完没有重建，节点就只剩引用，图片/视频节点渲染成空白。
     const serverNode = {
@@ -139,7 +139,7 @@ describe('云端优先', () => {
     })
     await restoreOrSeed(d)
     // 交给 replaceLocal 的那份必须已经带上可显示地址（否则渲染层拿不到图）
-    expect(replaced[0].nodes[0]).toMatchObject({ data: { imageUrl: '/api/canvases/default/resources/abc.jpeg' } })
+    expect(replaced[0].nodes[0]).toMatchObject({ data: { url: '/api/canvases/default/resources/abc.jpeg' } })
     expect(restored).toHaveLength(1)
   })
 

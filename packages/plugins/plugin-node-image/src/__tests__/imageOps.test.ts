@@ -6,7 +6,7 @@
  * 走 graph → 进历史 → 可撤销 → 落盘 → 二次读回还在。
  *
  * 2026-10-01 变更：图片不再写 dataURL，改为**字节进资源库（浏览器 IndexedDB）+ 节点只留 resourceId**。
- * 所以断言从"data.imageUrl 是 dataURL"改成"data.resourceId 有值、imageUrl 是资源库给的地址"，
+ * 所以断言从"data.url 是 dataURL"改成"data.resourceId 有值、imageUrl 是资源库给的地址"，
  * 并新增一条"字节真的进了资源持久化后端（刷新能按 id 取回）"的用例。
  */
 import { describe, it, expect } from 'vitest'
@@ -92,7 +92,7 @@ function boot() {
     // 5c：数据读写走 doc；资源登记走 resources（新）
     get: (name: string) => (name === 'doc' ? graph : name === 'resources' ? resources : undefined),
   } as never)
-  const id = graph.createNode('image', { x: 0, y: 0 }, { imageUrl: '' })
+  const id = graph.createNode('image', { x: 0, y: 0 }, { url: '' })
   return { nodeStore, graph, history, save, resources, blobs, ops, id }
 }
 
@@ -104,8 +104,8 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
     expect(ok).toBe(true)
     const data = nodeStore.getNode(id)!.data
     expect(typeof data.resourceId).toBe('string')
-    expect(String(data.imageUrl)).toMatch(/^blob:/)
-    expect(data.imageUrl).not.toMatch(/^data:/)
+    expect(String(data.url)).toMatch(/^blob:/)
+    expect(data.url).not.toMatch(/^data:/)
     expect(data.imageName).toBe('photo.png')
     expect(data.imageWidth).toBe(1000)
     expect(data.imageHeight).toBe(800)
@@ -126,7 +126,7 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
     await uploadImage(ops, id, new File(['x'], 'a.png', { type: 'image/png' }), fakeTransform())
     expect(history.undoDepth).toBe(depth + 1)
     history.undo()
-    expect(nodeStore.getNode(id)!.data.imageUrl).toBe('')
+    expect(nodeStore.getNode(id)!.data.url).toBe('')
     expect(nodeStore.getNode(id)!.data.resourceId).toBeUndefined()
   })
 
@@ -151,7 +151,7 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
   it('读文件失败 / 节点不存在 / 没有资源库 → 返回 false 且不写坏数据', async () => {
     const { nodeStore, ops, id, graph } = boot()
     expect(await uploadImage(ops, 'missing', new File(['x'], 'c.png'), fakeTransform())).toBe(false)
-    expect(nodeStore.getNode(id)!.data.imageUrl).toBe('')
+    expect(nodeStore.getNode(id)!.data.url).toBe('')
     // 没有 resources 服务的极简宿主：宁可失败，也不退回 base64
     const opsNoRes = createImageOps({ get: (n: string) => (n === 'doc' ? graph : undefined) } as never)
     expect(await uploadImage(opsNoRes, id, new File(['x'], 'c.png'), fakeTransform())).toBe(false)
@@ -276,7 +276,7 @@ describe('cropImage：裁剪 = 新建下游图片节点并连边（原图不动�
     const { nodeStore, ops, id } = boot()
     expect(await cropImage(ops, id, rect, fakeTransform())).toBe(false)
     expect(await cropImage(ops, id, { x: 0, y: 0, width: 0, height: 0 }, fakeTransform())).toBe(false)
-    expect(nodeStore.getNode(id)!.data.imageUrl).toBe('')
+    expect(nodeStore.getNode(id)!.data.url).toBe('')
   })
 
   it('传给加工层的矩形已整数化（四舍五入）', async () => {
@@ -394,7 +394,7 @@ describe('rotateImage / downloadImageNode', () => {
 
   it('下载用清洗后的文件名（脏后缀不会带进文件名）', async () => {
     const { ops, id, nodeStore } = boot()
-    nodeStore.updateNodeData(id, { imageUrl: 'blob:mock-1', imageName: 'shot.png_crop' })
+    nodeStore.updateNodeData(id, { url: 'blob:mock-1', imageName: 'shot.png_crop' })
     let seenName = ''
     const ok = await downloadImageNode(ops, id, fakeTransform({
       downloadImage: (_url: string, name: string) => {

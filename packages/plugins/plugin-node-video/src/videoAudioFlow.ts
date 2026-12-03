@@ -168,10 +168,8 @@ export async function videoToAudio(ctx: Context, nodeId: string): Promise<boolea
   }
 
   const ok = writeAudioResult(ctx, pending, {
-    // 两个字段都写：resourceId 是持久引用（云端按它现取地址），audioUrl 是迁移期兜底，
-    // 也让本地资源库解析不到这个后台产物时仍能播（与视频裁剪回填同一条口径）
     ...(result.resourceId ? { resourceId: result.resourceId } : {}),
-    audioUrl: result.url,
+    url: result.url,
     audioName: base + '.mp3',
     ...(result.duration > 0 ? { audioDuration: result.duration } : {}),
   })

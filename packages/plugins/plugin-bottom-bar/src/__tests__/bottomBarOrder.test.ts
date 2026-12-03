@@ -63,9 +63,9 @@ function makeCtx(data: Record<string, unknown> = {}): CanvasRenderContext {
     flow: { queryNodeEl: () => null },
     renderNodes: {
       value: [
-        { id: 'a', type: 'image', data: { imageUrl: 'https://x/a.png', label: '图A' } },
-        { id: 'b', type: 'image', data: { imageUrl: 'https://x/b.png', label: '图B' } },
-        { id: 'c', type: 'image', data: { imageUrl: 'https://x/c.png', label: '图C' } },
+        { id: 'a', type: 'image', data: { url: 'https://x/a.png', label: '图A' } },
+        { id: 'b', type: 'image', data: { url: 'https://x/b.png', label: '图B' } },
+        { id: 'c', type: 'image', data: { url: 'https://x/c.png', label: '图C' } },
         { id: 'n2', type: 'image', data },
       ],
     },

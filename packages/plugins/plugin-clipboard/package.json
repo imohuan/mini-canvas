@@ -1,6 +1,6 @@
 {
   "name": "@plume-canvas/plugin-clipboard",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "type": "module",
   "plume": {
     "title": "复制粘贴",
@@ -8,7 +8,7 @@
     "pluginName": "clipboard",
     "builtin": true,
     "web": {
-      "entry": "dist/plugin-clipboard.js"
+      "entry": "dist/web.js"
     }
   },
   "main": "./src/index.ts",

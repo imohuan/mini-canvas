@@ -1,13 +1,16 @@
 {
   "name": "@plume-canvas/plugin-align-guide",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "plume": {
     "title": "参考线",
     "description": "拖节点时吸附其它节点边缘/中心并显示蓝线",
     "pluginName": "align-guide",
-    "installable": true
+    "installable": true,
+    "web": {
+      "entry": "dist/plugin-align-guide.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

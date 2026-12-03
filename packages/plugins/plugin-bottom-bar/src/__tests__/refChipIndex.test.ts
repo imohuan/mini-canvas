@@ -36,7 +36,7 @@ describe('素材序号 = 参考区显示位', () => {
         { source: 'n2', target: 'me' },
       ],
       'me',
-      (id) => ({ type: 'image', data: { imageUrl: id + '.png', label: id === 'n1' ? '猫' : '狗' } }),
+      (id) => ({ type: 'image', data: { url: id + '.png', label: id === 'n1' ? '猫' : '狗' } }),
       ['n2', 'n1'],
     )
     expect(materials.map((m) => m.name)).toEqual(['狗', '猫'])

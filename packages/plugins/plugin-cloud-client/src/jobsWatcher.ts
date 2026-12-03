@@ -52,17 +52,8 @@ export const DEFAULT_BATCH = 50
 /** 已提交、任务号还没回来的宽限期：与后台建任务、写回 taskId 的耗时对齐 */
 export const DEFAULT_GRACE_MS = 30_000
 
-/** 节点类型 → 产物字段（与后台 / 写入器同一套口径） */
-const MEDIA_FIELD: Record<string, string> = {
-  image: 'imageUrl',
-  video: 'videoUrl',
-  audio: 'audioUrl',
-  /** 可视化节点：产物地址统一在 uiOutputUrl（类型另有 uiOutputType） */
-  ui: 'uiOutputUrl',
-  /** 对比节点只读左右两槽：写 imageUrl 等于没写（卡片依然空白） */
-  'image-compare': 'leftImageUrl',
-  '3d-preview': 'imageUrl',
-}
+/** 产物地址字段（用户 2026-12-02 统一：任何节点类型都写 `url`） */
+const MEDIA_FIELD = 'url'
 
 /**
  * 同源产物地址 → 逻辑引用 `<画布id>/<hashName>`。
@@ -89,10 +80,10 @@ export function resourceRefFromUrl(url: string): string | undefined {
 /**
  * 产物文件名后缀 → UI 节点该声明的输出类型。
  *
- * 与后台 `uiOutputTypeOf`、节点插件 `outputTypeForName` 同一套口径；
- * SSE 断着走兜底这条路时也要写 uiOutputType，否则 UI 节点「有产物却没有输出端口」。
+ * 与后台 `taskManager.outputTypeOf`、节点插件 `outputTypeForName` 同一套口径；
+ * SSE 断着走兜底这条路时也要写 outputType，否则 UI 节点「有产物却没有输出端口」。
  */
-export function uiOutputTypeForName(name: string): string {
+export function outputTypeForName(name: string): string {
   // 与 canvas-data 的 mediaTypeOfName 同一套后缀表（constants.test 有比对）；认不出当图片。
   return mediaTypeOfName(name)
 }
@@ -188,19 +179,18 @@ export function createJobsWatcher(deps: JobsWatcherDeps): JobsWatcher {
     if (!deps.writeResult) return
     const url = job.result?.urls?.[0]
     if (!url) return
-    const field = MEDIA_FIELD[node.nodeType]
-    if (!field) return
+    const field = MEDIA_FIELD
     // 后台随结果给出的引用是权威值；只有老后台没给时才按地址反推
     const ref = job.result?.resourceId || resourceRefFromUrl(url)
     const sameUrl = typeof node.data?.[field] === 'string' && node.data[field] === url
     const sameRef = !ref || node.data?.resourceId === ref
     if (sameUrl && sameRef) return
     // UI 节点还要定「这次产物是哪一类」：右侧端口类型与下游能不能连都读它
-    const uiType = node.nodeType === 'ui' ? uiOutputTypeForName(url) : undefined
+    const uiType = node.nodeType === 'ui' ? outputTypeForName(url) : undefined
     deps.writeResult(node.nodeId, {
       [field]: url,
       ...(ref ? { resourceId: ref } : {}),
-      ...(uiType ? { uiOutputType: uiType } : {}),
+      ...(uiType ? { outputType: uiType } : {}),
     })
   }
 

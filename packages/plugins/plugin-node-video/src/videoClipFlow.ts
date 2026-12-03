@@ -56,7 +56,7 @@ export async function clipNodeWithBackend(
   if (!result) return failed('后台剪辑失败（源视频可能不是画布资源，或 ffmpeg 转码出错）')
   // ③ 完成后把成品一次写进占位节点；切时间不改画面尺寸，宽高沿用占位时抄的源节点。
   return writeVideoResult(ops, pending, {
-    videoUrl: result.url,
+    url: result.url,
     videoDuration: result.duration,
     ...(result.resourceId ? { resourceId: result.resourceId } : {}),
   })

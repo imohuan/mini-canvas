@@ -13,7 +13,7 @@ export interface VideoCardSizeOptions {
   ops: VideoOpsContext
   /** 当前 node.size（唯一尺寸来源）；null = 还没尺寸。缺省按“无尺寸”处理（测试桩） */
   currentSize?: () => { w: number; h: number } | null
-  sourceFields: Ref<{ resourceId: string; legacyUrl: string }>
+  sourceFields: Ref<{ resourceId: string; url: string }>
   onSourceChanged: () => void
   /**
    * 本节点是否正被拖动（可选）。
@@ -35,7 +35,7 @@ export interface VideoCardSizeOptions {
 export function useVideoCardSize(options: VideoCardSizeOptions) {
   const { nodeId, data, ops, currentSize, sourceFields, onSourceChanged, dragging } = options
 
-  const sourceKey = computed(() => sourceFields.value.resourceId + '|' + sourceFields.value.legacyUrl)
+  const sourceKey = computed(() => sourceFields.value.resourceId + '|' + sourceFields.value.url)
 
   /**
    * 正在量尺寸的那一次（同地址并发调用时共用一次解码）。

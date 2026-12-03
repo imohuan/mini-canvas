@@ -40,7 +40,7 @@ const ICON_GRID =
 const hasImage = computed(() => {
   const d = props.data ?? {}
   const rid = typeof d.resourceId === 'string' ? d.resourceId : ''
-  const legacy = typeof d.imageUrl === 'string' ? d.imageUrl : ''
+  const legacy = typeof d.url === 'string' ? d.url : ''
   return rid !== '' || legacy !== ''
 })
 

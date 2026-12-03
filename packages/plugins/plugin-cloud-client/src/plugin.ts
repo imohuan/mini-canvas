@@ -182,17 +182,15 @@ export async function migrateLocalResources(
     }
     /*
      * 画布就是文件夹：**地址字段一律不当真相**。
-     * 首次上云时节点里可能只剩 imageUrl（旧存档）或只有一个外来地址：
+     * 首次上云时节点里可能只剩 `data.url` 或只有一个外来地址：
      * 先把能用的那份（引用优先，其次地址）收进本画布，再让地址字段离开节点。
      */
-    const legacyUrl = (MEDIA_FIELDS_BY_TYPE[String(node.type ?? '')] ?? [])
-      .map((f) => (typeof data[f] === 'string' ? (data[f] as string) : ''))
-      .find((v) => v.length > 0)
+    const legacyUrl = typeof data[MEDIA_FIELD] === 'string' ? (data[MEDIA_FIELD] as string) : ''
     const source = ref && ref.length > 0 ? ref : (legacyUrl ?? '')
     if (!source || ownedByCanvas(source)) {
       // 已是本画布的东西：地址字段清掉（只留引用）。旧同源 URL 顺手升级成逻辑 ID。
       const next: Record<string, unknown> = { ...data }
-      const fields = MEDIA_FIELDS_BY_TYPE[String(node.type ?? '')] ?? []
+      const fields = [MEDIA_FIELD]
       if (source.startsWith(resourceUrlPrefix)) {
         // `/api/canvases/<id>/resources/<hash>` → `<id>/<hash>`
         next.resourceId = resourceIdPrefix + source.slice(resourceUrlPrefix.length)
@@ -227,7 +225,7 @@ export async function migrateLocalResources(
     }
     if (!cloudRef) {
       // 搬不过来：地址字段不能留着（那正是外来地址的来源），只保留引用给打开时修复
-      const fields = MEDIA_FIELDS_BY_TYPE[String(node.type ?? '')] ?? ['imageUrl']
+      const fields = [MEDIA_FIELD]
       const next: Record<string, unknown> = { ...data }
       for (const f of fields) delete next[f]
       out.push({ ...node, data: next })
@@ -239,7 +237,7 @@ export async function migrateLocalResources(
      * 地址字段是本次渲染的副本：迁移期写它会让跨画布地址继续留在存档里，
      * 正是「一张画布引用另一张画布」的来源。渲染侧本来就会按引用现取。
      */
-    const fields = MEDIA_FIELDS_BY_TYPE[String(node.type ?? '')] ?? ['imageUrl']
+    const fields = [MEDIA_FIELD]
     const next: Record<string, unknown> = { ...data, resourceId: cloudRef }
     for (const f of fields) delete next[f]
     out.push({ ...node, data: next })
@@ -247,7 +245,7 @@ export async function migrateLocalResources(
   return out
 }
 
-/** 各节点类型该把资源引用写进哪个字段（与 canvas-data 的 mediaUrlFieldsOf 同口径） */
+/** 产物地址字段（用户 2026-12-02 统一：任何节点类型都只有 `url`） */
 /** 这个引用是不是**指定画布**的资源（逻辑 ID 或旧同源 URL 两种形态） */
 function isOwnCanvasResource(ref: string, canvasIdArg: string): boolean {
   if (!ref) return false
@@ -255,16 +253,7 @@ function isOwnCanvasResource(ref: string, canvasIdArg: string): boolean {
   return ref.startsWith(canvasIdArg + '/')
 }
 
-const MEDIA_FIELDS_BY_TYPE: Record<string, readonly string[]> = {
-  image: ['imageUrl'],
-  video: ['videoUrl'],
-  audio: ['audioUrl'],
-  // 可视化节点的产物地址在 uiOutputUrl；漏了它会「上云后产物地址留在存档里 / 恢复不出图」
-  ui: ['uiOutputUrl'],
-  panorama: ['panoUrl'],
-  '3d-preview': ['imageUrl'],
-  'image-compare': ['leftImageUrl', 'rightImageUrl'],
-}
+const MEDIA_FIELD = 'url'
 
 /** 连接态：apply 建、onCanvasReady 用。每次 apply 覆盖一份（插件热重载会重新来）。 */
 let shared:
@@ -583,7 +572,7 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
           // 覆盖本地用 replaceAll：它表达得出"删掉你没提到的那些"（增量写表达不出）
           doc.replaceAll(nodes, edges)
         },
-        // 覆盖本地之前，按节点里的 resourceId 重建可显示地址（imageUrl / videoUrl …）。
+        // 覆盖本地之前，按节点里的 resourceId 重建可显示地址（`data.url`）。
         // 服务器只存引用，渲染层只认真地址 —— 少这一步，云端恢复出来的图片/视频节点就是空白
         // （用户 2026-10-10 报的「刷新后图片/视频变空白」）。判定与本地加载路径同源，
         // 收在 canvas-data 的 restoreNodeMediaUrls 里，本插件不重复实现一份。

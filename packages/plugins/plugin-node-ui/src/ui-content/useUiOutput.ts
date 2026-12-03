@@ -1,17 +1,15 @@
-export type UiOutputField = 'videoUrl' | 'audioUrl' | 'text' | 'imageUrl'
+export type UiOutputField = 'url' | 'text'
 
 import { outputTypeForName } from '../uiData'
 import { resourceRefOfUrl } from '@plume-canvas/canvas-data'
 
 /**
- * 按产物名字认类型（决定写哪个地址字段）。
+ * 按产物名字认类型（决定写地址还是正文）。
  *
- * 判定只问 outputTypeForName（→ canvas-data 的 mediaTypeOfName），这里只做"类型 → 字段名"的翻译，
- * 不再自己重复一遍后缀表。
+ * 用户 2026-12-02：媒体地址统一 `url`，只有文本仍写 `text`。
  */
 export function outputFieldForName(name: string): UiOutputField {
-  const kind = outputTypeForName(name)
-  return kind === 'video' ? 'videoUrl' : kind === 'audio' ? 'audioUrl' : kind === 'text' ? 'text' : 'imageUrl'
+  return outputTypeForName(name) === 'text' ? 'text' : 'url'
 }
 
 export interface UseUiOutputOptions {
@@ -44,16 +42,18 @@ export function useUiOutput(options: UseUiOutputOptions) {
   /** 按产物名字认类型，写进节点（产物不进历史，且带版本号让下游重新取） */
   function applyOutput(url: string, name: string, text?: string): string {
     const field = outputFieldForName(name)
-    const bust = url.indexOf('?') >= 0 ? '&v=' : '?v='
     // 产物一落地就把输出类型定下来：右侧端口的类型与「能不能连到下游」都跟着它走
-    const patch: Record<string, unknown> = { uiOutputUrl: url, uiOutputType: outputTypeForName(name) }
+    const patch: Record<string, unknown> = { outputType: outputTypeForName(name) }
     // 引用是长期身份；地址只是它的投影。两份一起写，画面当帧就能显示，保存后也不会丢。
     const ref = resourceRefFromUiUrl(url)
     if (ref) patch.resourceId = ref
+    // 文本产物只写正文（没有正文时保留节点原值，绝不把地址写进 text）；
+    // 媒体产物写带版本号的地址，让下游重新取。
     if (field === 'text') {
       if (text !== undefined) patch.text = text
     } else {
-      patch[field] = url + bust + Date.now()
+      const bust = url.indexOf('?') >= 0 ? '&v=' : '?v='
+      patch.url = url + bust + Date.now()
     }
     options.updateNodeRuntime(options.nodeId, patch)
     return url

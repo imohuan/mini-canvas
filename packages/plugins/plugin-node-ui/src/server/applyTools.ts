@@ -396,12 +396,11 @@ export function applyTools(ctx: ServerCtx): void {
        * 产物：**地址或引用都算**。
        *
        * 为什么不能只看地址：节点保存时会把「地址」这类投影删掉、只留引用（`resourceId`）——
-       * 那是 2026-11-20 定的规矩，不是没产物。只看 uiOutputUrl / imageUrl 会把
+       * 那是 2026-11-20 定的规矩，不是没产物。只看地址（`url`）会把
        * 已经出过图、地址被清理掉的节点误判成「还没有产物」（本工具首版就踩了，真机核对时发现）。
        */
-      const outUrl = [node.data?.uiOutputUrl, node.data?.imageUrl, node.data?.videoUrl, node.data?.audioUrl].find(
-        (v) => typeof v === 'string' && v,
-      ) as string | undefined
+      const rawUrl = node.data?.url
+      const outUrl = typeof rawUrl === 'string' && rawUrl ? rawUrl : undefined
       const outRef = typeof node.data?.resourceId === 'string' && node.data.resourceId
         ? (node.data.resourceId as string)
         : undefined

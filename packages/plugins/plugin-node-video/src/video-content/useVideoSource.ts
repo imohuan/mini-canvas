@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { readVideoSourceFields, resolveVideoSrc, type ResourceResolverLike } from '../videoRefs'
 
 /**
- * 视频来源与画面尺寸：把 resourceId / 旧 videoUrl 解析成当前可播放地址。
+ * 视频来源与画面尺寸：把 resourceId / data.url 解析成当前可播放地址。
  *
  * 解析结果只留在内存里，不写回节点 data；换源时用 token 丢弃过期结果。
  */
@@ -11,15 +11,15 @@ export function useVideoSource(
   data: () => Record<string, unknown>,
 ) {
   const sourceFields = computed(() => readVideoSourceFields(data()))
-  const resolvedUrl = ref(sourceFields.value.legacyUrl)
+  const resolvedUrl = ref(sourceFields.value.url)
   let resolveToken = 0
 
   async function refreshResolvedUrl(): Promise<void> {
     const token = ++resolveToken
-    resolvedUrl.value = sourceFields.value.legacyUrl
+    resolvedUrl.value = sourceFields.value.url
     const url = await resolveVideoSrc(ctx, data())
     if (token !== resolveToken) return
-    resolvedUrl.value = url || sourceFields.value.legacyUrl
+    resolvedUrl.value = url || sourceFields.value.url
   }
 
   /**
@@ -28,7 +28,7 @@ export function useVideoSource(
    * 原来这里返回的是新建数组，父级任何一次 data 写盘都会让它"看起来变了"，
    * 于是重新 resolve 并给播放器换一次 src。底栏存盘循环期间视频也会被反复重载。
    */
-  const sourceKey = computed(() => sourceFields.value.resourceId + '|' + sourceFields.value.legacyUrl)
+  const sourceKey = computed(() => sourceFields.value.resourceId + '|' + sourceFields.value.url)
   watch(sourceKey, refreshResolvedUrl, {
     immediate: true,
   })

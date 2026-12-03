@@ -9,7 +9,7 @@
  *
  * 没有「刷新」按钮：后台改完会广播 providers-version，这里订阅后自动重拉。
  */
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useCanvasContextOrRender, useUiComponent } from '@plume-canvas/canvas-render'
 import type { FeedbackService } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/plugin-sdk'
@@ -133,9 +133,46 @@ function fail(msg: string | null): void {
   if (msg) notify?.error(msg)
 }
 
+
 const editingRow = computed<ProviderRow | undefined>(() =>
   s.editingId ? s.rows.find((r) => r.id === s.editingId) : undefined,
 )
+
+/**
+ * 平台列表的筛选与排序（用户 2026-12-03）。
+ *
+ * 分类按「用户最关心的顺序」排：
+ *   全部 → 已启用 → 已停用 → 自带（随包 + 插件 + 无文件内置） → 我的（数据目录）。
+ * 默认「全部」；列表本身仍把自带排在前面，一眼能看出官方给了什么。
+ */
+const FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'enabled', label: '已启用' },
+  { key: 'disabled', label: '已停用' },
+  { key: 'builtin', label: '自带' },
+  { key: 'user', label: '我的' },
+] as const
+const filterCounts = computed(() => svc.filterCounts())
+const rowsShown = computed(() => svc.visibleRows())
+
+/**
+ * 复制按钮的短暂反馈（用户 2026-12-03）：点完显示「已复制」，1.2 秒后复原。
+ *
+ * 用 key 区分不同按钮（整体日志 / HTTP 链接 / 某一段），否则点一个会全亮。
+ */
+const copiedKey = ref('')
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => { if (copiedTimer) clearTimeout(copiedTimer) })
+async function copyText(key: string, text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedKey.value = key
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => { copiedKey.value = '' }, 1200)
+  } catch {
+    notify?.error('复制失败：浏览器不允许访问剪贴板')
+  }
+}
 
 /** 平台图标服务（与底栏模型下拉同一把尺子） */
 const iconService = computed(() => ctx.tryGet<ModelIconServiceLike>('modelIcons'))
@@ -166,23 +203,6 @@ function fmtTime(iso: string | undefined): string {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())
 }
 
-/** JSON 美化；不是 JSON 就原样返回 */
-function pretty(v: unknown): string {
-  try {
-    return JSON.stringify(v, null, 2) ?? ''
-  } catch {
-    return String(v)
-  }
-}
-
-function prettyText(text: string | undefined): string {
-  if (!text) return ''
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2)
-  } catch {
-    return text
-  }
-}
 </script>
 
 <template>
@@ -198,19 +218,40 @@ function prettyText(text: string | undefined): string {
     <!-- ==================== 平台列表 ==================== -->
     <!-- ==================== 调用记录 ==================== -->
     <template v-if="s.view === 'calls'">
-      <div class="pmp-hint-row">
-        <span class="pmp-hint">每次生成实际发出的 HTTP 请求与回复（Authorization 已打码，素材只留摘要）</span>
-        <span class="pmp-flex" />
-        <Button variant="outline" size="xs" type="button" :disabled="s.callsLoading" @click="() => void svc.refreshCalls()">
-          {{ s.callsLoading ? '刷新中…' : '刷新' }}
-        </Button>
+      <!--
+        顶部工具条（用户 2026-12-03 再收紧）：
+        - 列表页：只有一句说明 + 刷新；
+        - 详情页：返回 / 复制整个内容 / 复制链接 排成一行（左右布局），不再散落在各板块里。
+        「密钥已打码」这句要保留 —— 它决定了这份日志能不能随手外发。
+      -->
+      <div class="pmp-call-toolbar">
+        <template v-if="s.callDetail">
+          <Button variant="ghost" size="xs" type="button" @click="svc.closeCall()">← 返回记录列表</Button>
+          <span class="pmp-flex" />
+          <Button
+            variant="outline"
+            size="xs"
+            type="button"
+            @click="() => void copyText('detail-log', svc.callLogText())"
+          >{{ copiedKey === 'detail-log' ? '已复制' : '复制整个内容' }}</Button>
+          <Button
+            variant="outline"
+            size="xs"
+            type="button"
+            @click="() => void copyText('detail-url', svc.callLogUrl(s.callDetail!.jobId))"
+          >{{ copiedKey === 'detail-url' ? '已复制' : '复制链接' }}</Button>
+        </template>
+        <template v-else>
+          <span class="pmp-hint">原始请求与回复（密钥已打码）</span>
+          <span class="pmp-flex" />
+          <Button variant="outline" size="xs" type="button" :disabled="s.callsLoading" @click="() => void svc.refreshCalls()">
+            {{ s.callsLoading ? '刷新中…' : '刷新' }}
+          </Button>
+        </template>
       </div>
       <p v-if="s.callsError" class="pmp-error" role="alert">{{ s.callsError }}</p>
 
       <template v-if="s.callDetail">
-        <div class="pmp-edit-head">
-          <Button variant="ghost" size="xs" type="button" @click="svc.closeCall()">← 返回记录列表</Button>
-        </div>
         <div class="pmp-call-head">
           <div class="pmp-call-title">{{ s.callDetail.title || s.callDetail.actionId }}</div>
           <div class="pmp-call-meta">
@@ -220,31 +261,13 @@ function prettyText(text: string | undefined): string {
           <div v-if="s.callDetail.error" class="pmp-call-error">{{ s.callDetail.error }}</div>
         </div>
 
-        <section v-if="s.callDetail.input" class="pmp-section">
-          <header class="pmp-section-head"><h4>下单参数</h4><span>提示词分段 / 可视化参数 / 参考素材（素材只存类型和名字）</span></header>
-          <pre class="pmp-json">{{ pretty(s.callDetail.input) }}</pre>
-        </section>
-
-        <section v-for="c in s.callDetail.calls" :key="c.seq" class="pmp-section">
-          <header class="pmp-section-head">
-            <h4>#{{ c.seq }} {{ c.method }} {{ c.status ?? '—' }}</h4>
-            <span>{{ c.durationMs ?? 0 }} ms</span>
-          </header>
-          <div class="pmp-call-url">{{ c.url }}</div>
-          <div v-if="c.error" class="pmp-call-error">{{ c.error }}</div>
-          <div v-if="c.requestBody !== undefined" class="pmp-call-block">
-            <div class="pmp-call-label">请求体<span v-if="c.requestTruncated">（已截断）</span></div>
-            <pre class="pmp-json">{{ prettyText(c.requestBody) }}</pre>
-          </div>
-          <div v-if="c.responseBody !== undefined" class="pmp-call-block">
-            <div class="pmp-call-label">响应体<span v-if="c.responseTruncated">（已截断）</span></div>
-            <pre class="pmp-json">{{ prettyText(c.responseBody) }}</pre>
-          </div>
-          <details v-if="c.requestHeaders" class="pmp-call-headers">
-            <summary>请求头</summary>
-            <pre class="pmp-json">{{ pretty(c.requestHeaders) }}</pre>
-          </details>
-        </section>
+        <!--
+          整份日志平铺成一块（用户 2026-12-03 第三次调整）：
+          不再拆成「下单参数 / POST / 响应体 / 请求头」几个折叠块，
+          直接按「执行顺序」往下读，一块预格式文本从头到尾。
+          内容与「复制整个内容」完全一致 —— 看到的和复制到的永远是同一份。
+        -->
+        <pre class="pmp-json pmp-log">{{ svc.callLogText() }}</pre>
       </template>
 
       <template v-else>
@@ -267,46 +290,74 @@ function prettyText(text: string | undefined): string {
     </template>
 
     <template v-else-if="!editingRow">
-      <div class="pmp-hint-row">
-        <span class="pmp-hint">{{ s.rows.length }} 个平台</span>
-        <span class="pmp-flex" />
-        <span class="pmp-hint">改动立刻生效，不用刷新</span>
+      <!--
+        分类筛选（用户 2026-12-03）：默认「全部」，自带排在最上面。
+        每项带数量 —— 空分类一眼就能看出来，不用点进去才发现是空的。
+      -->
+      <div class="pmp-filters" role="tablist" :aria-label="'平台分类，共 ' + s.rows.length + ' 个平台'">
+        <button
+          v-for="f in FILTERS"
+          :key="f.key"
+          type="button"
+          role="tab"
+          class="pmp-filter"
+          :class="{ 'is-on': s.filter === f.key }"
+          :aria-selected="s.filter === f.key"
+          @click="svc.setFilter(f.key)"
+        >
+          <span>{{ f.label }}</span>
+          <span class="pmp-filter-count">{{ filterCounts[f.key] }}</span>
+        </button>
       </div>
 
       <ul class="pmp-list">
-        <li v-for="row in s.rows" :key="row.id" class="pmp-row">
+        <li v-for="row in rowsShown" :key="row.id + ':' + (row.origin ?? '') + ':' + row.file" class="pmp-row">
           <ProviderIcon :icon="row.icon" :title="svc.titleOf(row)" :size="34" />
           <div class="pmp-row-main">
             <div class="pmp-row-title">
               <span class="pmp-name" :class="{ 'is-off': !row.enabled }">{{ svc.titleOf(row) }}</span>
               <Badge v-if="row.accounts.length > 1" variant="secondary">{{ row.accounts.length }} 个账号</Badge>
-              <Badge v-if="row.builtin" variant="outline">内置</Badge>
+              <Badge v-if="row.builtin && !row.file" variant="outline">内置</Badge>
+              <Badge v-else-if="row.origin === 'plugin'" variant="outline">插件</Badge>
+              <Badge v-else-if="row.origin === 'builtin'" variant="outline">自带</Badge>
               <Badge v-if="!row.enabled" variant="outline">已停用</Badge>
             </div>
             <div class="pmp-row-desc">{{ row.description || row.id }}</div>
             <div class="pmp-row-meta">
-              {{ row.file || '内置平台，没有文件' }} · {{ row.actions }} 个动作
+              {{ svc.originLabelOf(row) }} · {{ row.file || '没有文件' }} · {{ row.actions }} 个动作
               <span v-if="!row.enabled"> · 已停用</span>
             </div>
           </div>
           <div class="pmp-row-actions">
-            <template v-if="row.builtin">
-              <span class="pmp-readonly">只读</span>
-            </template>
-            <template v-else>
+            <!--
+              三类来源都能开关与配置（用户 2026-12-03）；只有数据目录里的能删。
+              插件自带 / 随包自带的平台删了下次还会回来，所以不给删除按钮。
+            -->
+            <template v-if="row.file || !row.builtin">
               <Switch
                 :model-value="row.enabled"
                 :disabled="s.busy"
                 :aria-label="'启用 ' + svc.titleOf(row)"
                 @update:model-value="() => void svc.toggleEnabled(row).then(fail)"
               />
-              <Button variant="outline" size="xs" type="button" @click="svc.openEdit(row)">配置</Button>
-              <Button variant="outline" size="xs" type="button" :disabled="s.busy" @click="() => void svc.remove(row).then(fail)">删除</Button>
+              <Button v-if="row.file" variant="outline" size="xs" type="button" @click="svc.openEdit(row)">配置</Button>
+              <Button
+                v-if="svc.canDelete(row)"
+                variant="outline"
+                size="xs"
+                type="button"
+                :disabled="s.busy"
+                @click="() => void svc.remove(row).then(fail)"
+              >删除</Button>
+            </template>
+            <template v-else>
+              <span class="pmp-readonly">只读</span>
             </template>
           </div>
         </li>
       </ul>
       <p v-if="!s.rows.length && !s.loading" class="pmp-empty">还没有平台 —— 把 .js 放进数据根的 providers 目录即可</p>
+      <p v-else-if="!rowsShown.length && !s.loading" class="pmp-empty">这个分类下没有平台</p>
     </template>
 
     <!-- ==================== 平台配置 ==================== -->
@@ -498,6 +549,21 @@ function prettyText(text: string | undefined): string {
 .pmp-tab:hover { color: var(--ui-ink); }
 .pmp-tab.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
 
+/*
+ * 分类筛选条（用户 2026-12-03）：与上方「平台 / 调用记录」同一套胶囊观感，
+ * 但更小一档、可换行。
+ *
+ * 宽度**按内容收缩**（用户 2026-12-03 第二次反馈）：它是一个 div，默认会撑满整行，
+ * 浅灰底就变成了横贯全屏的一条带子。`width: fit-content` + 靠左，底只包住按钮本身。
+ */
+.pmp-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px; border-radius: 9px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); width: fit-content; max-width: 100%; align-self: flex-start; }
+.pmp-filter { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 3px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 500; color: var(--ui-ink-dim); cursor: pointer; white-space: nowrap; }
+.pmp-filter:hover { color: var(--ui-ink); }
+.pmp-filter:focus-visible { outline: 2px solid var(--ui-accent, #0891b2); outline-offset: 1px; }
+.pmp-filter.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.pmp-filter-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.06)); font-size: 10px; line-height: 15px; text-align: center; color: var(--ui-ink-mute, #8c95a3); }
+.pmp-filter.is-on .pmp-filter-count { background: var(--ui-accent-soft, rgba(8, 145, 178, 0.12)); color: var(--ui-accent, #0891b2); }
+
 /* 调用记录 */
 .pmp-call-row { cursor: pointer; }
 .pmp-call-dot { width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--ui-ink-mute, #8c95a3); }
@@ -505,15 +571,25 @@ function prettyText(text: string | undefined): string {
 .pmp-call-dot[data-status='error'] { background: var(--ui-danger, #ef4444); }
 .pmp-call-dot[data-status='running'] { background: #d97706; }
 .pmp-call-go { font-size: 18px; line-height: 1; color: var(--ui-ink-mute); }
+/* 详情工具条：返回在左、两个复制在最右（用户 2026-12-03） */
+.pmp-call-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pmp-call-head { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--ui-line, #e2e5ea); }
 .pmp-call-title { font-size: 14px; font-weight: 700; color: var(--ui-ink); }
-.pmp-call-meta { font-size: 10.5px; color: var(--ui-ink-mute); }
+.pmp-call-meta { font-size: 11.5px; color: var(--ui-ink-mute); }
 .pmp-call-error { font-size: 11px; color: var(--ui-danger, #ef4444); }
-.pmp-call-url { padding: 6px 12px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--ui-ink-dim); word-break: break-all; }
-.pmp-call-block { padding: 6px 12px 0; }
-.pmp-call-label { font-size: 10.5px; font-weight: 600; color: var(--ui-ink-dim); }
-.pmp-call-headers { padding: 6px 12px 10px; font-size: 10.5px; color: var(--ui-ink-dim); }
-.pmp-json { margin: 4px 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; line-height: 1.5; color: var(--ui-ink); white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; }
+/*
+ * 日志正文（用户 2026-12-03 第二次纠正）：**跟随标题的字体**，不要自己换等宽字体。
+ * 之前用 ui-monospace 与页面其它文字割裂，看着像另一个产品；现在继承界面字体栈，
+ * 只保留等宽数字（tabular-nums）让 JSON 里的数字仍能对齐。
+ */
+.pmp-json { margin: 4px 12px 10px; padding: 10px 12px; border-radius: 8px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); font-family: inherit; font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums; color: var(--ui-ink); white-space: pre-wrap; word-break: break-word; }
+/*
+ * 整份日志（用户 2026-12-03）：**不要自己的滚动条**。
+ * 设置面板最外层已经有一个滚动容器，这里再套一层会出现双滚动条：
+ * 鼠标停在日志上时滚的是内层，滚到底也不带动外层，很难用。
+ * 所以这里刻意不设 max-height / overflow —— 让内容自然撑开，由外层滚动。
+ */
+.pmp-log { margin: 0; padding: 12px 14px; }
 .pmp-hint-row { display: flex; align-items: center; gap: 8px; }
 .pmp-flex { flex: 1; }
 .pmp-hint { font-size: 10px; color: var(--ui-ink-dim); }

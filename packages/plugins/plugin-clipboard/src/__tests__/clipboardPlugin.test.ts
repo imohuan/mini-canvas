@@ -433,7 +433,7 @@ describe('跨页面粘贴（用户 2026-10-12 缺陷①：换个页面粘不了�
     await b.ctx.start()
 
     // A 上那张图的地址是 A 页面的 blob:（换页即失效），引用 resourceId 是持久的
-    const id = addNode(a.nodeStore, 'image', 10, 10, { label: '图片 1', resourceId: 'res-9', imageUrl: 'blob:page-a-only' })
+    const id = addNode(a.nodeStore, 'image', 10, 10, { label: '图片 1', resourceId: 'res-9', url: 'blob:page-a-only' })
     a.selection.set([id])
     const svcA = a.ctx.get<ClipboardService>('clipboard')
     svcA.copy()
@@ -453,7 +453,7 @@ describe('跨页面粘贴（用户 2026-10-12 缺陷①：换个页面粘不了�
 
     const pasted = b.nodeStore.getNodes().find((n) => n.type === 'image')!
     // blob: 死链换成本页按引用重建出来的地址（否则图是空白）
-    expect(pasted.data.imageUrl).toBe('blob:resolved-res-9')
+    expect(pasted.data.url).toBe('blob:resolved-res-9')
     expect(pasted.data.resourceId).toBe('res-9')
   })
 

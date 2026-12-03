@@ -59,7 +59,7 @@ function imgSrc(html: string): string {
   return m[1].replace(/&#x2F;/g, '/').replace(/&amp;/g, '&')
 }
 
-const DATA = { imageUrl: SRC, imageWidth: 1600, imageHeight: 900, cardWidth: 420, cardHeight: 236 }
+const DATA = { url: SRC, imageWidth: 1600, imageHeight: 900, cardWidth: 420, cardHeight: 236 }
 
 describe('三档判定：边界', () => {
   it('默认阈值 0.45 / 0.3', () => {
@@ -164,7 +164,7 @@ describe('组件回落：任何环境都不留空 src', () => {
 
   it('外链 / data: / 本地引用都能正常渲染（不因分档逻辑而崩）', async () => {
     for (const url of ['https://example.com/a.png', 'data:image/png;base64,AA', 'res-1-uuid']) {
-      expect(await imgSrc(await render('n1', { ...DATA, imageUrl: url }, 0.2))).toBe(url)
+      expect(await imgSrc(await render('n1', { ...DATA, url: url }, 0.2))).toBe(url)
     }
   })
 

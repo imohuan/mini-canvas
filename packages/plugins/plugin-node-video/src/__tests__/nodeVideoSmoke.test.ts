@@ -96,7 +96,7 @@ describe('node-video 装配 smoke', () => {
     const svc = ctx.get<{ addVideoNodeWithMeta(p: { x: number; y: number }, url: string, name?: string): Promise<string> }>('video')
     const id = await svc.addVideoNodeWithMeta({ x: 0, y: 0 }, '/api/assets/files/b.mp4')
     const node = nodeStore.getNode(id)!
-    expect(node.data.videoUrl).toBe('/api/assets/files/b.mp4')
+    expect(node.data.url).toBe('/api/assets/files/b.mp4')
     expect(node.data.videoWidth).toBeUndefined()
     // 元数据读不出 → 保持类型默认尺寸，不猜
     expect(node.size).toEqual({ w: 480, h: 320 })
@@ -168,7 +168,8 @@ describe('node-video 装配 smoke', () => {
     expect(await command.execute('video:clip-confirm', { nodeId: 'x', start: 0 })).toBe(false)
     // 截图命令是 async（要解码视频取帧）→ 返回 Promise，故 await 后判值
     expect(await command.execute('video:capture-frame', {})).toBe(false)
-    expect(command.execute('video:download', {})).toBe(false)
+    // 下载命令改成 async（要先按 resourceId 解析地址）→ await 后判值
+    expect(await command.execute('video:download', {})).toBe(false)
     expect(command.execute('video:reset-crop', {})).toBe(false)
     ctx.stop()
   })
@@ -183,7 +184,7 @@ describe('node-video 装配 smoke', () => {
     // 命令路径直接给 file（不开系统选文件框）；transform 不注入 = 用真实实现，非浏览器环境读元数据安全返回 null
     expect(await command.execute('video:upload', { nodeId: id, file })).toBe(true)
     const data = nodeStore.getNode(id)!.data
-    expect(data.videoUrl).toBe('blob:resolved-res-1')
+    expect(data.url).toBe('blob:resolved-res-1')
     expect(data.resourceId).toBe('res-1')
     expect(data.videoName).toBe('clip.mp4')
     ctx.stop()

@@ -145,7 +145,7 @@ describe('loadVideo：载入视频', () => {
     const ok = await loadVideo(ops, id, 'blob:v', { name: 'a.mp4', size: 2048 }, undefined, fakeTransform())
     expect(ok).toBe(true)
     const data = env.nodeStore.getNode(id)!.data
-    expect(data.videoUrl).toBe('blob:v')
+    expect(data.url).toBe('blob:v')
     expect(data.videoName).toBe('a.mp4')
     expect(data.videoSize).toBe(2048)
     expect(data.videoWidth).toBe(1280)
@@ -158,7 +158,7 @@ describe('loadVideo：载入视频', () => {
 
   it('换视频会清掉旧的裁剪框与剪辑范围（它们属于上一段视频）', async () => {
     const id = makeNode(env.nodeStore, {
-      videoUrl: 'blob:old',
+      url: 'blob:old',
       cropRect: { x: 10, y: 10, width: 100, height: 100 },
       clipStart: 2,
       clipEnd: 5,
@@ -176,7 +176,7 @@ describe('loadVideo：载入视频', () => {
     const ops = createVideoOps(env.ctx)
     await loadVideo(ops, id, 'blob:v', undefined, undefined, fakeTransform({ readMeta: async () => null }))
     const data = env.nodeStore.getNode(id)!.data
-    expect(data.videoUrl).toBe('blob:v')
+    expect(data.url).toBe('blob:v')
     expect(data.videoWidth).toBeUndefined()
     // 元数据读不出 → 尺寸保持建节点时的类型默认，不猜
     expect(env.nodeStore.getNode(id)!.size).toEqual({ w: 480, h: 320 })
@@ -191,7 +191,7 @@ describe('loadVideo：载入视频', () => {
     expect(env.history.canUndo()).toBe(true)
     env.history.undo()
     // 一次撤销把 url / 名字 / 尺寸全部退回 —— 不是"退半步"
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBeUndefined()
+    expect(env.nodeStore.getNode(id)!.data.url).toBeUndefined()
     expect(env.nodeStore.getNode(id)!.size).toEqual({ w: 480, h: 320 })
   })
 
@@ -200,7 +200,7 @@ describe('loadVideo：载入视频', () => {
     expect(await loadVideo(ops, 'missing', 'blob:v', undefined, undefined, fakeTransform())).toBe(false)
     const id = makeNode(env.nodeStore)
     expect(await loadVideo(ops, id, '', undefined, undefined, fakeTransform())).toBe(false)
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBeUndefined()
+    expect(env.nodeStore.getNode(id)!.data.url).toBeUndefined()
   })
 })
 
@@ -213,13 +213,13 @@ describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
     expect(ok).toBe(true)
     const data = env.nodeStore.getNode(id)!.data
     // 资源库地址（本地是资源库重建的地址、云端是同源 URL）；**不是** transform.objectUrl 的 blob: 兜底
-    expect(data.videoUrl).toBe('blob:resolved-res-1')
-    expect(data.videoUrl).not.toBe('blob:video-1')
+    expect(data.url).toBe('blob:resolved-res-1')
+    expect(data.url).not.toBe('blob:video-1')
     expect(data.videoName).toBe('clip.mp4')
     expect(data.resourceId).toBe('res-1')
     // 一次撤销退回上传前（url 与 resourceId 一起退）
     env.history.undo()
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBeUndefined()
+    expect(env.nodeStore.getNode(id)!.data.url).toBeUndefined()
     expect(env.nodeStore.getNode(id)!.data.resourceId).toBeUndefined()
   })
 
@@ -230,7 +230,7 @@ describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
     const ok = await uploadVideo(ops, 'v1', new File(['x'], 'a.mp4'), fakeTransform())
     expect(ok).toBe(true)
     const data = bare.nodeStore.getNode('v1')!.data
-    expect(data.videoUrl).toBe('blob:video-1')
+    expect(data.url).toBe('blob:video-1')
     expect(data.resourceId).toBeUndefined()
   })
 
@@ -240,13 +240,13 @@ describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
     const ops = createVideoOps(bare.ctx)
     const ok = await uploadVideo(ops, 'v1', new File(['x'], 'a.mp4'), fakeTransform({ objectUrl: () => '' }))
     expect(ok).toBe(false)
-    expect(bare.nodeStore.getNode('v1')!.data.videoUrl).toBeUndefined()
+    expect(bare.nodeStore.getNode('v1')!.data.url).toBeUndefined()
   })
 })
 
 describe('cropVideo / resetCrop：取景式裁剪', () => {
   it('写进 cropRect，并让卡片跟裁框比例', () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', videoWidth: 1280, videoHeight: 720 })
+    const id = makeNode(env.nodeStore, { url: 'blob:v', videoWidth: 1280, videoHeight: 720 })
     const ops = createVideoOps(env.ctx)
     expect(cropVideo(ops, id, { x: 100, y: 50, width: 640, height: 360 })).toBe(true)
     const data = env.nodeStore.getNode(id)!.data
@@ -256,7 +256,7 @@ describe('cropVideo / resetCrop：取景式裁剪', () => {
   })
 
   it('裁框夹进原画面内（脏数据不该写进库）', () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', videoWidth: 1000, videoHeight: 500 })
+    const id = makeNode(env.nodeStore, { url: 'blob:v', videoWidth: 1000, videoHeight: 500 })
     const ops = createVideoOps(env.ctx)
     cropVideo(ops, id, { x: 990, y: 490, width: 500, height: 500 })
     const rect = env.nodeStore.getNode(id)!.data.cropRect as { x: number; y: number; width: number; height: number }
@@ -267,14 +267,14 @@ describe('cropVideo / resetCrop：取景式裁剪', () => {
   })
 
   it('没有视频尺寸 → false（没画面可裁）', () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v' })
+    const id = makeNode(env.nodeStore, { url: 'blob:v' })
     const ops = createVideoOps(env.ctx)
     expect(cropVideo(ops, id, { x: 0, y: 0, width: 100, height: 100 })).toBe(false)
   })
 
   it('resetCrop 清掉裁框并把卡片回到原始比例', () => {
     const id = makeNode(env.nodeStore, {
-      videoUrl: 'blob:v',
+      url: 'blob:v',
       videoWidth: 1280,
       videoHeight: 720,
       cropRect: { x: 0, y: 0, width: 400, height: 400 },
@@ -289,7 +289,7 @@ describe('cropVideo / resetCrop：取景式裁剪', () => {
 
   it('resetCrop 用 dataUnset 真正删除 cropRect 键（浅合并删不掉键）', () => {
     const id = makeNode(env.nodeStore, {
-      videoUrl: 'blob:v',
+      url: 'blob:v',
       videoWidth: 1280,
       videoHeight: 720,
       cropRect: { x: 10, y: 10, width: 100, height: 100 },
@@ -304,7 +304,7 @@ describe('cropVideo / resetCrop：取景式裁剪', () => {
 
 describe('clipVideo / resetClip：剪辑范围', () => {
   it('写进 clipStart/clipEnd（经 clamp 收敛）', () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', videoDuration: 12 })
+    const id = makeNode(env.nodeStore, { url: 'blob:v', videoDuration: 12 })
     const ops = createVideoOps(env.ctx)
     expect(clipVideo(ops, id, 3, 8)).toBe(true)
     expect(env.nodeStore.getNode(id)!.data.clipStart).toBe(3)
@@ -312,7 +312,7 @@ describe('clipVideo / resetClip：剪辑范围', () => {
   })
 
   it('越界范围被夹住（播放器不会拿到越界的 currentTime）', () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', videoDuration: 10 })
+    const id = makeNode(env.nodeStore, { url: 'blob:v', videoDuration: 10 })
     const ops = createVideoOps(env.ctx)
     clipVideo(ops, id, -5, 99)
     expect(env.nodeStore.getNode(id)!.data.clipStart).toBe(0)
@@ -326,7 +326,7 @@ describe('clipVideo / resetClip：剪辑范围', () => {
   })
 
   it('resetClip 清掉范围（回到整段）', async () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', videoDuration: 12, clipStart: 2, clipEnd: 4 })
+    const id = makeNode(env.nodeStore, { url: 'blob:v', videoDuration: 12, clipStart: 2, clipEnd: 4 })
     const ops = createVideoOps(env.ctx)
     expect(resetClip(ops, id)).toBe(true)
     expect(env.nodeStore.getNode(id)!.data.clipStart).toBeUndefined()
@@ -336,7 +336,7 @@ describe('clipVideo / resetClip：剪辑范围', () => {
 
 describe('captureFrameNode：截图建图片节点', () => {
   it('在视频节点右侧建一个 image 节点，只写资源引用与真实像素尺寸（不写 base64、不写显示地址）', async () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', videoName: 'clip.mp4', cardWidth: 560 })
+    const id = makeNode(env.nodeStore, { url: 'blob:v', videoName: 'clip.mp4', cardWidth: 560 })
     const ops = createVideoOps(env.ctx)
     const newId = await captureFrameNode(ops, id, 65, fakeTransform())
     expect(newId).toBeTruthy()
@@ -344,7 +344,7 @@ describe('captureFrameNode：截图建图片节点', () => {
     expect(node.type).toBe('image')
     // 截图是**新的一张图**：必须走资源库 —— 节点里只留引用与尺寸，
     // 显示地址由图片节点按当前环境 resolve（不许把 base64 / 临时地址写进 data）。
-    expect(node.data.imageUrl).toBeUndefined()
+    expect(node.data.url).toBeUndefined()
     expect(typeof node.data.resourceId).toBe('string')
     expect(String(node.data.resourceId)).toMatch(/^res-/)
     expect(node.data.imageName).toBe('clip_1-05.png')
@@ -353,7 +353,7 @@ describe('captureFrameNode：截图建图片节点', () => {
   })
 
   it('新节点摆在视频节点右边（不叠在一起）', async () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', cardWidth: 560 })
+    const id = makeNode(env.nodeStore, { url: 'blob:v', cardWidth: 560 })
     const ops = createVideoOps(env.ctx)
     const newId = await captureFrameNode(ops, id, 0, fakeTransform())
     const node = env.nodeStore.getNode(newId!)!
@@ -364,7 +364,7 @@ describe('captureFrameNode：截图建图片节点', () => {
   it('图片类型没注册（图片插件没装）→ null，不留孤儿节点', async () => {
     const { ctx, nodeStore } = makeCtx()
     nodeStore.unregisterType('image')
-    nodeStore.addNodes([{ id: 'v1', type: 'video', position: { x: 0, y: 0 }, data: { videoUrl: 'blob:v' } }])
+    nodeStore.addNodes([{ id: 'v1', type: 'video', position: { x: 0, y: 0 }, data: { url: 'blob:v' } }])
     const ops = createVideoOps(ctx)
     expect(await captureFrameNode(ops, 'v1', 0, fakeTransform())).toBeNull()
   })
@@ -372,7 +372,7 @@ describe('captureFrameNode：截图建图片节点', () => {
   it('没装图片插件（image 服务与 media 能力都取不到）→ null，且一条节点都不多', async () => {
     // 用不带图片桩的宿主：截图必须“明确失败”，不能自己 createNode 写出孤儿 image 节点。
     const { ctx, nodeStore } = makeCtx({ withImage: false })
-    nodeStore.addNodes([{ id: 'v1', type: 'video', position: { x: 0, y: 0 }, data: { videoUrl: 'blob:v' } }])
+    nodeStore.addNodes([{ id: 'v1', type: 'video', position: { x: 0, y: 0 }, data: { url: 'blob:v' } }])
     const ops = createVideoOps(ctx)
     expect(await captureFrameNode(ops, 'v1', 0, fakeTransform())).toBeNull()
     expect(nodeStore.getNodes()).toHaveLength(1)
@@ -385,19 +385,41 @@ describe('captureFrameNode：截图建图片节点', () => {
   })
 
   it('取帧失败 → null（不建半成品节点）', async () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v' })
+    const id = makeNode(env.nodeStore, { url: 'blob:v' })
     const ops = createVideoOps(env.ctx)
     expect(await captureFrameNode(ops, id, 0, fakeTransform({ captureFrame: async () => null }))).toBeNull()
     expect(env.nodeStore.getNodes()).toHaveLength(1)
   })
+
+  /**
+   * 用户 2026-12-02 实测：画布里的视频节点只存持久引用 `resourceId`（没有 `data.url`），
+   * 菜单点了「截取当前帧」什么都不发生。截图必须**先把引用解析成可解码地址**再截帧。
+   */
+  it('节点只有 resourceId（没有 data.url）→ 先解析引用再截帧，仍然建出图片节点', async () => {
+    // 先把一段字节登记进资源库（拿一个真实存在的引用），再让节点只带这个引用
+    const ref = await env.ctx.get<{ put(b: Blob): Promise<string> }>('resources').put(new Blob(['x']))
+    const id = makeNode(env.nodeStore, { resourceId: ref })
+    const ops = createVideoOps(env.ctx)
+    let seen = ''
+    const transform = fakeTransform({
+      captureFrame: async (url) => {
+        seen = url
+        return { dataUrl: 'data:image/png;base64,AAAA', width: 640, height: 360 }
+      },
+    })
+    const newId = await captureFrameNode(ops, id, 3, transform)
+    expect(seen).toBe('blob:resolved-' + ref)
+    expect(newId).toBeTruthy()
+    expect(env.nodeStore.getNode(newId!)!.type).toBe('image')
+  })
 })
 
 describe('downloadVideoNode', () => {
-  it('把清洗过的文件名交给下载实现', () => {
-    const id = makeNode(env.nodeStore, { videoUrl: 'blob:v', videoName: 'clip.mov' })
+  it('把清洗过的文件名交给下载实现', async () => {
+    const id = makeNode(env.nodeStore, { url: 'blob:v', videoName: 'clip.mov' })
     const ops = createVideoOps(env.ctx)
     let seen = ''
-    const ok = downloadVideoNode(
+    const ok = await downloadVideoNode(
       ops,
       id,
       fakeTransform({
@@ -411,9 +433,9 @@ describe('downloadVideoNode', () => {
     expect(seen).toBe('clip.mp4')
   })
 
-  it('没有视频 → false（不去下载空地址）', () => {
+  it('没有视频 → false（不去下载空地址）', async () => {
     const id = makeNode(env.nodeStore)
-    expect(downloadVideoNode(createVideoOps(env.ctx), id, fakeTransform())).toBe(false)
+    expect(await downloadVideoNode(createVideoOps(env.ctx), id, fakeTransform())).toBe(false)
   })
 })
 
@@ -448,7 +470,7 @@ describe('服务缺失时的安全降级（极简宿主 / 单测桩）', () => {
     expect(await loadVideo(bare, 'x', 'blob:v')).toBe(false)
     expect(cropVideo(bare, 'x', { x: 0, y: 0, width: 1, height: 1 })).toBe(false)
     expect(clipVideo(bare, 'x', 0, 1)).toBe(false)
-    expect(downloadVideoNode(bare, 'x')).toBe(false)
+    expect(await downloadVideoNode(bare, 'x')).toBe(false)
   })
 
   it('settings 缺失时 fitLimits 回落最短边 120 / 最长边 560', () => {

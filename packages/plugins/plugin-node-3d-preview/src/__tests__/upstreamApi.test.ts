@@ -9,7 +9,7 @@ describe('readUpstreamMediaPayload：新接口的返回形状', () => {
 
   it('常见包装层：data / upstream / value', () => {
     expect(readUpstreamMediaPayload({ ok: true, data: { resourceId: 'r1' } })).toEqual({ resourceId: 'r1' })
-    expect(readUpstreamMediaPayload({ upstream: { imageUrl: '/api/x/b.png' } })).toEqual({ url: '/api/x/b.png' })
+    expect(readUpstreamMediaPayload({ upstream: { url: '/api/x/b.png' } })).toEqual({ url: '/api/x/b.png' })
     expect(readUpstreamMediaPayload({ value: { ref: 'r2', src: '/api/x/c.png' } })).toEqual({
       resourceId: 'r2',
       url: '/api/x/c.png',
@@ -18,7 +18,7 @@ describe('readUpstreamMediaPayload：新接口的返回形状', () => {
 
   it('资源列表：取第一项；也接受裸数组', () => {
     expect(readUpstreamMediaPayload({ resources: [{}, { resourceId: 'r9' }] })).toEqual({ resourceId: 'r9' })
-    expect(readUpstreamMediaPayload([{ imageUrl: '/a.png' }])).toEqual({ url: '/a.png' })
+    expect(readUpstreamMediaPayload([{ url: '/a.png' }])).toEqual({ url: '/a.png' })
   })
 
   it('认不出 / 空串 / 坏类型 → null（不猜）', () => {

@@ -130,7 +130,7 @@ export class VideoService extends Service implements VideoNodeService {
 
   addVideoNode(position: { x: number; y: number }, videoUrl = ''): string {
     return this.doc().transaction('add-video-node', (tx) =>
-      tx.createNode(VIDEO_NODE_TYPE, position, videoUrl ? { videoUrl } : {}),
+      tx.createNode(VIDEO_NODE_TYPE, position, videoUrl ? { url: videoUrl } : {}),
     )
   }
 
@@ -154,9 +154,9 @@ export class VideoService extends Service implements VideoNodeService {
     if (!videoUrl) return this.addVideoNode(position)
     // 资产库里给的是**资源引用**（res-… / 画布资源路径）时先换成能直接播放的地址再读元数据；
     // 读不到也照样建节点，只是退回默认尺寸 —— 拖入的动作不能因为读不了元数据就失败。
-    const playable = (await resolveVideoSrc(this.ctx, { videoUrl })) || videoUrl
+    const playable = (await resolveVideoSrc(this.ctx, { url: videoUrl })) || videoUrl
     const meta = await this.transform.readMeta(playable).catch(() => null)
-    const data: Record<string, unknown> = { videoUrl, ...(resourceId ? { resourceId } : {}) }
+    const data: Record<string, unknown> = { url: videoUrl, ...(resourceId ? { resourceId } : {}) }
     if (name) data.videoName = name
     let size: { w: number; h: number } | undefined
     if (meta && meta.width > 0 && meta.height > 0) {
@@ -177,7 +177,7 @@ export class VideoService extends Service implements VideoNodeService {
   /** 换视频：清掉旧尺寸（新视频元数据还没量，留着旧尺寸会让卡片比例对不上） */
   setVideoUrl(id: string, videoUrl: string): void {
     // size: undefined 清正式尺寸（镜像由 nodeStore 一并清掉），新视频元数据读出来再按比例写回
-    this.doc().updateNode(id, { data: { videoUrl }, size: undefined })
+    this.doc().updateNode(id, { data: { url: videoUrl }, size: undefined })
   }
 
 
@@ -596,7 +596,7 @@ export function apply(ctx: Context) {
   ctx.commands.register({
     id: 'video:download',
     title: '下载视频',
-    run: (_c, payload) => {
+    run: async (_c, payload) => {
       const { nodeId } = (payload ?? {}) as { nodeId?: string }
       if (!nodeId) return false
       return downloadVideoNode(ops, nodeId)

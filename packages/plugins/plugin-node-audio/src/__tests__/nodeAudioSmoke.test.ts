@@ -175,8 +175,8 @@ describe('音频节点插件整装', () => {
     const withUrl = service.addAudioNode({ x: 0, y: 0 }, 'https://x/a.mp3')
     const empty = service.addAudioNode({ x: 0, y: 0 })
     const doc = ctx.get<{ getNode(id: string): { data: Record<string, unknown> } | undefined }>('doc')
-    expect(doc.getNode(withUrl)?.data.audioUrl).toBe('https://x/a.mp3')
-    expect(doc.getNode(empty)?.data.audioUrl).toBeUndefined()
+    expect(doc.getNode(withUrl)?.data.url).toBe('https://x/a.mp3')
+    expect(doc.getNode(empty)?.data.url).toBeUndefined()
     ctx.stop()
   })
 
@@ -206,7 +206,7 @@ describe('音频节点插件整装', () => {
     // 命令路径直接给 file（不开系统选文件框）；transform 不注入 = 用真实实现，非浏览器环境分析安全返回 null
     expect(await command.execute('audio:upload', { nodeId: id, file })).toBe(true)
     const data = ctx.get<{ getNode(id: string): { data: Record<string, unknown> } | undefined }>('doc').getNode(id)!.data
-    expect(data.audioUrl).toBe('blob:resolved-res-1')
+    expect(data.url).toBe('blob:resolved-res-1')
     expect(data.resourceId).toBe('res-1')
     expect(data.audioName).toBe('voice.mp3')
     ctx.stop()

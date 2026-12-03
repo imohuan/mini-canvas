@@ -52,7 +52,7 @@ describe('duplicateImageForRotate', () => {
       {
         type: 'image',
         position: { x: 40, y: 60 },
-        data: { label: '图片 1', resourceId: 'res-1', imageUrl: 'blob:one', imageWidth: 640, imageHeight: 480 },
+        data: { label: '图片 1', resourceId: 'res-1', url: 'blob:one', imageWidth: 640, imageHeight: 480 },
         size: { w: 320, h: 240 },
       },
     ])
@@ -73,7 +73,7 @@ describe('duplicateImageForRotate', () => {
     expect(copy.position).toEqual({ x: original.position.x + 320 + 100, y: original.position.y })
     expect(copy.size).toEqual({ w: 320, h: 240 })
     expect(copy.data.resourceId).toBe('res-1')
-    expect(copy.data.imageUrl).toBe('blob:one')
+    expect(copy.data.url).toBe('blob:one')
     expect(copy.data.label).toBe('图片 1-副本')
 
     // 一条线：原图 source → 副本 target
@@ -115,7 +115,7 @@ describe('duplicateImageForRotate', () => {
         id: 'legacy-1',
         type: 'image',
         position: { x: 0, y: 0 },
-        data: { label: '旧图', imageUrl: 'blob:old' },
+        data: { label: '旧图', url: 'blob:old' },
         size: { w: 360, h: 240 },
       },
     ])

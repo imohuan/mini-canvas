@@ -222,8 +222,8 @@ describe('输入框：用仓库富文本编辑器 + @ 引用上游素材', () =>
       '35',
       (id) => {
         if (id === 't1') return { type: 'text', data: { text: '一段文字' } }
-        if (id === 'i1') return { type: 'image', data: { imageUrl: 'data:image/png;base64,AAA' } }
-        if (id === 'v1') return { type: 'video', data: { videoUrl: 'blob:video' } }
+        if (id === 'i1') return { type: 'image', data: { url: 'data:image/png;base64,AAA' } }
+        if (id === 'v1') return { type: 'video', data: { url: 'blob:video' } }
         return undefined
       },
     )
@@ -263,9 +263,9 @@ describe('输入框：用仓库富文本编辑器 + @ 引用上游素材', () =>
       '35',
       (id) => {
         if (id === 't1') return { type: 'text', data: { text: '一段文字' } }
-        if (id === 'i1') return { type: 'image', data: { imageUrl: 'https://x/a.png', label: '猫' } }
-        if (id === 'i2') return { type: 'image', data: { imageUrl: 'https://x/b.png', label: '狗' } }
-        if (id === 'v1') return { type: 'video', data: { videoUrl: 'https://x/c.mp4' } }
+        if (id === 'i1') return { type: 'image', data: { url: 'https://x/a.png', label: '猫' } }
+        if (id === 'i2') return { type: 'image', data: { url: 'https://x/b.png', label: '狗' } }
+        if (id === 'v1') return { type: 'video', data: { url: 'https://x/c.mp4' } }
         return undefined
       },
     )
@@ -281,7 +281,7 @@ describe('输入框：用仓库富文本编辑器 + @ 引用上游素材', () =>
     const materials = collectUpstreamMaterials(
       [{ source: 'i1', target: '35' }],
       '35',
-      () => ({ type: 'image', data: { imageUrl: 'https://x/a.png', label: '猫' } }),
+      () => ({ type: 'image', data: { url: 'https://x/a.png', label: '猫' } }),
     )
     const items = toEditorResources(materials)
     const resolve = makeResourceResolver(items)
@@ -301,7 +301,7 @@ describe('输入框：用仓库富文本编辑器 + @ 引用上游素材', () =>
       (id) =>
         id === 't1'
           ? { type: 'text', data: { text: '文字' } }
-          : { type: 'image', data: { imageUrl: 'https://x/a.png', label: '猫' } },
+          : { type: 'image', data: { url: 'https://x/a.png', label: '猫' } },
     )
     const items = toEditorResources(materials)
     const imgItem = items.find((i) => i.id === 'ref-node:i1')!

@@ -90,7 +90,7 @@ describe('音频节点顶部操作条', () => {
   })
 
   it('已经有音频时上传入口照样在（这里是"换一段"的入口，不再只有空态才有）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioName: 'voice.mp3' }, true)
+    const html = await render('a1', { url: AUDIO, audioName: 'voice.mp3' }, true)
     expect(html).toContain('上传音频')
   })
 

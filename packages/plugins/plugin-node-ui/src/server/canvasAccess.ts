@@ -38,7 +38,7 @@ export function describeNode(n: NodeLike): string {
   const d = n.data ?? {}
   const label = typeof d.label === 'string' && d.label ? ' "' + d.label + '"' : ''
   const bits: string[] = []
-  for (const key of ['text', 'imageUrl', 'videoUrl', 'audioUrl']) {
+  for (const key of ['text', 'url', 'width', 'height']) {
     const v = d[key]
     if (typeof v !== 'string' || !v) continue
     bits.push(key + '=' + (v.length > 80 ? v.slice(0, 80) + '…' : v))

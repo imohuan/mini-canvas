@@ -41,7 +41,7 @@ describe('useVideoCardSize.mountSize', () => {
       data: () => data,
       ops: makeOps(data, state),
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '' } } as never,
+      sourceFields: { value: { resourceId: '', url: '' } } as never,
       onSourceChanged: () => {},
     })
     mountSize()
@@ -57,7 +57,7 @@ describe('useVideoCardSize.mountSize', () => {
       data: () => data,
       ops: makeOps(data, state),
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '' } } as never,
+      sourceFields: { value: { resourceId: '', url: '' } } as never,
       onSourceChanged: () => {},
     })
     mountSize()
@@ -84,7 +84,7 @@ describe('useVideoCardSize.mountSize', () => {
       data: () => data,
       ops,
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '' } } as never,
+      sourceFields: { value: { resourceId: '', url: '' } } as never,
       onSourceChanged: () => {},
     })
     mountSize()
@@ -114,7 +114,7 @@ describe('useVideoCardSize.onMeta：拿到视频真实宽高后立即对齐卡�
       data: () => data,
       ops,
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '' } } as never,
+      sourceFields: { value: { resourceId: '', url: '' } } as never,
       onSourceChanged: () => {},
     })
     onMeta({ videoWidth: 1280, videoHeight: 720 })
@@ -140,7 +140,7 @@ describe('useVideoCardSize.onMeta：拿到视频真实宽高后立即对齐卡�
       data: () => data,
       ops,
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '' } } as never,
+      sourceFields: { value: { resourceId: '', url: '' } } as never,
       onSourceChanged: () => {},
     })
     const el = { videoWidth: 1280, videoHeight: 720 }
@@ -160,7 +160,7 @@ describe('useVideoCardSize.onMeta：拿到视频真实宽高后立即对齐卡�
       data: () => data,
       ops: makeOps(data, state),
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '' } } as never,
+      sourceFields: { value: { resourceId: '', url: '' } } as never,
       onSourceChanged: () => {},
       dragging: () => dragging.value,
     })
@@ -185,7 +185,7 @@ describe('useVideoCardSize.measure：URL 一变就量尺寸，再按尺寸显示
       data: () => data,
       ops: makeOps(data, state),
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '/api/assets/a.mp4' } } as never,
+      sourceFields: { value: { resourceId: '', url: '/api/assets/a.mp4' } } as never,
       onSourceChanged: () => {},
     })
     await measure('/api/assets/a.mp4')
@@ -203,7 +203,7 @@ describe('useVideoCardSize.measure：URL 一变就量尺寸，再按尺寸显示
       data: () => data,
       ops: makeOps(data, state),
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '/api/assets/a.mp4' } } as never,
+      sourceFields: { value: { resourceId: '', url: '/api/assets/a.mp4' } } as never,
       onSourceChanged: () => {},
     })
     await measure('/api/assets/a.mp4')
@@ -220,7 +220,7 @@ describe('useVideoCardSize.measure：URL 一变就量尺寸，再按尺寸显示
       data: () => data,
       ops: makeOps(data, state),
       currentSize: () => state.size,
-      sourceFields: { value: { resourceId: '', legacyUrl: '/api/assets/a.mp4' } } as never,
+      sourceFields: { value: { resourceId: '', url: '/api/assets/a.mp4' } } as never,
       onSourceChanged: () => {},
     })
     await measure('/api/assets/a.mp4')

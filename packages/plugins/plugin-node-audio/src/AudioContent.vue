@@ -48,21 +48,21 @@ const waveMinHeight = ref(28)
 const refreshing = ref(false)
 
 /**
- * 播放地址：**优先按 resourceId 现取**，迁移期没有可用引用时才用旧 `audioUrl` 兜底。
+ * 播放地址：**优先按 resourceId 现取**，取不到时用 `data.url` 兜底。
  *
  * 初值取旧地址：首帧不能等异步 resolve；有引用时解析回来再替换。
  * 解析结果只留在本组件内存里，不写回 data。
  */
 const sourceFields = computed(() => readAudioSourceFields(props.data))
-const resolvedUrl = ref(sourceFields.value.legacyUrl)
+const resolvedUrl = ref(sourceFields.value.url)
 let resolveToken = 0
 
 async function refreshResolvedUrl(): Promise<void> {
   const token = ++resolveToken
-  resolvedUrl.value = sourceFields.value.legacyUrl
+  resolvedUrl.value = sourceFields.value.url
   const url = await resolveAudioSrc(ctx, props.data)
   if (token !== resolveToken) return
-  resolvedUrl.value = url || sourceFields.value.legacyUrl
+  resolvedUrl.value = url || sourceFields.value.url
 }
 
 /**
@@ -72,7 +72,7 @@ async function refreshResolvedUrl(): Promise<void> {
  * 于是重新 resolve 并给播放器换一次 src —— 底栏存盘循环期间音频也被反复重载。
  * 用字符串签名把"内容没变"挡掉。
  */
-const sourceKey = computed(() => sourceFields.value.resourceId + "|" + sourceFields.value.legacyUrl)
+const sourceKey = computed(() => sourceFields.value.resourceId + "|" + sourceFields.value.url)
 watch(sourceKey, refreshResolvedUrl, {
   immediate: true,
 })

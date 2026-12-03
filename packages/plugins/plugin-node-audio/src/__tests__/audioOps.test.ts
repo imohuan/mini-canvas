@@ -82,7 +82,7 @@ describe('audioOps · 载入音频', () => {
     const { transform } = fakeTransform()
     const ok = await loadAudio(ops, 'n1', 'https://x/a.mp3', { name: 'a.mp3' }, transform)
     expect(ok).toBe(true)
-    expect(table.n1.audioUrl).toBe('https://x/a.mp3')
+    expect(table.n1.url).toBe('https://x/a.mp3')
     expect(table.n1.audioName).toBe('a.mp3')
     expect(table.n1.audioDuration).toBe(12.5)
     expect(isValidWaveform(table.n1.audioWaveform)).toBe(true)
@@ -117,7 +117,7 @@ describe('audioOps · 载入音频', () => {
 
   it('换地址会重算波形（旧形状不能留在新音频上）', async () => {
     const before = fallbackWaveform('old')
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/old.mp3', audioWaveform: before } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/old.mp3', audioWaveform: before } })
     const { transform, calls } = fakeTransform()
     await loadAudio(ops, 'n1', 'https://x/new.mp3', undefined, transform)
     expect(calls()).toBe(1)
@@ -130,7 +130,7 @@ describe('audioOps · 波形与时长只补一次', () => {
   it('波形和时长都齐了 → 不分析、不写（零开销）', async () => {
     const wf = fallbackWaveform('https://x/a.mp3')
     const { ops, writes, runtimeWrites } = fakeOps({
-      n1: { audioUrl: 'https://x/a.mp3', audioWaveform: wf, audioDuration: 12.5 },
+      n1: { url: 'https://x/a.mp3', audioWaveform: wf, audioDuration: 12.5 },
     })
     const { transform, calls } = fakeTransform()
     expect(await ensureAudioMeta(ops, 'n1', transform)).toBe(false)
@@ -140,7 +140,7 @@ describe('audioOps · 波形与时长只补一次', () => {
   })
 
   it('第一次加载：波形与时长一起存进节点（用户要的"加载波形时把时长也存下来"）', async () => {
-    const { ops, table, runtimeWrites } = fakeOps({ n1: { audioUrl: 'https://x/a.mp3' } })
+    const { ops, table, runtimeWrites } = fakeOps({ n1: { url: 'https://x/a.mp3' } })
     const { transform, calls } = fakeTransform()
     expect(await ensureAudioMeta(ops, 'n1', transform)).toBe(true)
     expect(calls()).toBe(1)
@@ -151,7 +151,7 @@ describe('audioOps · 波形与时长只补一次', () => {
 
   it('只有波形、缺时长 → 会再分析一次并把时长补进节点（时长缺失正是实测那个 bug）', async () => {
     const wf = fallbackWaveform('https://x/a.mp3')
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/a.mp3', audioWaveform: wf } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/a.mp3', audioWaveform: wf } })
     const { transform, calls } = fakeTransform()
     expect(await ensureAudioMeta(ops, 'n1', transform)).toBe(true)
     expect(calls()).toBe(1)
@@ -161,21 +161,21 @@ describe('audioOps · 波形与时长只补一次', () => {
 
   it('分析失败但已有真波形 → 保留原波形，不用回落波形盖掉它', async () => {
     const wf = fallbackWaveform('keep-me')
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/a.mp3', audioWaveform: wf } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/a.mp3', audioWaveform: wf } })
     const { transform } = fakeTransform({ analyze: async () => null })
     await ensureAudioMeta(ops, 'n1', transform)
     expect(table.n1.audioWaveform).toEqual(wf)
   })
 
   it('分析失败且本来没有波形 → 落确定性回落波形', async () => {
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/broken.mp3' } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/broken.mp3' } })
     const { transform } = fakeTransform({ analyze: async () => null })
     await ensureAudioMeta(ops, 'n1', transform)
     expect(table.n1.audioWaveform).toEqual(fallbackWaveform('https://x/broken.mp3'))
   })
 
   it('波形是脏数据（长度/值域不对）时当作没有波形，重算一次', async () => {
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/a.mp3', audioWaveform: [1, 2, 3] } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/a.mp3', audioWaveform: [1, 2, 3] } })
     const { transform, calls } = fakeTransform()
     expect(await ensureAudioMeta(ops, 'n1', transform)).toBe(true)
     expect(calls()).toBe(1)
@@ -202,8 +202,8 @@ describe('audioOps · 上传与重分析', () => {
     const ok = await uploadAudio(ops, 'n1', file, transform)
     expect(ok).toBe(true)
     // 资源库地址；**不是** transform.objectUrl 的 blob: 兜底
-    expect(table.n1.audioUrl).toBe('blob:resolved-res-1')
-    expect(table.n1.audioUrl).not.toBe('blob:fake')
+    expect(table.n1.url).toBe('blob:resolved-res-1')
+    expect(table.n1.url).not.toBe('blob:fake')
     expect(table.n1.audioName).toBe('voice.mp3')
     expect(table.n1.resourceId).toBe('res-1')
     expect(isValidWaveform(table.n1.audioWaveform)).toBe(true)
@@ -215,7 +215,7 @@ describe('audioOps · 上传与重分析', () => {
     const file = { name: 'voice.mp3', size: 1024 } as unknown as Blob
     const ok = await uploadAudio(ops, 'n1', file, transform)
     expect(ok).toBe(true)
-    expect(table.n1.audioUrl).toBe('blob:fake')
+    expect(table.n1.url).toBe('blob:fake')
     expect(table.n1.resourceId).toBeUndefined()
   })
 
@@ -227,7 +227,7 @@ describe('audioOps · 上传与重分析', () => {
 
   it('重分析强制重算一次波形（用户点了"重新分析"就该真重算）', async () => {
     const before = fallbackWaveform('https://x/a.mp3')
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/a.mp3', audioWaveform: before } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/a.mp3', audioWaveform: before } })
     const { transform, calls } = fakeTransform()
     expect(await reanalyzeAudio(ops, 'n1', transform)).toBe(true)
     expect(calls()).toBe(1)
@@ -243,13 +243,13 @@ describe('audioOps · 上传与重分析', () => {
   it('地址变了要能重算出**新地址**的波形（覆盖旧波形）—— 对应"换音频/生成新音频后波形不更新"', async () => {
     // 节点上还留着上一段音频的波形与时长（旧数据）
     const oldWave = fallbackWaveform('old')
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/old.mp3', audioWaveform: oldWave, audioDuration: 5 } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/old.mp3', audioWaveform: oldWave, audioDuration: 5 } })
     const seen: string[] = []
     const { transform } = fakeTransform({
       analyze: async (url: string) => { seen.push(url); return { peaks: fallbackWaveform('new'), duration: 8 } },
     })
     // 把地址换成新生成的音频
-    table.n1.audioUrl = 'https://x/new.mp3'
+    table.n1.url = 'https://x/new.mp3'
     await reanalyzeAudio(ops, 'n1', transform)
     expect(seen).toEqual(['https://x/new.mp3']) // 分析的是**新**地址
     expect(table.n1.audioWaveform).not.toEqual(oldWave)
@@ -257,14 +257,14 @@ describe('audioOps · 上传与重分析', () => {
   })
 
   it('重分析拿不到时长时不写 duration（不把好数据抹成 0）', async () => {
-    const { ops, table } = fakeOps({ n1: { audioUrl: 'https://x/a.mp3', audioDuration: 9 } })
+    const { ops, table } = fakeOps({ n1: { url: 'https://x/a.mp3', audioDuration: 9 } })
     const { transform } = fakeTransform({ analyze: async () => ({ peaks: fallbackWaveform('z'), duration: 0 }) })
     await reanalyzeAudio(ops, 'n1', transform)
     expect(table.n1.audioDuration).toBe(9)
   })
 
   it('下载用节点上的文件名；没有音频返回 false', async () => {
-    const { ops } = fakeOps({ n1: { audioUrl: 'https://x/a.mp3', audioName: 'a.mp3' }, n2: {} })
+    const { ops } = fakeOps({ n1: { url: 'https://x/a.mp3', audioName: 'a.mp3' }, n2: {} })
     const seen: string[] = []
     const { transform } = fakeTransform({ download: (url, name) => { seen.push(`${url}|${name}`); return true } })
     expect(downloadAudioNode(ops, 'n1', transform)).toBe(true)
@@ -277,7 +277,7 @@ describe('audioOps · 从内核服务拼句柄', () => {
   it('createAudioOps 在缺 doc 的桩上安全降级（读 undefined、写 no-op）', () => {
     const ops = createAudioOps({ get: () => undefined, tryGet: () => undefined } as never)
     expect(ops.read('x')).toBeUndefined()
-    expect(() => ops.write('x', { audioUrl: 'y' })).not.toThrow()
+    expect(() => ops.write('x', { url: 'y' })).not.toThrow()
     expect(() => ops.writeRuntime('x', { audioWaveform: [] })).not.toThrow()
   })
 

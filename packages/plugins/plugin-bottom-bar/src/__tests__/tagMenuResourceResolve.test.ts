@@ -66,7 +66,7 @@ describe('标签菜单补齐资源地址', () => {
     const menu = useBottomBarTagMenu(
       depsFor(
         [
-          { id: 'n1', type: 'image', data: { label: '图片', imageUrl: 'https://x/a.png', resourceId: 'r1' } },
+          { id: 'n1', type: 'image', data: { label: '图片', url: 'https://x/a.png', resourceId: 'r1' } },
           { id: 'n2', type: 'text', data: { label: '文本', text: 'hi', resourceId: 'r2' } },
         ],
         async () => {
@@ -85,8 +85,8 @@ describe('标签菜单的条目构建', () => {
     const menu = useBottomBarTagMenu(
       depsFor(
         [
-          { id: 'target', type: 'image', data: { label: '自己', imageUrl: 'https://x/self.png' } },
-          { id: 'n1', type: 'image', data: { label: '图', imageUrl: 'https://x/a.png' } },
+          { id: 'target', type: 'image', data: { label: '自己', url: 'https://x/self.png' } },
+          { id: 'n1', type: 'image', data: { label: '图', url: 'https://x/a.png' } },
         ],
         async () => undefined,
       ),
@@ -103,7 +103,7 @@ describe('编辑菜单与 hover 预览互斥', () => {
   it('打开菜单：通知编辑器压制这颗标签的预览；关闭：解除压制', async () => {
     const calls: Array<string | undefined> = []
     const deps = depsFor(
-      [{ id: 'n1', type: 'image', data: { label: '图', imageUrl: 'https://x/a.png' } }],
+      [{ id: 'n1', type: 'image', data: { label: '图', url: 'https://x/a.png' } }],
       async () => undefined,
     )
     ;(deps as unknown as { suppressEditorPreview: (id?: string) => void }).suppressEditorPreview = (id) => {
@@ -127,7 +127,7 @@ describe('编辑菜单与 hover 预览互斥', () => {
   it('★ 直接关 open（Esc / 点外）也要解除压制', async () => {
     const calls: Array<string | undefined> = []
     const deps = depsFor(
-      [{ id: 'n1', type: 'image', data: { label: '图', imageUrl: 'https://x/a.png' } }],
+      [{ id: 'n1', type: 'image', data: { label: '图', url: 'https://x/a.png' } }],
       async () => undefined,
     )
     ;(deps as unknown as { suppressEditorPreview: (id?: string) => void }).suppressEditorPreview = (id) => {

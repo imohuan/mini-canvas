@@ -2,7 +2,7 @@
  * imageRefs —— 对比节点读“上游图片”时用的资源引用解析（纯逻辑，零 Vue / 零 DOM）。
  *
  * 契约：节点数据只保存 `resourceId`；显示地址现取。
- * 迁移期兼容：旧节点只有 `imageUrl`，回退分支只在这一处。
+ * 地址统一是 `data.url`（用户 2026-12-02），回退分支只在这一处。
  *
  * TODO(upstream): 换成 `upstream.media('left'/'right')` 后，本文件只剩 resolve 一段。
  */
@@ -31,7 +31,7 @@ export function imageResourcePort(ctx: ResourceResolverLike | undefined): ImageR
 }
 
 /**
- * 上游图片的显示地址：有 `resourceId` 先解析；解析不出来再退回旧 `imageUrl`。
+ * 上游图片的显示地址：有 `resourceId` 先解析；解析不出来再退回 `data.url`。
  * 结果只用于渲染，不写回任何节点 data。
  */
 export async function resolveImageSrc(
@@ -39,6 +39,6 @@ export async function resolveImageSrc(
   data: Record<string, unknown> | undefined,
 ): Promise<string> {
   // 统一实现（引用 → 资源服务 → 回退旧地址）在 canvas-data 的 resolveMediaSrc
-  return resolveMediaSrc(ctx, data, 'imageUrl')
+  return resolveMediaSrc(ctx, data)
 }
 

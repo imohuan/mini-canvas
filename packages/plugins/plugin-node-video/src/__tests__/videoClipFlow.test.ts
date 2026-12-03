@@ -36,7 +36,7 @@ const CUT = '/api/canvases/c1/resources/ffeeddccbbaa9988.mp4'
 function addVideo(nodeStore: NodeStore) {
   nodeStore.addNodes([{
     id: 'v1', type: 'video', position: { x: 0, y: 0 },
-    data: { videoUrl: SRC, videoWidth: 480, videoHeight: 270, videoDuration: 10 },
+    data: { url: SRC, videoWidth: 480, videoHeight: 270, videoDuration: 10 },
   }])
   return 'v1'
 }
@@ -63,11 +63,11 @@ describe('videoClipFlow：真剪辑（时间切割）', () => {
     })
     expect(await clipNodeWithBackend(env.ctx, createVideoOps(env.ctx), id, 2, 5.5)).toBe(true)
     // 原节点保持不动（用户口径：切割出新节点 + 连线）
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBe(SRC)
+    expect(env.nodeStore.getNode(id)!.data.url).toBe(SRC)
     expect(env.nodeStore.getNode(id)!.data.clipStart).toBeUndefined()
     const created = env.nodeStore.getNodes().find((n) => n.id !== id && n.type === 'video')
     expect(created).toBeTruthy()
-    expect(created!.data.videoUrl).toBe(CUT)
+    expect(created!.data.url).toBe(CUT)
     expect(created!.data.videoDuration).toBe(3.5)
     // 切时间不改画面尺寸：宽高抄源节点
     expect(created!.data.videoWidth).toBe(480)
@@ -106,7 +106,7 @@ describe('videoClipFlow：真剪辑（时间切割）', () => {
     const pending = env.nodeStore.getNodes().find((n) => n.id !== id && n.type === 'video')
     expect(pending).toBeTruthy()
     // ① 节点先出现，且还没写视频地址（结果要等后台）
-    expect(pending!.data.videoUrl).toBeUndefined()
+    expect(pending!.data.url).toBeUndefined()
     // ② 连线同时建好
     expect(env.edgeStore.getEdges()).toHaveLength(1)
     expect(env.edgeStore.getEdges()[0]).toMatchObject({ source: id, target: pending!.id })
@@ -119,7 +119,7 @@ describe('videoClipFlow：真剪辑（时间切割）', () => {
     expect(await running).toBe(true)
     const nodes = env.nodeStore.getNodes().filter((n) => n.id !== id)
     expect(nodes).toHaveLength(1)
-    expect(nodes[0]!.data.videoUrl).toBe(CUT)
+    expect(nodes[0]!.data.url).toBe(CUT)
     expect((nodes[0]!.data.runState as { status: string }).status).toBe('done')
   })
 
@@ -141,7 +141,7 @@ describe('videoClipFlow：真剪辑（时间切割）', () => {
     expect((pending!.data.runState as { status: string }).status).toBe('error')
     // 失败原因用后台原文（不是前端编的笼统文案）—— 用户要能据此判断下一步
     expect((pending!.data.runState as { message?: string }).message).toBe('ffmpeg 退出码 1')
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBe(SRC)
+    expect(env.nodeStore.getNode(id)!.data.url).toBe(SRC)
   })
 
   it('后台说 ok 但没给时长 → 占位节点标失败（不回填只有地址的坏结果）', async () => {

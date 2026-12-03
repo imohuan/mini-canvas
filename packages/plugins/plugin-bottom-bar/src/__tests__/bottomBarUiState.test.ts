@@ -273,7 +273,7 @@ describe('素材卡：图片卡（正方形 + cover，不模糊）', () => {
     const ctx = makeCtx()
     ;(ctx as unknown as { renderEdges: { value: unknown[] } }).renderEdges.value = [{ source: 'n1', target: 'n2' }]
     ;(ctx as unknown as { renderNodes: { value: unknown[] } }).renderNodes.value = [
-      { id: 'n1', type: 'image', data: { imageUrl: 'https://x/a.png' } },
+      { id: 'n1', type: 'image', data: { url: 'https://x/a.png' } },
       { id: 'n2', type: 'image', data: {} },
     ]
     const html = await render(NodeBottomBar as Component, { id: 'n2', data: {} }, ctx)
@@ -308,7 +308,7 @@ describe('素材卡：图片卡（正方形 + cover，不模糊）', () => {
     const ctx = makeCtx()
     ;(ctx as unknown as { renderEdges: { value: unknown[] } }).renderEdges.value = [{ source: 'n1', target: 'n2' }]
     ;(ctx as unknown as { renderNodes: { value: unknown[] } }).renderNodes.value = [
-      { id: 'n1', type: 'image', data: { imageUrl: 'https://x/a.png', label: '图A' } },
+      { id: 'n1', type: 'image', data: { url: 'https://x/a.png', label: '图A' } },
       { id: 'n2', type: 'image', data: {} },
     ]
     const html = await render(NodeBottomBar as Component, { id: 'n2', data: {} }, ctx)

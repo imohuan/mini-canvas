@@ -238,7 +238,7 @@ export class FileDropServiceImpl extends Service implements FileDropService {
    *
    * 两步缺一不可（用户 2026-10-13 报的 bug 就出在只做了前一步）：
    *   ① `put`    → 持久引用（写节点的 `resourceId`；本地是 `res-<n>`、云端就是那个 URL）；
-   *   ② `resolve` → **显示地址**（写节点的 `imageUrl`/`videoUrl`/`audioUrl`）。
+   *   ② `resolve` → **显示地址**（写节点的 `url`）。
    * 只写 objectURL 的话，那个地址只在当前页面有效（刷新 / 换标签页 / 服务器都取不到）。
    *
    * @returns 拿得到地址 → `{ ref, url }`；没有资源库服务或解析不出 → `undefined`（调用方退 objectURL）
@@ -341,7 +341,7 @@ export class FileDropServiceImpl extends Service implements FileDropService {
           const url = stored?.url ?? this.readers.createObjectURL(file)
           const payload = buildAudioPayload(file, url, positions[i])
           if (stored) payload.data.resourceId = stored.ref
-          // 音频波形/时长由节点内容组件按 audioUrl 自己分析，这里不需要额外元数据。
+          // 音频波形/时长由节点内容组件按 data.url 自己分析，这里不需要额外元数据。
           payloads.push(payload)
         } else if (kind === 'text' && this.typeRegistered('text')) {
           const content = await this.readers.readText(file)

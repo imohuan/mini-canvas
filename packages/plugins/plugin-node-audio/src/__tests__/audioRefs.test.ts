@@ -11,40 +11,40 @@ function ctxWith(resolve: ((ref: string) => Promise<string | undefined>) | undef
 }
 
 describe('readAudioSourceFields', () => {
-  it('读出 resourceId 与旧地址；非字符串一律当没有', () => {
-    expect(readAudioSourceFields({ resourceId: 'res-3', audioUrl: 'blob:a' })).toEqual({
+  it('读出 resourceId 与统一地址 url；非字符串一律当没有', () => {
+    expect(readAudioSourceFields({ resourceId: 'res-3', url: 'blob:a' })).toEqual({
       resourceId: 'res-3',
-      legacyUrl: 'blob:a',
+      url: 'blob:a',
     })
-    expect(readAudioSourceFields({ resourceId: 0, audioUrl: {} })).toEqual({ resourceId: '', legacyUrl: '' })
+    expect(readAudioSourceFields({ resourceId: 0, url: {} })).toEqual({ resourceId: '', url: '' })
   })
 })
 
 describe('resolveAudioSrc', () => {
-  it('有 resourceId → 用解析出来的地址（不直接用旧 audioUrl）', async () => {
+  it('有 resourceId → 用解析出来的地址（不直接用 data.url）', async () => {
     expect(
       await resolveAudioSrc(ctxWith(async (ref) => 'blob:a-' + ref), {
         resourceId: 'res-4',
-        audioUrl: 'blob:stale',
+        url: 'blob:stale',
       }),
     ).toBe('blob:a-res-4')
   })
 
-  it('没有 resourceId → 用旧 audioUrl', async () => {
-    expect(await resolveAudioSrc(undefined, { audioUrl: 'https://x/a.mp3' })).toBe('https://x/a.mp3')
+  it('没有 resourceId → 用 data.url', async () => {
+    expect(await resolveAudioSrc(undefined, { url: 'https://x/a.mp3' })).toBe('https://x/a.mp3')
   })
 
-  it('取不到 → 回退旧 audioUrl', async () => {
+  it('取不到 → 回退 data.url', async () => {
     expect(
-      await resolveAudioSrc(ctxWith(async () => undefined), { resourceId: 'res-gone', audioUrl: 'blob:f' }),
+      await resolveAudioSrc(ctxWith(async () => undefined), { resourceId: 'res-gone', url: 'blob:f' }),
     ).toBe('blob:f')
   })
 
-  it('资源服务抛错 → 回退旧 audioUrl，不抛', async () => {
+  it('资源服务抛错 → 回退 data.url，不抛', async () => {
     const throwing = ctxWith(async () => {
       throw new Error('x')
     })
-    expect(await resolveAudioSrc(throwing, { resourceId: 'res-1', audioUrl: 'blob:y' })).toBe('blob:y')
+    expect(await resolveAudioSrc(throwing, { resourceId: 'res-1', url: 'blob:y' })).toBe('blob:y')
   })
 })
 

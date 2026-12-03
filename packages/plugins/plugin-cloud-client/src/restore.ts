@@ -17,9 +17,9 @@ export interface RestoreDeps {
   /** 用服务器那份覆盖本地 */
   replaceLocal(nodes: unknown[], edges: unknown[]): void
   /**
-   * 覆盖本地**之前**，按节点里的资源引用重建可显示地址（imageUrl / videoUrl …）。
+   * 覆盖本地**之前**，按节点里的资源引用重建可显示地址（`data.url`）。
    *
-   * 为什么必须有：服务器存的是节点 data.resourceId（一个引用），而渲染层只认 imageUrl/videoUrl
+   * 为什么必须有：服务器存的是节点 data.resourceId（一个引用），而渲染层只认 `data.url`
    * （真地址）。本地加载路径本来就有一遍「按引用重建地址」，但云端恢复发生在那之后、且只做整包
    * 覆盖 —— 没有这一步时，覆盖完的节点只剩引用，图片/视频节点渲染成空白（用户 2026-10-10 报的
    * 「刷新后图/视频变空白」）。缺省不传 = 老行为不变。
@@ -79,7 +79,7 @@ export async function restoreOrSeed(deps: RestoreDeps): Promise<RestoreResult> {
   const nodes = server.nodes.filter((n) => !!n && typeof n === 'object')
 
   // 覆盖本地之前先把「引用」翻成「可显示地址」：服务器只存 data.resourceId，
-  // 而渲染层只认 imageUrl/videoUrl。少这一步，图片/视频节点在本机就是空白
+  // 而渲染层只认 `data.url`。少这一步，节点在本机就是空白
   // （用户 2026-10-10 报的「刷新后图片/视频变空白」）。
   if (deps.restoreMediaUrls) await deps.restoreMediaUrls(nodes)
 

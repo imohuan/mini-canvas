@@ -28,7 +28,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCanvasRender, useUiComponent } from '@plume-canvas/canvas-render'
-import { resourceUrlOfRef } from '@plume-canvas/canvas-data'
+import { resourceUrlOfRef, mediaKindOfName } from '@plume-canvas/canvas-data'
 import {
   buildPalette,
   buildSrcdoc,
@@ -144,17 +144,13 @@ const manual = computed(() => normalizeManualValues(props.data?.uiInputs))
  * 另一半是响应式：`doc.getEdges()` 是普通 store（没有 ref），computed 读它**不会**
  * 跟着连线变。所以下面用 `docRev` 订阅 doc 变化，连线一动就让这个 computed 重算。
  */
-const NODE_KIND_FIELDS: Array<[string, string]> = [
-  ['imageUrl', 'image'],
-  ['videoUrl', 'video'],
-  ['audioUrl', 'audio'],
-  ['panoUrl', 'image'],
-]
+/** 唯一的媒体地址字段（用户 2026-12-02 统一）；类型靠节点类型 / 后缀认 */
+const MEDIA_URL_FIELD = 'url'
 
 /**
  * 节点类型 → 媒体 kind（只有 resourceId 时靠它认类型）。
  *
- * 新节点（视频截图 / 云端生成 / 图片插件新写入）只有 resourceId，没有 imageUrl 那类地址；
+ * 新节点（视频截图 / 云端生成 / 图片插件新写入）只有 resourceId，没有 `data.url`；
  * 不按类型认就会把它们当空素材，页面里的 __CANVAS_UPSTREAM__ 少一张图。
  */
 const TYPE_KINDS: Record<string, string> = { image: 'image', video: 'video', audio: 'audio' }
@@ -198,9 +194,8 @@ const upstream = computed<UpstreamItem[]>(() => {
     if (!n) continue
     seen.add(e.source)
     const d = (n.data ?? {}) as Record<string, unknown>
-    const hit = NODE_KIND_FIELDS.find(([f]) => typeof d[f] === 'string' && d[f])
-    const url = hit ? (d[hit[0]] as string) : undefined
-    const refKind = hit ? hit[1] : (n.type && TYPE_KINDS[n.type]) || undefined
+    const url = typeof d[MEDIA_URL_FIELD] === 'string' && d[MEDIA_URL_FIELD] ? (d[MEDIA_URL_FIELD] as string) : undefined
+    const refKind = url ? (mediaKindOfName(url) ?? undefined) : (n.type && TYPE_KINDS[n.type]) || undefined
     const resourceId = typeof d.resourceId === 'string' && d.resourceId ? d.resourceId : undefined
     const text = typeof d.text === 'string' ? d.text : undefined
     // 既没地址、也没引用、也没文字 = 空素材（例如还没生成的图片节点），别塞给生成物当噪音

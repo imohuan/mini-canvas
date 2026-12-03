@@ -291,7 +291,7 @@ class ClipboardServiceImpl extends Service implements ClipboardService {
   /**
    * 跨页面粘贴时把资源**引用**翻成**本页可用的地址**（await 在落节点前，见 pasteExternal）。
    *
-   * 为什么值得专门做一步：节点里存的 imageUrl/videoUrl 多半是 blob: 地址（上传/生成时由资源库
+   * 为什么值得专门做一步：节点里存的 `data.url` 多半是 blob: 地址（上传/生成时由资源库
    * 按引用现算的临时地址），它**只属于原来那个页面** —— 换一个页面贴过来就是死链，图片全白。
    * 而 resourceId 是持久的（本地 IndexedDB / 云端画布文件夹），本页可以按它重建。
    *

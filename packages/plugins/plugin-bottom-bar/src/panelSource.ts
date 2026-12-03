@@ -13,6 +13,7 @@ import { resolveToolParams, resolveToolTemplates, type ToolDef, type ToolInput, 
 import type { ResourceItem } from '@plume-canvas/editor'
 import type { TagMatch, TagSpec } from '@plume-canvas/editor'
 import { h } from 'vue'
+import { mediaKindOfName } from '@plume-canvas/canvas-data'
 import { refNodeChipId, refNameChipId, normalizeRefName } from './refSlots'
 
 /** 一条连进本节点的上游素材（面板素材行 / @ 引用 / 生成输入 共用同一份） */
@@ -98,8 +99,8 @@ export function collectUpstreamMaterials(
     const label = nonEmptyString(data.label)
 
     /**
-     * **节点类型优先**（用户 2026-11-09）：视频节点常带封面图（imageUrl），
-     * 先看 imageUrl 会把视频认成图片，提示词里就成了「图片N」。
+     * **节点类型优先**（用户 2026-11-09）：视频节点常带封面图（同一个 data.url），
+     * 光看地址认不出类型，就会把视频认成图片，提示词里就成了「图片N」。
      * 可识别的媒体节点直接按自己的类型走；字段名只在类型未知时兜底。
      */
     const declared = node?.type === 'image' || node?.type === 'video' || node?.type === 'audio'
@@ -108,8 +109,10 @@ export function collectUpstreamMaterials(
     /** 持久资源引用：地址由调用方按当前后端 resolve（与 url 二选一或并存） */
     const resourceId = nonEmptyString(data.resourceId)
 
-    const videoUrl = nonEmptyString(data.videoUrl)
-    if (declared === 'video' || (!declared && videoUrl)) {
+    // 用户 2026-12-02：媒体地址统一成 `data.url`，类型由节点类型 / 后缀决定
+    const mediaUrl = nonEmptyString(data.url)
+    const videoUrl = declared === 'video' ? mediaUrl : ''
+    if (declared === 'video') {
       seen.add(edge.source)
       out.push({
         id: edge.source,
@@ -126,8 +129,10 @@ export function collectUpstreamMaterials(
       continue
     }
 
-    const imageUrl = nonEmptyString(data.imageUrl) || nonEmptyString(data.panoUrl)
-    if (declared === 'image' || (!declared && imageUrl)) {
+    // 已知媒体节点按自己的类型走；类型未知时按文件名后缀认（`url` 不再区分字段）
+    const inferred = declared ? '' : mediaKindOfName(mediaUrl)
+    const imageUrl = declared === 'image' || inferred === 'image' ? mediaUrl : ''
+    if (declared === 'image' || inferred === 'image') {
       seen.add(edge.source)
       out.push({
         id: edge.source,
@@ -142,8 +147,8 @@ export function collectUpstreamMaterials(
     }
 
     // 音频节点：素材行要如实显示连了什么（用户要求音频也能预览，不能默默丢掉）
-    const audioUrl = nonEmptyString(data.audioUrl)
-    if (declared === 'audio' || (!declared && audioUrl)) {
+    const audioUrl = declared === 'audio' || inferred === 'audio' ? mediaUrl : ''
+    if (declared === 'audio' || inferred === 'audio') {
       seen.add(edge.source)
       out.push({
         id: edge.source,

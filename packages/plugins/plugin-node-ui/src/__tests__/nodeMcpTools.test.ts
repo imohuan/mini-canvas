@@ -188,7 +188,7 @@ describe('① 节点说明书：写 / 读 / 进手册', () => {
     const node = {
       id: '2',
       type: 'ui',
-      data: { uiHtml: html, uiNodeDoc: { what: '显示上游' }, uiOutputUrl: '/api/canvases/c/resources/slot-2.png' },
+      data: { uiHtml: html, uiNodeDoc: { what: '显示上游' }, url: '/api/canvases/c/resources/slot-2.png' },
     }
     const s = fakeCtx({ nodes: [node] })
     apply(s.ctx)
@@ -696,7 +696,7 @@ describe('④ canvas_fn_call：在真实画布与节点上跑', () => {
   })
 
   it('★ 用真实节点跑：ctx 拿到用户画布和节点，产物写进它自己的槽位', async () => {
-    const node = { id: '6', type: 'ui', data: { label: '可视化 1', imageUrl: '/api/canvases/90da8d5cbf06424d/resources/x.png' } }
+    const node = { id: '6', type: 'ui', data: { label: '可视化 1', url: '/api/canvases/90da8d5cbf06424d/resources/x.png' } }
     const s = fakeCtx({ nodes: [node] })
     apply(s.ctx)
     const r = await call(s.tools, 'canvas_fn_call', {

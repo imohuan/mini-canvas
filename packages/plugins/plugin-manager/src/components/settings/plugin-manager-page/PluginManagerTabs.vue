@@ -14,6 +14,8 @@ defineProps<{
   activeSection: string
   selectTab: (id: string) => void
   npmSearching: boolean
+  /** 市场加载失败原因（空 = 没有失败）；必须显示，否则用户只看到"没有匹配的插件" */
+  npmError?: string
   marketCards: PluginManagerCardView[]
   visibleInstalledCards: PluginManagerCardView[]
   showLogView: boolean
@@ -81,7 +83,11 @@ const emit = defineEmits<{ 'close-log': [] }>()
       </div>
       <div v-else-if="!marketCards.length" class="pmp-empty">
         <PackageSearch :size="20" aria-hidden="true" />
-        没有匹配的插件。
+        <!-- 失败原因必须显示出来：只写"没有匹配"会让用户以为插件下架了（2026-12-02 实测） -->
+        <template v-if="npmError">插件市场加载失败：{{ npmError }}</template>
+        <template v-else>
+          没有匹配的插件。
+        </template>
       </div>
       <div v-else class="pmp-grid">
         <PluginCard v-for="card in marketCards" :key="card.id" :card="card" @action="onCardAction" @detail="openDetail" />

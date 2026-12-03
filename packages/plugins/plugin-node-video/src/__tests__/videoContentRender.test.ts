@@ -90,14 +90,14 @@ function videoControlsClass(html: string): string {
 
 describe('未播放：不加载视频字节', () => {
   it('有视频地址但没点过播放 → 不渲染 video 元素', async () => {
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1600, videoHeight: 800 })
+    const html = await render('v1', { url: VIDEO, videoWidth: 1600, videoHeight: 800 })
     expect(html).not.toContain('<video')
   })
 
   it('抓帧还没好（SSR 就是这种情况）也不挂 video —— 宁可先空着', async () => {
     // 这条防的是"帧图未就绪时用 video 顶上"的退让：那会立刻开始加载视频，
     // 正是用户要求"点播放才加载"要避免的
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1920, videoHeight: 1080 })
+    const html = await render('v1', { url: VIDEO, videoWidth: 1920, videoHeight: 1080 })
     expect(html).not.toContain('<video')
     expect(html).not.toContain('src=""')
   })
@@ -247,13 +247,13 @@ describe('播放控件与可达性', () => {
    * 单选状态下也要常显（否则用户选中节点后找不到播放按钮）。
    */
   it('★ 单选状态 → 控件与衬底常显（与 hover 一致）', async () => {
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1280, videoHeight: 720 }, ['v1'])
+    const html = await render('v1', { url: VIDEO, videoWidth: 1280, videoHeight: 720 }, ['v1'])
     expect(html).toContain('video-controls')
     expect(videoControlsClass(html)).not.toContain('is-hidden')
   })
 
   it('未选中且未 hover → 控件与衬底收起', async () => {
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1280, videoHeight: 720 })
+    const html = await render('v1', { url: VIDEO, videoWidth: 1280, videoHeight: 720 })
     expect(videoControlsClass(html)).toContain('is-hidden')
   })
 
@@ -262,12 +262,12 @@ describe('播放控件与可达性', () => {
    * 与图片/文本节点的操作栏同一条语义（只在单选时出现）。
    */
   it('★ 多选 → 不进入激活态（控件仍收起）', async () => {
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1280, videoHeight: 720 }, ['v1', 'v2'])
+    const html = await render('v1', { url: VIDEO, videoWidth: 1280, videoHeight: 720 }, ['v1', 'v2'])
     expect(videoControlsClass(html)).toContain('is-hidden')
   })
 
   it('有视频时渲染播放/进度/截图/全屏，且纯图标按钮都有 title + aria-label', async () => {
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1280, videoHeight: 720 })
+    const html = await render('v1', { url: VIDEO, videoWidth: 1280, videoHeight: 720 })
     expect(html).toContain('video-controls')
     // 2026-10-29 控件条抽成共用组件：节点形态必须有截图插槽、没有循环开关
     expect(html).toContain('aria-label="截取画面"')
@@ -281,7 +281,7 @@ describe('播放控件与可达性', () => {
 
   it('播放条显示整段原片时长，不随剪辑区间变（用户口径 2026-10-31）', async () => {
     const html = await render('v1', {
-      videoUrl: VIDEO,
+      url: VIDEO,
       videoWidth: 1280,
       videoHeight: 720,
       videoDuration: 60,
@@ -295,7 +295,7 @@ describe('播放控件与可达性', () => {
 
   it('裁剪中不渲染播放控件（免得和裁剪手势抢）', async () => {
     beginOverlay('v1', 'crop')
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1600, videoHeight: 800 })
+    const html = await render('v1', { url: VIDEO, videoWidth: 1600, videoHeight: 800 })
     expect(html).not.toContain('video-controls')
     endOverlay('v1')
   })
@@ -315,7 +315,7 @@ describe('空态与失效态', () => {
    * 空节点仍要保持卡片底色（否则又变成一块黑）。
    */
   it('有视频 → 舞台带 has-media（帧图缺失时铺近黑底）', async () => {
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1600, videoHeight: 900 })
+    const html = await render('v1', { url: VIDEO, videoWidth: 1600, videoHeight: 900 })
     const stageClass = (html.match(/class="[^"]*video-stage[^"]*"/) ?? [''])[0]
     expect(stageClass).toContain('video-stage')
     expect(stageClass).toContain('has-media')
@@ -341,13 +341,13 @@ describe('空态与失效态', () => {
   })
 
   it('有视频 → 衬底与控件一起渲染，但默认是收起态（未 hover 不显示渐变）', async () => {
-    const html = await render('v1', { videoUrl: VIDEO, videoWidth: 1280, videoHeight: 720 })
+    const html = await render('v1', { url: VIDEO, videoWidth: 1280, videoHeight: 720 })
     expect(html).toContain('vc-scrim')
     expect(html).toContain('is-hidden')
   })
 
   it('失效不会在首次渲染就出现（它是会话事实，由播放报错触发）', async () => {
-    const html = await render('v1', { videoUrl: VIDEO })
+    const html = await render('v1', { url: VIDEO })
     expect(html).not.toContain('视频已失效')
   })
 })

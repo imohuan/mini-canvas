@@ -71,18 +71,18 @@ function nodeKindOf(n: NodeLike): 'image' | 'video' | 'audio' | 'text' | '' {
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
 /**
- * 视频节点的播放地址：优先旧字段 videoUrl，其次把持久引用 resourceId 解析出来的地址。
+ * 视频节点的播放地址：优先 `data.url`，其次把持久引用 resourceId 解析出来的地址。
  * （节点长期只存 resourceId，地址是现取的 —— 与视频插件自己的解析顺序一致。）
  */
 function videoUrlOf(d: Record<string, unknown>): string {
-  return str(d.videoUrl) || peekAgentResourceUrl(str(d.resourceId)) || ''
+  return str(d.url) || peekAgentResourceUrl(str(d.resourceId)) || ''
 }
 
 /**
  * 节点标签的缩略图（用户 2026-11-06：引用节点的标签要能直接看到内容）。
  *
- * · 图片节点：imageUrl 本身就能当图用；节点只存 resourceId 时用解析好的地址；
- * · 视频节点：先看已经取到的统一首帧（与底栏同一份），没有就先给 posterUrl 兜底，
+ * · 图片节点：`data.url` 本身就能当图用；节点只存 resourceId 时用解析好的地址；
+ * · 视频节点：先看已经取到的统一首帧（与底栏同一份），没有就留空由图标兜底，
  *   异步取帧完成后由 ensureNodeVideoThumbs 刷新标签；
  * · 其它类型没有可画的图，返回空串（渲染方保留类型图标）。
  */
@@ -90,10 +90,10 @@ function nodeThumbOf(n: NodeLike): string {
   const d = n.data ?? {}
   const kind = nodeKindOf(n)
   if (kind === 'image') {
-    return str(d.imageUrl) || peekAgentResourceUrl(str(d.resourceId)) || str(d.thumbUrl)
+    return str(d.url) || peekAgentResourceUrl(str(d.resourceId)) || ''
   }
   if (kind === 'video') {
-    return peekAgentVideoThumb(videoUrlOf(d)) || str(d.posterUrl) || str(d.thumbUrl)
+    return peekAgentVideoThumb(videoUrlOf(d)) || ''
   }
   return ''
 }
@@ -113,13 +113,13 @@ async function ensureNodeVideoThumbs(): Promise<void> {
     if (kind !== 'image' && kind !== 'video') continue
     const d = n.data ?? {}
     // ① 只有 resourceId 时先把地址解出来（图片节点也一样：标签要的是能画的地址）
-    if (kind === 'image' && !str(d.imageUrl) && str(d.resourceId) && !peekAgentResourceUrl(str(d.resourceId))) {
+    if (kind === 'image' && !str(d.url) && str(d.resourceId) && !peekAgentResourceUrl(str(d.resourceId))) {
       const url = await ensureAgentResourceUrl(ctx, str(d.resourceId))
       if (url) changed = true
       continue
     }
     if (kind !== 'video') continue
-    if (!str(d.videoUrl) && str(d.resourceId) && !peekAgentResourceUrl(str(d.resourceId))) {
+    if (!str(d.url) && str(d.resourceId) && !peekAgentResourceUrl(str(d.resourceId))) {
       const url = await ensureAgentResourceUrl(ctx, str(d.resourceId))
       if (url) changed = true
     }

@@ -159,6 +159,8 @@ function trailIcon(name: string, x: number, y: number, sizeK: number, col?: stri
 function emit(x: number, y: number, now: number): void {
   const f = cfg.value.cursorFxFollow as FollowId
   if (f === 'none') return
+  // 只有真的往队列里加了东西才需要跑帧循环（省 CPU，也免得空闲时一直 requestAnimationFrame）
+  requestFrame()
   const gap = (base: number) => now - lastSpawn > base
   if (f === 'rainbow') {
     if (gap(12)) { lastSpawn = now; dots.push({ x, y, h: (hueT++) % 360, life: 1 }); if (dots.length > 40) dots.shift() }
@@ -258,12 +260,44 @@ function draw(): void {
 }
 
 function frame(now: number): void {
-  raf = requestAnimationFrame(frame)
+  /**
+   * 空闲时不定下一次帧：一直 requestAnimationFrame 在卡顿或页面后台时只是白烧 CPU，
+   * 也会让"页面卡顿时光标失效"更明显。用 requestFrame() 按需启动（见下）。
+   */
+  raf = 0
   const dt = lastT ? Math.min(3, (now - lastT) / 16.67) : 1
   lastT = now
+  /**
+   * 总开关关掉时：不再画任何东西（跟随圆点也是特效），只清一次残留并把队列丢掉。
+   * 之前这里不看开关，只要「跟随特效 ≠ 无」就一直画 —— 关了开关画面上仍在拖尾。
+   */
+  if (!cfg.value.cursorFxEnabled) {
+    if (hasAnyEffect()) {
+      parts.length = 0; rings.length = 0; dots.length = 0
+      ghosts.length = 0; bubbles.length = 0; ants.length = 0
+      if (ctx2d && canvasEl.value) ctx2d.clearRect(0, 0, canvasEl.value.width / dpr, canvasEl.value.height / dpr)
+    }
+    return
+  }
   const busy = cfg.value.cursorFxFollow !== 'none' || parts.length || rings.length || dots.length || ghosts.length || bubbles.length || ants.length
-  if (busy) { stepAll(dt); draw() }
-  else if (ctx2d && canvasEl.value) ctx2d.clearRect(0, 0, canvasEl.value.width / dpr, canvasEl.value.height / dpr)
+  if (busy) {
+    stepAll(dt); draw()
+    requestFrame()
+    return
+  }
+  if (ctx2d && canvasEl.value) ctx2d.clearRect(0, 0, canvasEl.value.width / dpr, canvasEl.value.height / dpr)
+}
+
+/** 启动下一帧（已在跑就不重复排）。有粒子/跟随特效时才需要。 */
+function requestFrame(): void {
+  if (raf) return
+  lastT = 0
+  raf = requestAnimationFrame(frame)
+}
+
+function hasAnyEffect(): boolean {
+  return parts.length > 0 || rings.length > 0 || dots.length > 0 ||
+    ghosts.length > 0 || bubbles.length > 0 || ants.length > 0
 }
 
 // ==================== 光标跟随元素：零延迟 ====================
@@ -349,32 +383,70 @@ function applyCursorSkin(): void {
   const enabled = cfg.value.cursorFxEnabled
   // 自定义上传：用透明光标藏原生指针（绘图交给跟随层的 <img>）
   if (enabled && cfg.value.cursorFxCursor === CUSTOM_CURSOR_ID) {
-    html.style.setProperty('--plume-cursor', TRANSPARENT_CURSOR)
-    html.classList.add(HIDE_CLASS)
+    hideNativeCursor(html, TRANSPARENT_CURSOR, 'custom')
     return
   }
   const c = cursorById(cfg.value.cursorFxCursor)
   if (!enabled || c.kind === 'native') {
     html.classList.remove(HIDE_CLASS)
     html.style.removeProperty('--plume-cursor')
+    html.removeAttribute('data-plume-cursor-drawn')
     return
   }
-  html.style.setProperty('--plume-cursor', c.kind === 'img'
-    ? 'url("' + dataUri(svgIcon(c.icon, 40, c.color)) + '") ' + Math.round(c.hx * 40) + ' ' + Math.round(c.hy * 40) + ', auto'
-    : TRANSPARENT_CURSOR)
+  /**
+   * 两种自绘方式：
+   * - kind=img：CSS 图片光标（浏览器自己画，卡顿时也不会消失）→ **不藏原生指针**；
+   * - kind=dom：藏原生指针 + 由跟随层自绘。
+   *
+   * 以前 img 也走"藏原生指针"，结果页面一卡（rAF 掉帧）就一个指针都没有
+   * （用户 2026-12-02 反馈）。现在让浏览器自己画，只有 dom 模式才自绘。
+   */
+  if (c.kind === 'img') {
+    html.classList.remove(HIDE_CLASS)
+    html.removeAttribute('data-plume-cursor-drawn')
+    html.style.setProperty(
+      '--plume-cursor',
+      'url("' + dataUri(svgIcon(c.icon, 40, c.color)) + '") ' + Math.round(c.hx * 40) + ' ' + Math.round(c.hy * 40) + ', auto',
+    )
+    return
+  }
+  hideNativeCursor(html, TRANSPARENT_CURSOR, 'dom')
+}
+
+/** 藏掉原生指针并打标（打标供"卡顿兜底"判断：自绘指针消失时能退回系统指针） */
+function hideNativeCursor(html: HTMLElement, cursor: string, mode: 'dom' | 'custom'): void {
+  html.style.setProperty('--plume-cursor', cursor)
   html.classList.add(HIDE_CLASS)
+  html.setAttribute('data-plume-cursor-drawn', mode)
 }
 
 // ==================== DOM 事件（挂 document，全页面生效） ====================
 function onMove(e: PointerEvent): void {
-  mx = e.clientX; my = e.clientY
-  moveFollower()
+  /**
+   * 一帧里可能合并了多个 pointermove（高刷屏 / 页面卡顿后的补偿事件）。
+   * 直接跳到最后一个点会让拖尾断成一截一截；逐个补发能让轨迹连续、也不额外变慢。
+   */
+  const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
+  const points = coalesced.length > 0 ? coalesced : [e]
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]
+    mx = p.clientX; my = p.clientY
+    // 总开关关掉时只记坐标，不挪跟随层、不发射拖尾 ——
+    // 否则关了开关还在画：用户 2026-12-02 截图实测（开关关着，画面上仍有金色拖尾）。
+    if (!cfg.value.cursorFxEnabled) continue
+    moveFollower()
+    emit(mx, my, performance.now())
+  }
+  if (!cfg.value.cursorFxEnabled) return
   const f = followerEl.value
   if (f && f.style.opacity === '0') f.style.opacity = '1'
   const t = e.target as HTMLElement | null
-  hoverFlag = !!(cfg.value.cursorFxHoverScale && t && t.closest && (t.closest('.vue-flow__node') || t.closest('button') || t.closest('[role="button"]')))
+  // closest 一次算完：4 次 closest 在卡顿页面里是实打实的开销
+  hoverFlag = !!(
+    cfg.value.cursorFxHoverScale &&
+    t && t.closest && t.closest('.vue-flow__node,button,[role="button"]')
+  )
   if (f) f.classList.toggle('is-hot', hoverFlag)
-  emit(mx, my, performance.now())
 }
 function onLeave(e: PointerEvent): void {
   if (e.relatedTarget) return
@@ -386,11 +458,14 @@ function boom(type: EffectId, x: number, y: number, big: boolean): void {
   const spec = spawnSpec(type, x, y, pw, { size: cfg.value.cursorFxTrailSize })
   pushWithin(parts, spec.particles, Math.max(1, cfg.value.cursorFxParticleCap))
   for (const r of spec.rings) rings.push(r)
+  requestFrame()
 }
 function onDown(e: PointerEvent): void {
   if (e.button !== 0) return
   const eff = cfg.value.cursorFxEffect as EffectId
-  if (cfg.value.cursorFxEnabled && eff !== 'none') boom(eff, e.clientX, e.clientY, false)
+  // 关掉总开关 = 完全不动画布光标（设置页上的原话）：点击回弹也一起停。
+  if (!cfg.value.cursorFxEnabled) return
+  if (eff !== 'none') boom(eff, e.clientX, e.clientY, false)
   if (cfg.value.cursorFxClickPunch && followerEl.value) {
     const f = followerEl.value
     f.classList.remove('is-punch'); void f.offsetWidth; f.classList.add('is-punch')
@@ -416,6 +491,9 @@ function attach(): void {
   document.addEventListener('pointerdown', onDown, { passive: true, capture: true })
   document.addEventListener('dblclick', onDblClick, { capture: true })
   document.addEventListener('pointerout', onLeave, { passive: true, capture: true })
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('blur', onWinBlur)
+  window.addEventListener('focus', onWinFocus)
 }
 function detach(): void {
   if (!attached) return
@@ -424,6 +502,40 @@ function detach(): void {
   document.removeEventListener('pointerdown', onDown, { capture: true } as EventListenerOptions)
   document.removeEventListener('dblclick', onDblClick, { capture: true } as EventListenerOptions)
   document.removeEventListener('pointerout', onLeave, { capture: true } as EventListenerOptions)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('blur', onWinBlur)
+  window.removeEventListener('focus', onWinFocus)
+}
+
+/**
+ * 页面被遮住时（切标签页 / 悬停原生 alert、confirm、文件选择框）浏览器会停发 pointermove，
+ * 回来后的第一下一定是"跳"过去的 —— 用旧坐标连线会画出一整条拖尾，
+ * 之后还可能因为指针状态没刷新而看不到光标（用户 2026-12-02 反馈）。
+ * 回来时清掉痕迹、按当前实际位置重新贴手。
+ */
+function onResume(): void {
+  parts.length = 0; rings.length = 0; dots.length = 0
+  ghosts.length = 0; bubbles.length = 0; ants.length = 0
+  lastSpawn = 0
+  lastT = 0
+  if (ctx2d && canvasEl.value) ctx2d.clearRect(0, 0, canvasEl.value.width / dpr, canvasEl.value.height / dpr)
+  moveFollower()
+  const f = followerEl.value
+  if (f) f.style.opacity = '1'
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') onResume()
+}
+
+function onWinBlur(): void {
+  // 失焦（弹原生框 / 切窗口）时先把跟随层藏起来：回来前它可能停在一个过时的坐标上
+  const f = followerEl.value
+  if (f) f.style.opacity = '0'
+}
+
+function onWinFocus(): void {
+  onResume()
 }
 
 // ==================== 尺寸（ResizeObserver 驱动：容器/窗口变化都跟上） ====================
@@ -444,6 +556,50 @@ function onWinResize(): void { resize() }
 function applyAll(): void { applyCursorSkin(); paintFollower(); moveFollower() }
 watch(cfg, applyAll, { deep: true })
 
+/**
+ * 主线程卡住时 rAF 也会停。跟随层是用 transform 贴手的，暂停期间指针不动，
+ * 回来后如果状态没刷新，用户就"看不到光标"（2026-12-02 反馈）。
+ * 这里每 500ms 检查一次：主线程刚才被卡了 > 1s，就清一遍痕迹并重新贴手；
+ * 卡顿时自绘层如果还在，至少保证系统指针没被藏死。
+ */
+let heartbeat = 0
+let lastBeat = 0
+function startWatchdog(): void {
+  if (heartbeat) return
+  lastBeat = performance.now()
+  heartbeat = window.setInterval(() => {
+    const now = performance.now()
+    const gap = now - lastBeat
+    lastBeat = now
+    if (gap < 1000) return
+    /**
+     * 主线程刚被卡住 > 1 秒：自绘层这一帧一定没跟上。
+     * 先把原生指针放出来（去掉隐藏类），避免"页面卡一下，光标就彻底没了"；
+     * 然后在下一帧恢复自绘（renderSoon）。
+     */
+    const html = document.documentElement
+    if (html.classList.contains(HIDE_CLASS)) {
+      html.classList.remove(HIDE_CLASS)
+      releaseNativeCursorSoon()
+    }
+    onResume()
+  }, 500)
+}
+function stopWatchdog(): void {
+  if (heartbeat) { clearInterval(heartbeat); heartbeat = 0 }
+  if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = 0 }
+}
+
+/** 卡顿兜底之后恢复自绘：让浏览器先画一帧原生指针，再重新隐藏（避免"卡完一直没光标"）。 */
+let releaseTimer = 0
+function releaseNativeCursorSoon(): void {
+  if (releaseTimer) return
+  releaseTimer = window.setTimeout(() => {
+    releaseTimer = 0
+    applyCursorSkin()
+  }, 1200)
+}
+
 // 设置页上传/删除自定义素材后广播事件 → 重读并重画（立即生效）
 function onCustomChanged(): void { customCursors = loadCustomCursors(); applyAll() }
 window.addEventListener(CUSTOM_CHANGED_EVENT, onCustomChanged)
@@ -454,6 +610,7 @@ function ensureInit(): void {
   if (!ctx2d) ctx2d = cv.getContext('2d')
   resize()
   attach()
+  startWatchdog()
   applyAll()
   if (!raf) { lastT = 0; raf = requestAnimationFrame(frame) }
 }
@@ -462,6 +619,8 @@ window.addEventListener('resize', onWinResize)
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
+  raf = 0
+  stopWatchdog()
   stopFrameLoop()
   window.removeEventListener('resize', onWinResize)
   window.removeEventListener(CUSTOM_CHANGED_EVENT, onCustomChanged)

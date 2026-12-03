@@ -120,7 +120,7 @@ describe('payload 构建', () => {
     const p = buildImagePayload(file('pic.png', 'image/png'), 'blob:url1', { x: 10, y: 20 }, { width: 2000, height: 1000 })
     expect(p.type).toBe('image')
     expect(p.position).toEqual({ x: 10, y: 20 })
-    expect(p.data.imageUrl).toBe('blob:url1')
+    expect(p.data.url).toBe('blob:url1')
     expect(p.data.imageName).toBe('pic.png')
     expect(p.data.imageType).toBe('image/png')
     expect(p.data.imageWidth).toBe(2000)
@@ -175,7 +175,7 @@ describe('buildVideoPayload', () => {
     })
     expect(p.type).toBe('video')
     expect(p.position).toEqual({ x: 7, y: 8 })
-    expect(p.data.videoUrl).toBe('blob:vid1')
+    expect(p.data.url).toBe('blob:vid1')
     expect(p.data.videoName).toBe('clip.mp4')
     expect(p.data.videoType).toBe('video/mp4')
     expect(p.data.videoWidth).toBe(1280)
@@ -195,9 +195,9 @@ describe('buildVideoPayload', () => {
     expect(p.data.videoDuration).toBeUndefined()
   })
 
-  it('媒体元信息字段名与 plugin-node-video 的 data 约定逐字一致（否则状态栏/裁剪读不到值）', () => {
+  it('媒体元信息字段名与 plugin-node-video 的 data 约定一致（地址统一 url）', () => {
     const p = buildVideoPayload(file('clip.mp4'), 'blob:vid1', { x: 0, y: 0 }, null)
-    for (const key of ['videoUrl', 'videoName']) {
+    for (const key of ['url', 'videoName']) {
       expect(Object.prototype.hasOwnProperty.call(p.data, key)).toBe(true)
     }
   })
@@ -208,7 +208,7 @@ describe('buildAudioPayload', () => {
     const p = buildAudioPayload({ name: 'song.mp3', type: 'audio/mpeg', size: 4096 }, 'blob:aud1', { x: 5, y: 6 })
     expect(p.type).toBe('audio')
     expect(p.position).toEqual({ x: 5, y: 6 })
-    expect(p.data.audioUrl).toBe('blob:aud1')
+    expect(p.data.url).toBe('blob:aud1')
     expect(p.data.audioName).toBe('song.mp3')
     expect(p.data.audioSize).toBe(4096)
     // 统一尺寸：音频卡片没有内容比例可跟，固定用音频类型的默认卡片 320×120。

@@ -62,7 +62,7 @@ const videoRef = ref<HTMLVideoElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
 const broken = ref(false)
 
-/** 播放地址：优先按 resourceId 现取，迁移期没有可用引用时才用旧 videoUrl 兜底。 */
+/** 播放地址：优先按 resourceId 现取，取不到时用 `data.url` 兜底。 */
 const { sourceFields, videoUrl, videoWidth, videoHeight } = useVideoSource(ctx, () => props.data)
 const cropRect = computed<Rect | undefined>(() => {
   const r = props.data?.cropRect as Rect | undefined

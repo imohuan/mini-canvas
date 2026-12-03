@@ -28,7 +28,7 @@ export function useClipPanel(options: ClipPanelOptions) {
 
   const hasVideo = computed(() => {
     const resourceId = typeof data()?.resourceId === 'string' ? data().resourceId : ''
-    const legacy = typeof data()?.videoUrl === 'string' ? data().videoUrl : ''
+    const legacy = typeof data()?.url === 'string' ? data().url : ''
     return resourceId !== '' || legacy !== ''
   })
 

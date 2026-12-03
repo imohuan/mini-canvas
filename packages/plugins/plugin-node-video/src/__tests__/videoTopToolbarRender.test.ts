@@ -83,7 +83,7 @@ describe('视频节点顶部操作条', () => {
   })
 
   it('旧地址（videoUrl）的节点也算有视频：迁移期判据与内容组件同源', async () => {
-    const html = await render('v1', { videoUrl: 'blob:legacy' }, true)
+    const html = await render('v1', { url: 'blob:legacy' }, true)
     expect(html).toContain('裁剪画面')
   })
 

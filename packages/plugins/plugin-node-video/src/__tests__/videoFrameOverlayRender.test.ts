@@ -36,13 +36,13 @@ function render(id: string, data: Record<string, unknown>): Promise<string> {
 
 describe('裁剪态才渲染浮层', () => {
   it('平时不渲染（别常驻挡着播放控件）', async () => {
-    const html = await render('v1', { videoUrl: 'blob:v', videoWidth: 1600, videoHeight: 800 })
+    const html = await render('v1', { url: 'blob:v', videoWidth: 1600, videoHeight: 800 })
     expect(html).not.toContain('mfo-frame')
   })
 
   it('进入裁剪 → 画出可拖的框', async () => {
     beginOverlay('v1', 'crop')
-    const html = await render('v1', { videoUrl: 'blob:v', videoWidth: 1600, videoHeight: 800 })
+    const html = await render('v1', { url: 'blob:v', videoWidth: 1600, videoHeight: 800 })
     expect(html).toContain('mfo-frame')
     // 方形控制点（4 个角）
     expect(html).toContain('mfo-handle')
@@ -51,7 +51,7 @@ describe('裁剪态才渲染浮层', () => {
 
   it('浮层里没有确认/取消按钮 —— 那两个按钮在上下控制栏（用户要求）', async () => {
     beginOverlay('v1', 'crop')
-    const html = await render('v1', { videoUrl: 'blob:v', videoWidth: 1600, videoHeight: 800 })
+    const html = await render('v1', { url: 'blob:v', videoWidth: 1600, videoHeight: 800 })
     expect(html).not.toContain('确认')
     expect(html).not.toContain('取消')
     // 浮层里唯一的按钮是方形控制点（4 角 + 4 边中点，用户 2026-11-02 要求与图片一致）。
@@ -64,7 +64,7 @@ describe('裁剪态才渲染浮层', () => {
   it('退出裁剪 → 浮层消失', async () => {
     beginOverlay('v1', 'crop')
     endOverlay('v1')
-    const html = await render('v1', { videoUrl: 'blob:v', videoWidth: 1600, videoHeight: 800 })
+    const html = await render('v1', { url: 'blob:v', videoWidth: 1600, videoHeight: 800 })
     expect(html).not.toContain('mfo-frame')
   })
 })

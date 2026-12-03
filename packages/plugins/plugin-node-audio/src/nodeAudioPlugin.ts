@@ -63,14 +63,14 @@ export class AudioService extends Service implements AudioNodeService {
     const doc = this.ctx.get<DocService>('doc')
     // 尺寸由数据层统一落（建节点即写 node.size = 类型默认尺寸），插件不再自己补
     return doc.transaction('add-audio-node', (tx) =>
-      tx.createNode(AUDIO_NODE_TYPE, position, audioUrl ? { audioUrl } : {}),
+      tx.createNode(AUDIO_NODE_TYPE, position, audioUrl ? { url: audioUrl } : {}),
     )
   }
 
   addAudioNodeWithMeta(position: { x: number; y: number }, audioUrl: string, name?: string, resourceId?: string): string {
     const doc = this.ctx.get<DocService>('doc')
     const data: Record<string, unknown> = {}
-    if (audioUrl) data.audioUrl = audioUrl
+    if (audioUrl) data.url = audioUrl
     if (name) data.audioName = name
     if (resourceId) data.resourceId = resourceId
     return doc.transaction('add-audio-node', (tx) => tx.createNode(AUDIO_NODE_TYPE, position, data))

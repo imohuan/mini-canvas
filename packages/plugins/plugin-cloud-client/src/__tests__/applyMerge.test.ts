@@ -43,7 +43,7 @@ describe('判断"只动了运行期状态"', () => {
 
   it('还动了别的 → 不是（那要进撤销栈）', () => {
     expect(isRuntimeOnly({ runState: { p: 1 }, text: 'x' }, { runState: { p: 2 }, text: 'y' })).toBe(false)
-    expect(isRuntimeOnly({ runState: { p: 1 } }, { runState: { p: 2 }, imageUrl: 'a' })).toBe(false)
+    expect(isRuntimeOnly({ runState: { p: 1 } }, { runState: { p: 2 }, url: 'a' })).toBe(false)
   })
 })
 
@@ -56,8 +56,8 @@ describe('落地一轮合并', () => {
   })
 
   it('作品字段变化走事务（一条撤销记录）', () => {
-    const { doc, calls } = fakeDoc({ n1: { data: { imageUrl: 'a' } } })
-    applyMergePlan(doc, { ...empty, updateNodes: [{ id: 'n1', data: { imageUrl: 'b' } }] })
+    const { doc, calls } = fakeDoc({ n1: { data: { url: 'a' } } })
+    applyMergePlan(doc, { ...empty, updateNodes: [{ id: 'n1', data: { url: 'b' } }] })
     expect(calls[0].op).toBe('transaction:begin')
     expect(calls.some((c) => c.op === 'updateNode')).toBe(true)
     expect(calls.some((c) => c.op === 'updateNodeRuntime')).toBe(false)
@@ -66,13 +66,13 @@ describe('落地一轮合并', () => {
   it('混合情况：进度帧不进事务，作品改动进事务', () => {
     const { doc, calls } = fakeDoc({
       n1: { data: { runState: { p: 1 } } },
-      n2: { data: { imageUrl: 'a' } },
+      n2: { data: { url: 'a' } },
     })
     applyMergePlan(doc, {
       ...empty,
       updateNodes: [
         { id: 'n1', data: { runState: { p: 2 } } },
-        { id: 'n2', data: { imageUrl: 'b' } },
+        { id: 'n2', data: { url: 'b' } },
       ],
     })
     const runtimeIdx = calls.findIndex((c) => c.op === 'updateNodeRuntime')

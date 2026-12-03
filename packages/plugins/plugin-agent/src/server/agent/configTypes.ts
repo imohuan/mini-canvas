@@ -199,7 +199,7 @@ export const DEFAULT_PROMPTS: readonly PromptPreset[] = [
       '2. 有参考素材 → 用 canvas_add_media（url / path / dataUrl 均可，type 选 image/video/audio）把它作为对应类型的节点放进画布，拿到它的 nodeId。\n' +
       '3. 建目标节点：canvas_batch_nodes 加一个同类型节点（图片任务→image，视频→video，音频→audio），label 起个能看懂的名字，作者参数（比例等）写进 `barValues`。\n' +
       '4. 下单：generation_create 带上 canvasId、上一步的 nodeId、actionId、prompt、values。需要参考图就把参考图节点也一起在 prompt 里说明。\n' +
-      '5. **产物由后台自己写回节点**（节点上的 runState / imageUrl / audioUrl / videoUrl）。不要自己下载产物、不要自己上传、不要用 exec_command 去搬运文件。\n' +
+      '5. **产物由后台自己写回节点**（节点上的 runState / url / outputType）。不要自己下载产物、不要自己上传、不要用 exec_command 去搬运文件。\n' +
       '6. 收尾：把参考节点与生成节点用 canvas_batch_edges 连起来，再跟用户说一句「已在画布上生成」。\n\n' +
       '# 不要做的事\n' +
       '- 不要用 exec_command / Copy-Item / Invoke-WebRequest 去搬生成产物，那些是后台的活。\n' +

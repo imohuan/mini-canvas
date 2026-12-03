@@ -15,8 +15,8 @@ describe('nodeLabelText', () => {
   it('text 节点取首行文本（去换行）', () => {
     expect(nodeLabelText({ id: '1', data: { text: '第一行' + NL + '第二行' } })).toBe('第一行')
   })
-  it('image 节点（无 label/text）给占位', () => {
-    expect(nodeLabelText({ id: '1', data: { imageUrl: 'x' } })).toBe('图片节点')
+  it('媒体节点（无 label/text）给占位', () => {
+    expect(nodeLabelText({ id: '1', data: { url: 'x' } })).toBe('媒体节点')
   })
   it('空 data 回退 id', () => {
     expect(nodeLabelText({ id: '7', data: {} })).toBe('7')
@@ -36,7 +36,7 @@ describe('typeMeta', () => {
 describe('filterNodes', () => {
   const nodes = [
     node({ id: '1', type: 'text', data: { text: '标题A' } }),
-    node({ id: '2', type: 'image', data: { imageUrl: 'u' } }),
+    node({ id: '2', type: 'image', data: { url: 'u' } }),
     node({ id: '3', type: 'text', data: { label: 'temp-target-x' } }),
     node({ id: '4', type: 'group', data: { label: '整组' } }),
   ]

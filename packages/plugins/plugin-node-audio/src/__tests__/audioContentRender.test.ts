@@ -61,7 +61,7 @@ function count(html: string, cls: string): number {
 
 describe('波形：只有一条（单层竖条，每根自带已播状态）', () => {
   it('竖条只有一层：不存在"已播层/底色层"两个容器', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     // 这是用户报的「拖进度条又拉出一条波纹」的根源：两层叠加 + 上层变窄被压扁
     expect(html).not.toContain('aw-base-box')
     expect(html).not.toContain('aw-played-box')
@@ -69,31 +69,31 @@ describe('波形：只有一条（单层竖条，每根自带已播状态）', (
   })
 
   it('每根竖条自己带 is-played 标记（播放头左边的才染色）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     // 进度 0：全都没播 → 没有任何一根带 is-played
     const played = [...html.matchAll(/class="aw-wave-bar[^"]*is-played/g)].length
     expect(played).toBe(0)
   })
 
   it('竖条宽度是固定像素（走 CSS 变量），不随窗口缩放', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     expect(html).toContain('--aw-bar-width:')
   })
 
   it('高度真的取到了波形值（不是一条平线）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const heights = [...html.matchAll(/class="aw-wave-bar[^"]*"[^>]*height:\s*([\d.]+)%/g)].map((m) => m[1])
     expect(heights.length).toBeGreaterThan(1)
     expect(new Set(heights).size).toBeGreaterThan(1)
   })
 
   it('旧的已存波形（100 个整数）仍能画出来 —— 向后兼容', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     expect(count(html, 'aw-wave-bar')).toBeGreaterThan(0)
   })
 
   it('没有波形时给提示而不是空白', async () => {
-    const html = await render('a1', { audioUrl: AUDIO })
+    const html = await render('a1', { url: AUDIO })
     expect(count(html, 'aw-wave-bar')).toBe(0)
     expect(html).toContain('aw-hint')
   })
@@ -101,7 +101,7 @@ describe('波形：只有一条（单层竖条，每根自带已播状态）', (
 
 describe('播放头与手势边界', () => {
   it('播放头是一条贯穿全高的竖线，且是唯一带 nodrag 的元素之一', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const knob = html.match(/class="[^"]*aw-knob[^"]*"/)
     expect(knob).toBeTruthy()
     expect(knob![0]).toContain('nodrag')
@@ -110,14 +110,14 @@ describe('播放头与手势边界', () => {
   })
 
   it('控制条本体不拦手势（否则时间/文件名拖不动节点）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const bar = html.match(/class="[^"]*aw-bar[^"]*"/)
     expect(bar).toBeTruthy()
     expect(bar![0]).not.toContain('nodrag')
   })
 
   it('播放与刷新两个按钮各自拦手势（卡片里就这两个按钮）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const btns = [...html.matchAll(/class="([^"]*aw-btn[^"]*)"/g)].map((m) => m[1])
     expect(btns.length).toBe(2)
     for (const c of btns) expect(c).toContain('nodrag')
@@ -126,7 +126,7 @@ describe('播放头与手势边界', () => {
 
 describe('时长与文案', () => {
   it('显示 已播 / 总时长', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     expect(html).toContain('0:00')
     expect(html).toContain('0:30')
   })

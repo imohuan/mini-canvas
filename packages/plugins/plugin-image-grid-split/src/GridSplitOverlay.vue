@@ -28,7 +28,7 @@ const state = computed(() => splitState(props.id))
  * 缝隙两侧的像素还是连续的 —— 看起来只是"盖了几个方块"。示例的做法是每格铺同一张图、
  * 按行列放大到 300%/N 并错位定位，格子自己就是那张图的一块，缝隙自然什么都不画。
  *
- * 解析顺序与图片节点一致：有 resourceId 先问资源服务，取不到再用旧 imageUrl 兜底。
+ * 解析顺序与图片节点一致：有 resourceId 先问资源服务，取不到再用 `data.url` 兜底。
  * 只用于渲染，不写回 data。
  */
 const imageSrc = ref('')
@@ -37,7 +37,7 @@ async function refreshImageSrc(): Promise<void> {
   const token = ++resolveToken
   const d = props.data ?? {}
   const resourceId = typeof d.resourceId === 'string' ? d.resourceId : ''
-  const legacy = typeof d.imageUrl === 'string' ? d.imageUrl : ''
+  const legacy = typeof d.url === 'string' ? d.url : ''
   if (!resourceId) {
     imageSrc.value = legacy
     return
@@ -61,7 +61,7 @@ async function refreshImageSrc(): Promise<void> {
   }
 }
 watch(
-  () => [props.data?.resourceId, props.data?.imageUrl],
+  () => [props.data?.resourceId, props.data?.url],
   () => { void refreshImageSrc() },
   { immediate: true },
 )

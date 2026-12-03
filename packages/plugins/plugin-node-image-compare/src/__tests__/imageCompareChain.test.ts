@@ -43,7 +43,7 @@ type Host = Awaited<ReturnType<typeof boot>>
 
 function addImage(host: Host, url: string): string {
   const id = host.nodeStore.addNode('image', { x: 0, y: 0 })
-  host.nodeStore.updateNodeData(id, { imageUrl: url })
+  host.nodeStore.updateNodeData(id, { url: url })
   return id
 }
 

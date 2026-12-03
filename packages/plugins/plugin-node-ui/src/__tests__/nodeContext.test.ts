@@ -16,11 +16,11 @@ function fakeCtx(nodes: Array<Record<string, unknown>>, edges: Array<{ source: s
 
 describe('给 Agent 的上下文（一次拿齐"该画什么"）', () => {
   const nodes = [
-    { id: '1', type: 'image', data: { label: '封面', imageUrl: '/api/a.png' } },
+    { id: '1', type: 'image', data: { label: '封面', url: '/api/a.png' } },
     { id: '2', type: 'text', data: { text: '一段说明' } },
     { id: '3', type: 'ui', data: { [UI_DATA_KEYS.inputs]: [{ key: 'sales', type: 'table' }] } },
     // 没连到本节点的（不该出现在上游里）
-    { id: '4', type: 'image', data: { imageUrl: '/api/other.png' } },
+    { id: '4', type: 'image', data: { url: '/api/other.png' } },
   ]
   const edges = [
     { source: '1', target: '3' },

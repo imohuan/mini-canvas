@@ -43,34 +43,13 @@ export function canvasId(): string {
 }
 
 /** 存资源地址的媒体字段（与 canvas-data 的 RESOURCE_URL_FIELDS 一致；下单前按它查有没有没上传的本地地址） */
-export const RESOURCE_URL_FIELDS = [
-  'imageUrl',
-  'videoUrl',
-  'audioUrl',
-  'posterUrl',
-  'thumbUrl',
-  'maskUrl',
-  'panoUrl',
-  'leftImageUrl',
-  'rightImageUrl',
-] as const
+export const RESOURCE_URL_FIELDS = ['url'] as const
+
+/** 唯一的媒体地址字段（用户 2026-12-02 统一；与 canvas-data 的 RESOURCE_URL_FIELDS 一致） */
+const MEDIA_URL_FIELD = 'url'
 
 /**
- * 各类节点的媒体字段（与 canvas-data 的 MEDIA_URL_FIELDS_BY_TYPE 同口径）—— 「重建地址该写回哪个键」。
- * 判据与节点自身一致：node.type 优先。
- */
-const MEDIA_URL_FIELDS_BY_TYPE: Record<string, readonly string[]> = {
-  video: ['videoUrl'],
-  image: ['imageUrl'],
-  audio: ['audioUrl'],
-  // 可视化节点的产物地址在 uiOutputUrl（类型另有 uiOutputType）；漏了它在云端恢复时会空白
-  ui: ['uiOutputUrl'],
-  '3d-preview': ['imageUrl'],
-  'image-compare': ['leftImageUrl', 'rightImageUrl'],
-}
-
-/**
- * 按节点 data.resourceId（引用）重建可显示地址（imageUrl / videoUrl …），写回 data。
+ * 按节点 data.resourceId（引用）重建可显示地址（`data.url`），写回 data。
  *
  * 为什么插件里要有这一份：云端恢复时服务器只存引用，而渲染层只认真地址；少这一步图片/视频节点
  * 就是空白（用户 2026-10-10 报的「刷新后图/视频变空白」）。
@@ -79,7 +58,7 @@ const MEDIA_URL_FIELDS_BY_TYPE: Record<string, readonly string[]> = {
  * （见 vite.config.ts）。故就地实现最小版，并由 constants.test 与数据层逐字比对防漂移。
  *
  * 「该写哪个字段」不能只看 data 里现有的键：保存会清掉失效的临时地址，字段可能已经不在 data 里，
- * 只按现有键恢复等于什么都没恢复（视频就是这样变成「无视频」的）。所以先按类型给字段，类型未知才扫 data。
+ * 只按现有键恢复等于什么都没恢复。统一后字段恒为 `url`，不再按类型查表。
  */
 export async function restoreMediaUrls(
   nodes: Array<{ type?: string; data?: Record<string, unknown> }>,
@@ -94,25 +73,32 @@ export async function restoreMediaUrls(
     // 画布就是文件夹：别的画布的引用不在这里补地址，交给打开时的 adopt 修复
     // （补了也只会是一条指向别人目录的地址，正好是这次要禁止的东西）。
     if (owns && !owns(resourceId)) continue
-    const declared = MEDIA_URL_FIELDS_BY_TYPE[String(node.type ?? '')]
-    const fields = declared
-      ? [...declared]
-      : RESOURCE_URL_FIELDS.filter((k) => typeof data[k] === 'string')
-    const pending = fields.filter((k) => {
-      const v = data[k]
-      return v === undefined || (typeof v === 'string' && /^(blob:|data:)/i.test(v))
-    })
-    if (pending.length === 0) continue
-    // 与数据层同口径：只把 video 单独分出来，其余一律按 image 取（后端也这么分流）
-    const kind = node.type === 'video' ? 'video' : 'image'
+    const field = MEDIA_URL_FIELD
+    const current = data[field]
+    const pending = current === undefined || (typeof current === 'string' && /^(blob:|data:)/i.test(current))
+    if (!pending) continue
+    // 与数据层同口径：先按地址/引用里的后缀认种类，认不出才退回节点类型。
+    const kind = mediaKindOfLocal(node.type, String(data[field] ?? resourceId))
     const url = await restore(resourceId, kind)
-    for (const k of pending) {
-      // 这里写的是**本次会话的显示副本**；落盘前会被资源归属清理删掉（只留 resourceId）。
-      if (url) data[k] = url
-      else delete data[k]
-    }
+    // 这里写的是**本次会话的显示副本**；落盘前会被资源归属清理删掉（只留 resourceId）。
+    if (url) data[field] = url
+    else delete data[field]
     if (url) restored += 1
   }
   return restored
+}
+
+/**
+ * 地址 / 引用 → 资源种类（就地版，与 canvas-data 的 mediaKindOf 同口径；
+ * constants.test 用带后缀的夹具比对两边结果，漂移会红）。
+ */
+function mediaKindOfLocal(nodeType: string | undefined, value: string): 'image' | 'video' | 'audio' {
+  const ext = (String(value ?? '').match(/\.([a-z0-9]+)(?:\?|#|$)/i)?.[1] ?? '').toLowerCase()
+  if (['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi'].includes(ext)) return 'video'
+  if (['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus'].includes(ext)) return 'audio'
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'svg'].includes(ext)) return 'image'
+  if (nodeType === 'video') return 'video'
+  if (nodeType === 'audio') return 'audio'
+  return 'image'
 }
 

@@ -1,13 +1,16 @@
 {
   "name": "@plume-canvas/plugin-canvas-export",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "plume": {
     "title": "导出图片",
     "description": "Ctrl/Cmd+E 整图 / Ctrl/Cmd+Shift+E 选中",
     "pluginName": "canvas-export",
-    "installable": true
+    "installable": true,
+    "web": {
+      "entry": "dist/plugin-canvas-export.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

@@ -25,15 +25,15 @@ describe('resolveImageSrc：3D 贴图引用 → 可显示地址', () => {
     expect(isDisplayUrl('824e/a.png')).toBe(false)
   })
 
-  it('没有引用时回退旧 imageUrl；解析失败也回退（不能让卡片白屏）', async () => {
-    expect(await resolveImageSrc(ctxWithResolve(async () => undefined), { imageUrl: '/api/x/old.png' })).toBe('/api/x/old.png')
-    expect(await resolveImageSrc(ctxWithResolve(async () => undefined), { resourceId: 'r1', imageUrl: '/api/x/old.png' })).toBe(
+  it('没有引用时回退 data.url；解析失败也回退（不能让卡片白屏）', async () => {
+    expect(await resolveImageSrc(ctxWithResolve(async () => undefined), { url: '/api/x/old.png' })).toBe('/api/x/old.png')
+    expect(await resolveImageSrc(ctxWithResolve(async () => undefined), { resourceId: 'r1', url: '/api/x/old.png' })).toBe(
       '/api/x/old.png',
     )
     const throwing = ctxWithResolve(async () => {
       throw new Error('boom')
     })
-    expect(await resolveImageSrc(throwing, { resourceId: 'r1', imageUrl: '/api/x/old.png' })).toBe('/api/x/old.png')
+    expect(await resolveImageSrc(throwing, { resourceId: 'r1', url: '/api/x/old.png' })).toBe('/api/x/old.png')
   })
 
   it('两样都没有 → 空串（显示空态）', async () => {

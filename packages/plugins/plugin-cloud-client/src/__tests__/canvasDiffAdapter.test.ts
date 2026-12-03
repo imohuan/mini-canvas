@@ -55,10 +55,10 @@ function fakeBackend(initial: { nodes?: unknown[]; edges?: unknown[]; view?: unk
 
 describe('读：节点原样返回（资源字段里就是同源 URL）', () => {
   it('读出来的节点一个字段都不动（渲染组件直接就能用）', async () => {
-    const b = fakeBackend({ nodes: [{ id: 'n1', type: 'image', data: { imageUrl: URL, text: 'hi' } }] })
+    const b = fakeBackend({ nodes: [{ id: 'n1', type: 'image', data: { url: URL, text: 'hi' } }] })
     const adapter = new CanvasDiffAdapter(b.api)
-    const nodes = (await adapter.get('canvas:graph')) as Array<{ data: { imageUrl: string; text: string } }>
-    expect(nodes[0].data.imageUrl).toBe(URL)
+    const nodes = (await adapter.get('canvas:graph')) as Array<{ data: { url: string; text: string } }>
+    expect(nodes[0].data.url).toBe(URL)
     expect(nodes[0].data.text).toBe('hi')
   })
 
@@ -105,9 +105,9 @@ describe('写：只发差异，节点里的资源地址原样发', () => {
     const b = fakeBackend()
     const adapter = new CanvasDiffAdapter(b.api)
     await adapter.primeFromServer()
-    await adapter.set('canvas:graph', [{ id: 'n1', type: 'image', position: { x: 0, y: 0 }, data: { imageUrl: URL } }])
-    const added = b.writes[0].body.add as Array<{ data: { imageUrl: string } }>
-    expect(added[0].data.imageUrl).toBe(URL)
+    await adapter.set('canvas:graph', [{ id: 'n1', type: 'image', position: { x: 0, y: 0 }, data: { url: URL } }])
+    const added = b.writes[0].body.add as Array<{ data: { url: string } }>
+    expect(added[0].data.url).toBe(URL)
   })
 
   it('保存**不再上传**：字节在上传/生成时就由 resource adapter 存好了', async () => {
@@ -117,11 +117,11 @@ describe('写：只发差异，节点里的资源地址原样发', () => {
     const adapter = new CanvasDiffAdapter(b.api)
     await adapter.primeFromServer()
     await adapter.set('canvas:graph', [
-      { id: 'n1', type: 'image', position: { x: 0, y: 0 }, data: { imageUrl: URL, resourceId: 'res-1' } },
+      { id: 'n1', type: 'image', position: { x: 0, y: 0 }, data: { url: URL, resourceId: 'res-1' } },
     ])
     expect(b.uploads).toHaveLength(0)
-    const added = b.writes[0].body.add as Array<{ data: { imageUrl: string; resourceId: string } }>
-    expect(added[0].data.imageUrl).toBe(URL)
+    const added = b.writes[0].body.add as Array<{ data: { url: string; resourceId: string } }>
+    expect(added[0].data.url).toBe(URL)
   })
 })
 
@@ -283,12 +283,12 @@ describe('出组持久化：解除父子要发显式 parentId: null', () => {
 })
   it('getRaw 读回来的节点里，资源字段就是同源 URL', async () => {
     const b = fakeBackend({
-      nodes: [{ id: 'n1', type: 'image', position: { x: 0, y: 0 }, data: { imageUrl: URL, imageName: 'a.png' } }],
+      nodes: [{ id: 'n1', type: 'image', position: { x: 0, y: 0 }, data: { url: URL, imageName: 'a.png' } }],
     })
     const adapter = new CanvasDiffAdapter(b.api)
     const snap = await adapter.getRaw()
-    const node = snap.nodes[0] as { data: { imageUrl: string; imageName: string } }
-    expect(node.data.imageUrl).toBe(URL)
+    const node = snap.nodes[0] as { data: { url: string; imageName: string } }
+    expect(node.data.url).toBe(URL)
     expect(node.data.imageName).toBe('a.png')
   })
 })

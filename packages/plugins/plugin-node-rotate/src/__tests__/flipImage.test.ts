@@ -71,7 +71,7 @@ function boot() {
   const ctx = new Context()
   ctx.inject('doc', createDocService({ nodeStore, edgeStore, graph, history }))
   ctx.inject('resources', resources)
-  return { ctx, nodeStore, history, blobs, id: graph.createNode('image', { x: 0, y: 0 }, { imageUrl: 'blob:src' }) }
+  return { ctx, nodeStore, history, blobs, id: graph.createNode('image', { x: 0, y: 0 }, { url: 'blob:src' }) }
 }
 
 describe('cardSizePatch（等比 + 封顶，与图片插件同一套数学）', () => {
@@ -112,7 +112,7 @@ describe('flipImageNode（真内核：doc + resources + 一次撤销）', () => 
     const data = nodeStore.getNode(id)!.data
     expect(typeof data.resourceId).toBe('string')
     expect(blobs.has(String(data.resourceId))).toBe(true)
-    expect(String(data.imageUrl)).toMatch(/^blob:mem-/)
+    expect(String(data.url)).toMatch(/^blob:mem-/)
     expect(data.imageWidth).toBe(640)
     expect(data.imageHeight).toBe(480)
     expect(nodeStore.getNode(id)!.size).toEqual({ w: 420, h: 315 })
@@ -132,7 +132,7 @@ describe('flipImageNode（真内核：doc + resources + 一次撤销）', () => 
     const { ctx, nodeStore, id } = boot()
     // updateNode 的 data 是浅合并：显式 undefined 会写进对象，但 readImageSourceFields
     // 只认 typeof === 'string'，undefined 与空串在"有没有图"的判读上等价（都算没图）。
-    nodeStore.updateNodeData(id, { imageUrl: '', resourceId: undefined })
+    nodeStore.updateNodeData(id, { url: '', resourceId: undefined })
     const io = fakeIO()
     expect(await flipImageNode(ctx, id, 'horizontal', io)).toBe(false)
     expect(io.painted).toEqual([])
@@ -151,7 +151,7 @@ describe('flipImageNode（真内核：doc + resources + 一次撤销）', () => 
     nodeStore.registerType({ type: 'image', label: '图片', defaultSize: { w: 320, h: 240 } })
     const ctx = new Context()
     ctx.inject('doc', createDocService({ nodeStore, edgeStore, graph, history }))
-    const id = graph.createNode('image', { x: 0, y: 0 }, { imageUrl: 'blob:src' })
+    const id = graph.createNode('image', { x: 0, y: 0 }, { url: 'blob:src' })
     const io = fakeIO()
     expect(await flipImageNode(ctx, id, 'horizontal', io)).toBe(false)
     expect(nodeStore.getNode(id)!.data.resourceId).toBeUndefined()

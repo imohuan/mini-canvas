@@ -104,7 +104,8 @@ onMounted(async () => {
   overflow: hidden;
   border: 1px solid var(--ui-line, rgba(0, 0, 0, 0.08));
   border-radius: 18px;
-  background: white;
+  /* 必须跟主题走：暗色下 --ui-panel 是深底，写死 white 会变成"白底白字"（2026-12-02 实测） */
+  background: var(--ui-panel, #ffffff);
   box-shadow: var(--ui-shadow-lg, 0 22px 70px rgba(0, 0, 0, 0.16));
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);

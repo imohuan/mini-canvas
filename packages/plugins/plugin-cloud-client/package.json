@@ -1,13 +1,16 @@
 {
   "name": "@plume-canvas/plugin-cloud-client",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "plume": {
     "title": "云端连接",
     "description": "连上 cloud-server 后台：画布存档 / 生成动作 / 生成历史 / 实时跟随（不装它则画布只有本地能力）",
     "pluginName": "cloud-client",
     "installable": true,
-    "defaultInstalled": false
+    "defaultInstalled": false,
+    "web": {
+      "entry": "dist/plugin-cloud-client.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

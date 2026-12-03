@@ -59,7 +59,7 @@ function render(id: string, data: Record<string, unknown>, zoom = 1): Promise<st
   return renderToString(app)
 }
 
-const DATA = { videoUrl: VIDEO, videoWidth: 1600, videoHeight: 800 }
+const DATA = { url: VIDEO, videoWidth: 1600, videoHeight: 800 }
 
 describe('三档判定：边界', () => {
   it('默认阈值 0.45 / 0.3', () => {
@@ -294,7 +294,7 @@ describe('组件行为：未播放时绝不挂 video 元素', () => {
 
   it('外链 / 本地引用都能正常渲染（不崩、不空 src）', async () => {
     for (const url of ['https://cdn.example.com/a.mp4', 'res-1-uuid']) {
-      const html = await render('v1', { ...DATA, videoUrl: url })
+      const html = await render('v1', { ...DATA, url: url })
       expect(html).not.toContain('<video')
       expect(html).not.toContain('src=""')
     }

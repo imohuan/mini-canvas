@@ -44,7 +44,7 @@ function boot() {
 /** 建一个带图的 image 节点（模拟上游图片节点） */
 function addImage(nodeStore: NodeStore, url: string): string {
   const id = nodeStore.addNode('image', { x: 0, y: 0 })
-  nodeStore.updateNodeData(id, { imageUrl: url })
+  nodeStore.updateNodeData(id, { url: url })
   return id
 }
 

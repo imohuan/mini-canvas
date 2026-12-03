@@ -1,12 +1,15 @@
 {
   "name": "@plume-canvas/plugin-image-grid-split",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "plume": {
     "title": "宫格切分",
     "description": "图片节点顶栏的宫格切分：预设/自定义行列、勾选格子、发布到画布与分镜组",
     "pluginName": "image-grid-split",
-    "builtin": true
+    "builtin": true,
+    "web": {
+      "entry": "dist/plugin-image-grid-split.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

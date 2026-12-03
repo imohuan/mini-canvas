@@ -42,7 +42,7 @@ function boot() {
 function addVideo(nodeStore: NodeStore) {
   nodeStore.addNodes([{
     id: 'v1', type: 'video', position: { x: 0, y: 0 },
-    data: { videoUrl: SRC, videoName: '旅行.mp4', videoWidth: 480, videoHeight: 270, videoDuration: 10 },
+    data: { url: SRC, videoName: '旅行.mp4', videoWidth: 480, videoHeight: 270, videoDuration: 10 },
   }])
   return 'v1'
 }
@@ -73,11 +73,11 @@ describe('视频转音频：先建音频节点 + 连线，再回填', () => {
     })
     expect(await videoToAudio(env.ctx, id)).toBe(true)
     // 原视频不动
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBe(SRC)
+    expect(env.nodeStore.getNode(id)!.data.url).toBe(SRC)
     const created = env.nodeStore.getNodes().find((n) => n.id !== id)
     expect(created!.type).toBe('audio')
     expect(created!.data.resourceId).toBe('c1/ffeeddccbbaa9988.mp3')
-    expect(created!.data.audioUrl).toBe(MP3)
+    expect(created!.data.url).toBe(MP3)
     expect(created!.data.audioDuration).toBe(9.8)
     expect(created!.data.audioName).toBe('旅行.mp3')
     expect((created!.data.runState as { status: string }).status).toBe('done')
@@ -115,7 +115,7 @@ describe('视频转音频：先建音频节点 + 连线，再回填', () => {
     release!()
     expect(await running).toBe(true)
     const done = env.nodeStore.getNode(pending!.id)!
-    expect(done.data.audioUrl).toBe(MP3)
+    expect(done.data.url).toBe(MP3)
     expect((done.data.runState as { status: string }).status).toBe('done')
   })
 

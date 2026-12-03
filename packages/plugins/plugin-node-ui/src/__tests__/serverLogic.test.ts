@@ -56,7 +56,7 @@ function fakeServerCtx(opts: {
 
 describe('后台半：给 AI 的工具（这是「它怎么画」的答案）', () => {
   const uiNode = { id: '2', type: 'ui', data: { label: '可视化 1' } }
-  const imgNode = { id: '1', type: 'image', data: { label: '封面', imageUrl: '/api/a.png' } }
+  const imgNode = { id: '1', type: 'image', data: { label: '封面', url: '/api/a.png' } }
 
   it('只注册这几个工具 —— 改/删复用内置的 canvas_batch_nodes，不重复造', () => {
     const s = fakeServerCtx({ nodes: [imgNode, uiNode] })

@@ -88,7 +88,7 @@ describe('file-drop 插件集成（真实内核服务）', () => {
     const nodes = nodeStore.getNodes()
     expect(nodes[0].type).toBe('image')
     expect(nodes[0].position).toEqual({ x: 50, y: 60 })
-    expect(nodes[0].data.imageUrl).toBe('blob:mock-url')
+    expect(nodes[0].data.url).toBe('blob:mock-url')
     // 2000x1000 → 适配 420x210（fitImageSize）
     expect(nodes[0].size).toEqual({ w: 420, h: 210 })
   })
@@ -113,7 +113,7 @@ describe('file-drop 插件集成（真实内核服务）', () => {
     const node = nodeStore.getNodes()[0]
     expect(node.type).toBe('video')
     expect(node.position).toEqual({ x: 30, y: 40 })
-    expect(node.data.videoUrl).toBe('blob:mock-url')
+    expect(node.data.url).toBe('blob:mock-url')
     expect(node.data.videoName).toBe('clip.mp4')
     expect(node.data.videoWidth).toBe(1280)
     expect(node.data.videoHeight).toBe(720)
@@ -134,7 +134,7 @@ describe('file-drop 插件集成（真实内核服务）', () => {
     expect(node.type).toBe('audio')
     expect(node.position).toEqual({ x: 12, y: 34 })
     // ★ 关键（用户 2026-10-13 报的 bug）：audioUrl 必须是**解析出来的地址**，不是 blob: 临时地址
-    expect(node.data.audioUrl).toBe('/api/canvases/c1/resources/abc.mp3')
+    expect(node.data.url).toBe('/api/canvases/c1/resources/abc.mp3')
     expect(node.data.audioName).toBe('song.mp3')
     expect(node.data.resourceId).toBe('res-audio-1')
     // 音频节点带统一尺寸（与菜单建的音频节点一致：320×120）
@@ -150,9 +150,9 @@ describe('file-drop 插件集成（真实内核服务）', () => {
    */
   it('图片/视频/音频：节点里写 resolve 后的地址（不是 blob:）；无资源库时才退 objectURL', async () => {
     const cases = [
-      { name: 'pic.png', type: 'image/png', field: 'imageUrl', kind: 'image' },
-      { name: 'clip.mp4', type: 'video/mp4', field: 'videoUrl', kind: 'video' },
-      { name: 'song.mp3', type: 'audio/mpeg', field: 'audioUrl', kind: 'audio' },
+      { name: 'pic.png', type: 'image/png', field: 'url', kind: 'image' },
+      { name: 'clip.mp4', type: 'video/mp4', field: 'url', kind: 'video' },
+      { name: 'song.mp3', type: 'audio/mpeg', field: 'url', kind: 'audio' },
     ] as const
     for (const c of cases) {
       // ① 有资源库：写 resolve 后的地址
@@ -258,7 +258,7 @@ describe('file-drop 插件集成（真实内核服务）', () => {
     await svc.addFiles([f], { x: 0, y: 0 })
     const node = nodeStore.getNodes()[0]
     expect(node.type).toBe('image')
-    expect(node.data.imageUrl).toBe('blob:mock-url')
+    expect(node.data.url).toBe('blob:mock-url')
     const rid = node.data.resourceId as string
     expect(rid).toMatch(/^res-/)
     expect(await rs.resolve(rid)).toBe('blob:mock-url')

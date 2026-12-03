@@ -36,7 +36,7 @@ const SRC = '/api/canvases/c1/resources/0123456789abcdef.mp4'
 function addVideo(nodeStore: NodeStore, data: Record<string, unknown> = {}) {
   nodeStore.addNodes([{
     id: 'v1', type: 'video', position: { x: 0, y: 0 },
-    data: { videoUrl: SRC, videoWidth: 480, videoHeight: 270, videoDuration: 10, ...data },
+    data: { url: SRC, videoWidth: 480, videoHeight: 270, videoDuration: 10, ...data },
   }])
   return 'v1'
 }
@@ -66,10 +66,10 @@ describe('videoCropFlow：真裁剪', () => {
     const ok = await cropNodeWithBackend(env.ctx, createVideoOps(env.ctx), id, { x: 4, y: 6, width: 200, height: 150 })
     expect(ok).toBe(true)
     // 原节点保持不动（用户口径 2026-10-30：裁剪出新节点 + 连线）
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBe(SRC)
+    expect(env.nodeStore.getNode(id)!.data.url).toBe(SRC)
     const created = env.nodeStore.getNodes().find((n) => n.id !== id && n.type === 'video')
     expect(created).toBeTruthy()
-    expect(created!.data.videoUrl).toBe('/api/canvases/c1/resources/aabbccddeeff0011.mp4')
+    expect(created!.data.url).toBe('/api/canvases/c1/resources/aabbccddeeff0011.mp4')
     expect(created!.data.videoWidth).toBe(200)
     expect(created!.data.videoHeight).toBe(150)
     // 裁画面不改时间轴：时长必须从源节点抄过来（否则底栏参考卡显示 0:00）
@@ -88,7 +88,7 @@ describe('videoCropFlow：真裁剪', () => {
     expect(env.nodeStore.getNodes()).toHaveLength(1)
     expect(env.edgeStore.getEdges()).toHaveLength(0)
     // 回落模式下节点不该被改动
-    expect(env.nodeStore.getNode(id)!.data.videoUrl).toBe(SRC)
+    expect(env.nodeStore.getNode(id)!.data.url).toBe(SRC)
   })
 
   it('后台报错 → 占位节点标失败，原视频不动', async () => {
@@ -117,7 +117,7 @@ describe('videoCropFlow：真裁剪', () => {
     const running = cropNodeWithBackend(env.ctx, createVideoOps(env.ctx), id, { x: 4, y: 6, width: 200, height: 150 })
     await new Promise((r) => setTimeout(r, 0))
     const pending = env.nodeStore.getNodes().find((n) => n.id !== id && n.type === 'video')
-    expect(pending!.data.videoUrl).toBeUndefined()
+    expect(pending!.data.url).toBeUndefined()
     expect(env.edgeStore.getEdges()[0]).toMatchObject({ source: id, target: pending!.id })
     expect((pending!.data.runState as { status: string }).status).toBe('running')
     release!()

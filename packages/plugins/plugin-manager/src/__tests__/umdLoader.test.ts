@@ -109,6 +109,30 @@ describe('createUmdLoader —— <script> 加载 + 从新增全局取模块', ()
     scripts[0]!.fire()
     await expect(p).rejects.toThrow(/没找到名为「plugin-manager」/)
   })
+
+  /**
+   * 用户 2026-12-02 实测：热重载上报的是运行时名 `video`（产物全局名是 PlumePluginNodeVideo）。
+   * 按约定拼 PlumePluginVideo 取不到 → 重装失败。内容自报名字与期望名一致时必须认它。
+   */
+  it('约定名取不到时，认脚本新挂的、自报名字与期望一致的全局（video → PlumePluginNodeVideo）', async () => {
+    const { document, scripts } = fakeDocument()
+    const win: Record<string, unknown> = {}
+    const load = createUmdLoader({ document, win })
+    const p = load('http://h/video.js', undefined, 'video')
+    win[PLUGIN_GLOBAL_PREFIX + 'NodeVideo'] = { name: 'video', apply() {} }
+    scripts[0]!.fire()
+    await expect(p).resolves.toMatchObject({ name: 'video' })
+  })
+
+  it('新挂的全局名字不一致时仍然失败（不装错插件）', async () => {
+    const { document, scripts } = fakeDocument()
+    const win: Record<string, unknown> = {}
+    const load = createUmdLoader({ document, win })
+    const p = load('http://h/video.js', undefined, 'video')
+    win[PLUGIN_GLOBAL_PREFIX + 'AutoLayout'] = { name: 'auto-layout', apply() {} }
+    scripts[0]!.fire()
+    await expect(p).rejects.toThrow(/没找到名为「video」/)
+  })
 })
 
 describe('bustCache', () => {

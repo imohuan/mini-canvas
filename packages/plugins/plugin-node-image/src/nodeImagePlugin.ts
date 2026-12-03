@@ -9,7 +9,7 @@
  * - 方法惰性 `this.ctx.get('nodeStore'/'save')` 取现时服务；nodeStore/save 写进 `inject` 硬依赖（宿主恒在，无 PENDING）。
  * - `declare module` 给 `ctx.image` 加直访类型。
  *
- * 红线：只做最简 image（content 显示 data.imageUrl）。M6 复杂件（裁剪/蒙版/扩展/backend）不在此包。
+ * 红线：只做最简 image（content 显示 data.url）。M6 复杂件（裁剪/蒙版/扩展/backend）不在此包。
  */
 import {
   Service, type PluginModule, type Context, type ConfigSchema, bindTypeDefaultSize,
@@ -37,7 +37,7 @@ import {
 
 /** image 插件暴露给外部的服务形状（content/宿主经 ctx.get('image') 使用；形状不变，.vue 零改动） */
 export interface ImageNodeService {
-  /** 加一个显示指定图片的节点；imageUrl 可为 URL / dataURL / objectURL */
+  /** 加一个显示指定图片的节点；url 可为 URL / dataURL / objectURL */
   addImageNode(position: { x: number; y: number }, imageUrl: string): string
   /**
    * 加一个由**持久资源引用**承载的图片节点：只写 resourceId，不写显示地址。
@@ -89,10 +89,10 @@ export class ImageService extends Service implements ImageNodeService {
   /** 加一个 image 节点并写 imageUrl；返回短 id（统一走 graph 唯一写入口） */
   addImageNode(position: { x: number; y: number }, imageUrl: string): string {
     const doc = this.ctx.get('doc')
-    // 调用方给的是**资源引用**（res-…）时按引用建节点，不再把它当地址写进 imageUrl；
+    // 调用方给的是**资源引用**（res-…）时按引用建节点，不把它当地址写进 url；
     // 给的是真实地址（外链 / dataURL / 页面上可直接显示的地址）时保留旧行为。
     // TODO(media): `media.put` 落地后，这里改成先存字节再建节点，彻底不写地址。
-    const data = /^res-/.test(imageUrl) ? { resourceId: imageUrl } : imageUrl ? { imageUrl } : {}
+    const data = /^res-/.test(imageUrl) ? { resourceId: imageUrl } : imageUrl ? { url: imageUrl } : {}
     return doc.transaction('add-image-node', (tx) => tx.createNode('image', position, data))
   }
 
@@ -130,9 +130,9 @@ export class ImageService extends Service implements ImageNodeService {
     resourceId?: string,
   ): Promise<string> {
     if (!imageUrl) return this.addImageNode(position, '')
-    const playable = (await resolveImageSrc(this.ctx, { imageUrl })) || imageUrl
+    const playable = (await resolveImageSrc(this.ctx, { url: imageUrl })) || imageUrl
     const size = await readImageSize(playable).catch(() => null)
-    const data: Record<string, unknown> = { imageUrl, ...(resourceId ? { resourceId } : {}) }
+    const data: Record<string, unknown> = { url: imageUrl, ...(resourceId ? { resourceId } : {}) }
     if (name) data.imageName = name
     let card: { w: number; h: number } | undefined
     if (size && size.width > 0 && size.height > 0) {
@@ -374,9 +374,9 @@ export function apply(ctx: Context) {
        'over:inset': ImageOverlays,
     },
     create(position, extra) {
-      // extra 里带 imageUrl 时直接建出有图的节点（右键菜单 / 资产「添加到画布」/ command:create-node 都走这里）。
+      // extra 里带 url 时直接建出有图的节点（右键菜单 / 资产「添加到画布」/ command:create-node 都走这里）。
       // 之前忽略了 extra —— 于是这类调用建出来的是**空白图片节点**（用户实测报过）。
-      const url = (extra as { imageUrl?: unknown } | undefined)?.imageUrl
+      const url = (extra as { url?: unknown } | undefined)?.url
       return image.addImageNode(position, typeof url === 'string' ? url : '')
     },
   })

@@ -2,7 +2,7 @@
  * nodeFindFilter —— node-find 搜索/标签/类型元数据纯逻辑（零 Vue、零 DOM，可单测）。
  *
  * v2 数据说明：老版 NodeFindOverlay 依赖 data.nodeType + data.label；v2 节点类型在 node.type，
- * 展示文本分散在各节点 data（text 节点 data.text / image 节点 data.imageUrl / 自定义 data.label）。
+ * 展示文本分散在各节点 data（text 节点 data.text / 媒体节点 data.url / 自定义 data.label）。
  * 这里统一收口成"按 type 取中文名/颜色 + 按节点取展示首行文本"，供浮层与单测共用。
  */
 import type { CanvasNode } from '@plume-canvas/canvas-data'
@@ -29,7 +29,7 @@ export function typeMeta(type: string): { label: string; bg: string; fg: string 
   return TYPE_PRESETS[key] ?? TYPE_FALLBACK
 }
 
-/** 取节点展示首行文本：data.label > data.text 首行 > data.imageUrl 占位 > id */
+/** 取节点展示首行文本：data.label > data.text 首行 > data.url 占位 > id */
 export function nodeLabelText(node: Pick<CanvasNode, 'id' | 'data'>): string {
   const d = node.data ?? {}
   if (typeof d.label === 'string' && d.label.trim()) return d.label
@@ -37,7 +37,7 @@ export function nodeLabelText(node: Pick<CanvasNode, 'id' | 'data'>): string {
     const firstLine = d.text.split(String.fromCharCode(10))[0].trim()
     return firstLine || node.id
   }
-  if (typeof d.imageUrl === 'string' && d.imageUrl) return '图片节点'
+  if (typeof d.url === 'string' && d.url) return '媒体节点'
   return node.id
 }
 

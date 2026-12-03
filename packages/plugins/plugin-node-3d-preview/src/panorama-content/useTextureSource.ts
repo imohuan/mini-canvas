@@ -8,7 +8,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { createUpstreamCapability, type CanvasRenderContext, type UpstreamCapability } from '@plume-canvas/canvas-render'
 import { findUpstreamImageRef, resolveUpstreamImageFields, upstreamSourceFields } from '../textureSource'
-import { isDisplayUrl, resolveImageSrc } from '../imageRefs'
+import { resolveImageSrc } from '../imageRefs'
 import { buildUpstreamApiUrl, readUpstreamMediaPayload } from '../upstreamApi'
 import { SRGBColorSpace } from 'three'
 import type { PanoramaThreeState, Texture } from './threeState'
@@ -132,15 +132,9 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
     const token = ++textureSourceToken
     const d = data() ?? {}
     const ownData: Record<string, unknown> = {}
-    // 空串不收：`{resourceId: ''}` 会让下游按"有引用"走解析分支，反而丢掉旧 imageUrl。
+    // 空串不收：`{resourceId: ''}` 会让下游按"有引用"走解析分支，反而丢掉 `data.url`。
     if (typeof d.resourceId === 'string' && d.resourceId.trim()) ownData.resourceId = d.resourceId.trim()
-    if (typeof d.imageUrl === 'string' && d.imageUrl.trim()) ownData.imageUrl = d.imageUrl.trim()
-    // 旧存档里的全景图只写在 panoUrl（v1 遗物）：它可能是资源引用，也可能本身就是地址。
-    // 按形状分派，**不能**一律塞进 resourceId —— 塞错会让资源服务把一个地址当 ID 查、最后变空图。
-    if (typeof d.panoUrl === 'string' && d.panoUrl.trim() && !ownData.imageUrl) {
-      if (isDisplayUrl(d.panoUrl.trim())) ownData.imageUrl = d.panoUrl.trim()
-      else if (!ownData.resourceId) ownData.resourceId = d.panoUrl.trim()
-    }
+    if (typeof d.url === 'string' && d.url.trim()) ownData.url = d.url.trim()
     // 1) 新接口优先（用户配置了才请求）；2) 宿主 upstream 能力；3) 极简宿主按边扫描。
     //    三层都只交"引用/地址"，真正解析仍统一走 resolveImageSrc。
     let sourceData: Record<string, unknown> | undefined = (await fetchUpstreamFromApi()) ?? undefined
@@ -153,7 +147,7 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
         media = null
       }
       // 能力读不到（宿主未注册/旧宿主）时，仍按边读上游节点自己的字段：
-      // 新节点可能只写 resourceId，旧节点可能只有 imageUrl —— 两边都要算「有图」。
+      // 节点可能只写 resourceId、也可能只有 data.url —— 两边都要算「有图」。
       const legacy = findUpstreamImageRef(renderEdges.value, id, (nodeId) => {
         const n = renderNodes.value.find((item) => item.id === nodeId)
         return n?.data as Record<string, unknown> | undefined

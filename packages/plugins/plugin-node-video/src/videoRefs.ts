@@ -2,7 +2,7 @@
  * videoRefs —— video 节点“资源引用 → 可显示地址”的唯一解析处（纯逻辑，零 Vue / 零 DOM）。
  *
  * 目标形态：节点数据只保存持久资源引用 `resourceId`；显示地址现取、不写回 data。
- * 迁移期兼容：旧存档仍在 `videoUrl` 里放地址，回退分支只允许出现在本文件。
+ * 读 `data.url` / `resourceId`（用户 2026-12-02 统一字段）。
  */
 
 import { resolveMediaSrc } from '@plume-canvas/canvas-data'
@@ -29,32 +29,32 @@ export function videoResourcePort(ctx: ResourceResolverLike | undefined): VideoR
   return port && typeof port.resolve === 'function' ? port : undefined
 }
 
-/** 节点数据里与视频来源相关的两个字段（迁移期并存） */
+/** 节点数据里与视频来源相关的两个字段：`resourceId` 与 `url` */
 export interface VideoSourceFields {
-  /** 持久资源引用（目标形态） */
+  /** 持久资源引用 */
   resourceId: string
-  /** 显示地址（迁移期兼容字段） */
-  legacyUrl: string
+  /** 显示地址（`data.url`；用户 2026-12-02 统一） */
+  url: string
 }
 
-/** 读节点上的资源引用与旧地址；都不是字符串时给空串 */
+/** 读节点上的资源引用与显示地址；都不是字符串时给空串 */
 export function readVideoSourceFields(data: Record<string, unknown> | undefined): VideoSourceFields {
   const resourceId = typeof data?.resourceId === 'string' ? data.resourceId : ''
-  const legacyUrl = typeof data?.videoUrl === 'string' ? data.videoUrl : ''
-  return { resourceId, legacyUrl }
+  const url = typeof data?.url === 'string' ? data.url : ''
+  return { resourceId, url }
 }
 
 /**
  * 把节点数据换成“现在能直接给 <video src> 的地址”。
  *
- * 顺序：`resourceId` → 资源服务 resolve → 取不到时的**迁移期**回退 `videoUrl`。
+ * 顺序：`resourceId` → 资源服务 resolve → 取不到时回退 `data.url`。
  * 解析结果只用于本次渲染，调用方不得写回 data。
  */
 export async function resolveVideoSrc(
   ctx: ResourceResolverLike | undefined,
   data: Record<string, unknown> | undefined,
 ): Promise<string> {
-  // 统一实现（引用 → 资源服务 → 回退旧地址）在 canvas-data 的 resolveMediaSrc；这里只固定字段名。
-  return resolveMediaSrc(ctx, data, 'videoUrl')
+  // 统一实现（引用 → 资源服务 → 回退 data.url）在 canvas-data 的 resolveMediaSrc。
+  return resolveMediaSrc(ctx, data)
 }
 

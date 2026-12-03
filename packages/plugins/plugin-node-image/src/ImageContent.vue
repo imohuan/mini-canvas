@@ -37,15 +37,15 @@ const NodeEmptyState = useUiComponent('nodeEmptyState')
 
 /**
  * 图片地址：**优先按 resourceId 现取**（本地临时 objectURL / 云端资源路由），
- * 迁移期没有可用引用时才用旧 `imageUrl` 兜底。
+ * 没有可用引用时才用节点里的 `data.url`。
  *
  * 解析结果只放在本组件内存里，不写回 data —— 节点数据长期只保存 resourceId。
  */
 /**
- * 初值直接用旧地址：SSR / 首帧不能等异步 resolve，否则会闪一下空态。
- * 有 resourceId 时下面那次 resolve 回来再替换（旧地址只是过渡显示）。
+ * 初值直接用 `data.url`：SSR / 首帧不能等异步 resolve，否则会闪一下空态。
+ * 有 resourceId 时下面那次 resolve 回来再替换（地址只是过渡显示）。
  */
-const resolvedUrl = ref(readImageSourceFields(props.data).legacyUrl)
+const resolvedUrl = ref(readImageSourceFields(props.data).url)
 /** 作废标记：快速换图时，先发的 resolve 不许盖掉后发的 */
 let resolveToken = 0
 /** 节点上的引用与旧地址（同步可读，供空态判断） */
@@ -54,10 +54,10 @@ const sourceFields = computed(() => readImageSourceFields(props.data))
 async function refreshResolvedUrl(): Promise<void> {
   const token = ++resolveToken
   // 先回到“当前已知可用地址”，避免解析期间继续显示上一张图
-  resolvedUrl.value = sourceFields.value.legacyUrl
+  resolvedUrl.value = sourceFields.value.url
   const url = await resolveImageSrc(ctx, props.data)
   if (token !== resolveToken) return
-  resolvedUrl.value = url || sourceFields.value.legacyUrl
+  resolvedUrl.value = url || sourceFields.value.url
 }
 
 /**
@@ -69,7 +69,7 @@ async function refreshResolvedUrl(): Promise<void> {
  * 整屏图片的反复请求（用户 2026-11-26 截图：同一批图片几百次）。
  * 改成字符串签名后，内容没变就不触发。
  */
-const sourceKey = computed(() => sourceFields.value.resourceId + '|' + sourceFields.value.legacyUrl)
+const sourceKey = computed(() => sourceFields.value.resourceId + '|' + sourceFields.value.url)
 watch(sourceKey, refreshResolvedUrl, {
   immediate: true,
 })
@@ -337,7 +337,7 @@ watch(
  *
  * 实测（内置浏览器，8/8 稳定复现）：节点**挂载窗口内**发生的 store 写入会被丢掉 ——
  * 内核 data 与宿主渲染态都已经更新成 420×236，但已挂载的那个节点组件收到的 props.data
- * 仍是旧快照（只有 imageUrl/imageWidth/imageHeight，没有 cardWidth），于是卡片读不到尺寸、
+ * 仍是旧快照（只有 url/imageWidth/imageHeight，没有 cardWidth），于是卡片读不到尺寸、
  * 停在类型默认的 320×240，16:9 的图被硬塞进 4:3 卡片里左右各裁掉一截。
  * 对照实验：挂载**前**写（建节点时同一次 patch 带上）生效；挂载**后**写也生效；只有正好落在
  * 这次挂载窗口内的写入会丢。

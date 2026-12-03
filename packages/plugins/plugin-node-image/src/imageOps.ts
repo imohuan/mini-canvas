@@ -77,13 +77,13 @@ export interface ImageOpsContext {
    */
   persistImage?(blob: Blob): Promise<{ resourceId: string; url: string } | undefined>
   /**
-   * 持久引用 → 当前可显示地址（裁剪/旋转/扩展/下载都要拿真实像素，不能只靠旧 `imageUrl`）。
+   * 持久引用 → 当前可显示地址（裁剪/旋转/扩展/下载都要拿真实像素，不能只靠 `data.url`）。
    * 资源库不可用时返回 undefined —— 调用方放弃这次操作，不猜地址。
    */
   resolveRef?(ref: string): Promise<string | undefined>
   /**
    * 取“现在能真正读到像素”的地址：
-   * 旧 `imageUrl` 有就直接用；只有引用时交给资源服务 resolve；都拿不到返回 undefined。
+   * `data.url` 有就直接用；只有引用时交给资源服务 resolve；都拿不到返回 undefined。
    * 裁剪/旋转/扩展/下载只经这一个口径，不再各自判断字段。
    */
   displayUrlOf?(data: Record<string, unknown> | undefined): Promise<string | undefined>
@@ -243,7 +243,7 @@ export function createImageOps(svc: ServiceGetter): ImageOpsContext {
     },
     // 裁/转/扩/下载的取图口径：旧地址优先（可能还没迁移），否则按引用现取
     displayUrlOf: async (data) => {
-      const direct = typeof data?.imageUrl === 'string' ? data.imageUrl : ''
+      const direct = typeof data?.url === 'string' ? data.url : ''
       if (direct) return direct
       const ref = typeof data?.resourceId === 'string' ? data.resourceId : ''
       if (!ref) return undefined
@@ -270,7 +270,7 @@ export function createImageOps(svc: ServiceGetter): ImageOpsContext {
 
 /** 节点 data 里与图片相关的字段（读时统一收窄，避免到处 as number） */
 interface ImageData {
-  imageUrl?: string
+  url?: string
   imageName?: string
   imageWidth?: number
   imageHeight?: number
@@ -280,20 +280,18 @@ interface ImageData {
 /**
  * 写进节点 data 的图片来源字段（**唯一出口**）。
  *
- * 目标形态：只写 `resourceId`。
- * // 迁移期：旧渲染路径 / 旧存档仍读 `imageUrl`，因此这里同时写一份显示地址；
- * // 等内容组件全量走 resolve、旧存档下线后，删掉 imageUrl 这一行即可，不必逐处改调用方。
+ * 只写 `resourceId` 与显示地址 `url`（用户 2026-12-02 统一：不再有 imageUrl）。
  */
 export function imageSourceFields(resourceId: string, displayUrl?: string): Record<string, unknown> {
   const fields: Record<string, unknown> = { resourceId }
-  if (displayUrl) fields.imageUrl = displayUrl
+  if (displayUrl) fields.url = displayUrl
   return fields
 }
 
 function asImageData(data: Record<string, unknown> | undefined): ImageData {
   if (!data) return {}
   return {
-    imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : undefined,
+    url: typeof data.url === 'string' ? data.url : undefined,
     imageName: typeof data.imageName === 'string' ? data.imageName : undefined,
     imageWidth: typeof data.imageWidth === 'number' ? data.imageWidth : undefined,
     imageHeight: typeof data.imageHeight === 'number' ? data.imageHeight : undefined,
@@ -372,7 +370,7 @@ export async function cropImage(
   const current = ctx.read(nodeId)
   const data = asImageData(current)
   // 取图口径统一：有旧地址用它，只有引用时先 resolve —— 截图/后台建的节点只有 resourceId
-  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : data.imageUrl
+  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : data.url
   if (!sourceUrl) return false
   const pixels = toPixelRect(rect)
   if (pixels.width <= 0 || pixels.height <= 0) return false
@@ -413,7 +411,7 @@ export async function rotateImage(
   transform: ImageTransform = defaultTransform,
 ): Promise<boolean> {
   const current = ctx.read(nodeId)
-  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : asImageData(current).imageUrl
+  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : asImageData(current).url
   if (!sourceUrl) return false
   const result = await transform.rotateToBlob(sourceUrl, 90)
   if (!result) return false
@@ -442,7 +440,7 @@ export function downloadImageNode(
 ): Promise<boolean> {
   const data = asImageData(ctx.read(nodeId))
   return (async () => {
-    const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(ctx.read(nodeId)) : data.imageUrl
+    const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(ctx.read(nodeId)) : data.url
     if (!sourceUrl) return false
     return transform.downloadImage(sourceUrl, downloadFileName(data.imageName))
   })()
@@ -477,7 +475,7 @@ export async function paintImageNodes(
   if (!ctx.persistImage) return false
   if (!ctx.transaction) return false
   // 取原图地址（裁剪/扩展/下载同一条口径）
-  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : data.imageUrl
+  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : data.url
   if (!sourceUrl) return false
   // 没有笔迹就不生成（避免保存出一个全透明的空结果）
   const strokes = input.strokes
@@ -641,7 +639,7 @@ export async function expandImageNode(
   const current = ctx.read(nodeId)
   const data = asImageData(current)
   if (!data.imageWidth || !data.imageHeight) return false
-  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : data.imageUrl
+  const sourceUrl = ctx.displayUrlOf ? await ctx.displayUrlOf(current) : data.url
   if (!sourceUrl) return false
   // 没实际扩大（框仍包着原图尺寸）→ 不写库，避免一条什么都没改的历史
   if (!isExpandEffective(rect, data.imageWidth, data.imageHeight)) return false

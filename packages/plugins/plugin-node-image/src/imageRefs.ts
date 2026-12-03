@@ -5,8 +5,8 @@
  * - 节点数据只保存持久资源引用 `resourceId`；
  * - 显示地址每次现取（本地是临时 objectURL、云端是受控资源路由），**不写回 data**。
  *
- * 迁移期兼容：旧存档 / 旧写入方仍在 `imageUrl` 里放显示地址。
- * 回退分支集中在本文件（只此一处），组件不再各写一份 `imageUrl || ...`。
+ * 显示地址统一是 `data.url`（用户 2026-12-02：不再有 imageUrl）。
+ * 回退分支集中在本文件（只此一处），组件不再各写一份 `url || ...`。
  */
 
 import { resolveMediaSrc } from '@plume-canvas/canvas-data'
@@ -38,19 +38,20 @@ export function imageResourcePort(ctx: ResourceResolverLike | undefined): ImageR
   return port && typeof port.resolve === 'function' ? port : undefined
 }
 
-/** 节点数据里与图片来源相关的两个字段（迁移期并存） */
+/** 节点数据里与图片来源相关的两个字段：`resourceId` 与 `url` */
+/** 节点数据里与图片来源相关的两个字段（用户 2026-12-02 统一：地址一律是 `url`） */
 export interface ImageSourceFields {
-  /** 持久资源引用（目标形态，唯一应当长期保存的字段） */
+  /** 持久资源引用（唯一应当长期保存的字段） */
   resourceId: string
-  /** 显示地址（迁移期兼容字段；新写入不再只写它） */
-  legacyUrl: string
+  /** 显示地址（`data.url`） */
+  url: string
 }
 
-/** 读节点上的资源引用与旧地址；都不是字符串时给空串 */
+/** 读节点上的资源引用与显示地址；都不是字符串时给空串 */
 export function readImageSourceFields(data: Record<string, unknown> | undefined): ImageSourceFields {
   const resourceId = typeof data?.resourceId === 'string' ? data.resourceId : ''
-  const legacyUrl = typeof data?.imageUrl === 'string' ? data.imageUrl : ''
-  return { resourceId, legacyUrl }
+  const url = typeof data?.url === 'string' ? data.url : ''
+  return { resourceId, url }
 }
 
 /**
@@ -58,7 +59,7 @@ export function readImageSourceFields(data: Record<string, unknown> | undefined)
  *
  * 顺序：
  * 1. 有 `resourceId` → 交给资源服务 resolve；
- * 2. resolve 不出来（资源已删 / 极简宿主没有资源服务）→ 迁移期回退旧 `imageUrl`；
+ * 2. resolve 不出来（资源已删 / 极简宿主没有资源服务）→ 回退 `data.url`；
  * 3. 两者都没有 → 空串（组件显示空态）。
  *
  * 返回值只用于本次渲染，调用方不得写回 data ——“只存 ID”这条规矩靠这一点成立。
@@ -67,7 +68,7 @@ export async function resolveImageSrc(
   ctx: ResourceResolverLike | undefined,
   data: Record<string, unknown> | undefined,
 ): Promise<string> {
-  // 统一实现（引用 → 资源服务 → 回退旧地址）在 canvas-data 的 resolveMediaSrc，这里只固定字段名。
-  return resolveMediaSrc(ctx, data, 'imageUrl')
+  // 统一实现（引用 → 资源服务 → 回退 data.url）在 canvas-data 的 resolveMediaSrc。
+  return resolveMediaSrc(ctx, data)
 }
 

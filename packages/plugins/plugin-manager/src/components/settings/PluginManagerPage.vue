@@ -22,6 +22,7 @@ const {
   setShowLogView,
   npmQuery,
   npmSearching,
+  npmError,
   onNpmSearch,
   marketCards,
   visibleInstalledCards,
@@ -65,6 +66,7 @@ const {
       :select-tab="selectTab"
       :active-section="activeSection"
       :npm-searching="npmSearching"
+      :npm-error="npmError"
       :market-cards="marketCards"
       :visible-installed-cards="visibleInstalledCards"
       :show-log-view="showLogView"

@@ -17,9 +17,9 @@ const writes: Array<{ id: string; patch: { data: Record<string, unknown>; size?:
 
 /** 上游图片节点表：id → data（含卡片显示宽度） */
 const upstream: Record<string, Record<string, unknown>> = {
-  imgA: { imageUrl: 'a.png' },
-  imgB: { imageUrl: 'b.png' },
-  noSize: { imageUrl: 'c.png' },
+  imgA: { url: 'a.png' },
+  imgB: { url: 'b.png' },
+  noSize: { url: 'c.png' },
 }
 
 /** 每个节点自己的尺寸（尺寸唯一来源 = node.size；测试里按 id 模拟） */

@@ -118,6 +118,20 @@ export function createUmdLoader(opts: {
             if (accept(pickPluginModule(opts.win[guess]))) return
           }
         }
+        /**
+         * ①.6 约定名取不到时，看脚本**这次新挂**的全局：只要它自报的名字与期望一致就认。
+         *
+         * 为什么需要（2026-12-02 实测）：热重载上报的是运行时名 `video`，而产物全局名是
+         * `PlumePluginNodeVideo`（名字来自包目录，不是运行时名）。按约定拼 `PlumePluginVideo`
+         * 永远取不到 → 重装直接报「没找到名为 video 的插件模块」。
+         * 只认**新增**的全局、且必须名字一致 —— 仍然不会挑到别的插件。
+         */
+        if (expectedName) {
+          const added = Object.keys(opts.win).filter((k) => !before.has(k) && k.startsWith(PLUGIN_GLOBAL_PREFIX))
+          for (const key of added) {
+            if (accept(pickPluginModule(opts.win[key]))) return
+          }
+        }
         // 给了名字期望时，后面的"猜"全部不做：宁可直接失败，也不能装错插件
         if (expectedName) {
           reject(new Error(

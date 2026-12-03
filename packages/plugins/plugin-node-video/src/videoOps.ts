@@ -26,6 +26,7 @@ import {
 import { downloadFileName, frameFileName } from './videoNodeData'
 import { readVideoFitLimits, videoCardSizePatch, type VideoFitLimits } from './videoFit'
 import { clampClipRange, MIN_CLIP_DURATION } from './videoClip'
+import { resolveVideoSrc } from './videoRefs'
 import { mediaCapabilityOf, placeAdjacent, toPixelRect, type Rect } from '@plume-canvas/canvas-render'
 import type { Services } from '@plume-canvas/plugin-sdk'
 
@@ -62,6 +63,13 @@ export interface VideoOpsContext {
   createNode?(type: string, position: { x: number; y: number }, data: Record<string, unknown>): string | null
   /** 某类型是否已注册（截图要建 image 节点，而图片插件可能没装）；未注入返回 true */
   hasType?(type: string): boolean
+  /**
+   * 节点 data → 现在能真正解码 / 下载的地址。
+   *
+   * 节点只存持久引用 `resourceId`（没有 `data.url`）时，必须交给资源服务解析；
+   * 不注入时调用方只能用 `data.url`（极简宿主 / 单测桩）。
+   */
+  resolveSrc?(data: Record<string, unknown>): Promise<string>
   /**
    * 图片节点插件公开的“按资源引用建节点”入口。
    *
@@ -331,6 +339,8 @@ export function createVideoOps(svc: ServiceGetter): VideoOpsContext {
     // 上限解析只有一份实现（videoFit.readVideoFitLimits）：不在这里再抄一遍"读配置 + 回落"的兜底
     fitLimits: () => readVideoFitLimits(svc),
     hasType: (type) => (doc() ? doc()!.types.has(type) : true),
+    // 引用 → 当前可解码地址（与内容组件 useVideoSource 同一条 resolveMediaSrc）
+    resolveSrc: (data) => resolveVideoSrc(svc as never, data),
     nodePosition: (nodeId) => doc()?.getNode(nodeId)?.position ?? null,
     listNodes: () => (doc()?.getNodes() ?? []).map((n) => ({
       id: n.id,
@@ -413,7 +423,7 @@ export function createVideoOps(svc: ServiceGetter): VideoOpsContext {
 
 /** 节点 data 里与视频相关的字段（读时统一收窄，避免到处 as number） */
 interface VideoData {
-  videoUrl?: string
+  url?: string
   videoName?: string
   videoWidth?: number
   videoHeight?: number
@@ -428,7 +438,7 @@ function asVideoData(data: Record<string, unknown> | undefined): VideoData {
   const validRect =
     rect && Number.isFinite(rect.x) && Number.isFinite(rect.y) && rect.width > 0 && rect.height > 0 ? rect : undefined
   return {
-    videoUrl: typeof data.videoUrl === 'string' ? data.videoUrl : undefined,
+    url: typeof data.url === 'string' ? data.url : undefined,
     videoName: typeof data.videoName === 'string' ? data.videoName : undefined,
     videoWidth: typeof data.videoWidth === 'number' ? data.videoWidth : undefined,
     videoHeight: typeof data.videoHeight === 'number' ? data.videoHeight : undefined,
@@ -499,7 +509,7 @@ export async function loadVideo(
   if (!url || !ctx.read(nodeId)) return false
   const meta = await transform.readMeta(url)
   const patch: Record<string, unknown> = {
-    videoUrl: url,
+    url,
     ...(extra ?? {}),
   }
   if (metaIn?.name) patch.videoName = metaIn.name
@@ -594,7 +604,7 @@ export function cropVideo(ctx: VideoOpsContext, nodeId: string, rect: Rect): boo
  * 与 cropVideo 的区别：这不是"记一个框靠 CSS 取景"，而是**换掉节点指向的视频文件**。
  */
 export interface RealCropResult {
-  /** 新视频的同源地址（写进 videoUrl） */
+  /** 新视频的同源地址（写进 `url`） */
   url: string
   /** 新视频的持久引用（可写进 resourceId；没有就保留旧引用） */
   resourceId?: string
@@ -622,7 +632,7 @@ export function createRealCropNode(ctx: VideoOpsContext, nodeId: string, result:
   const label = nextVideoCropLabel((ctx.listNodes?.() ?? []).map((n) => ({ type: n.type, data: n.data })))
   const data: Record<string, unknown> = {
     label,
-    videoUrl: result.url,
+    url: result.url,
     videoName: label,
     videoWidth: result.width,
     videoHeight: result.height,
@@ -683,7 +693,7 @@ export function clipVideo(
 ): boolean {
   const current = ctx.read(nodeId)
   const data = asVideoData(current)
-  if (!current || !data.videoUrl) return false
+  if (!current || !data.url) return false
   const range = clampClipRange({ start, end, duration: data.videoDuration ?? 0, minDuration })
   ctx.write(nodeId, { ...current, clipStart: range.start, clipEnd: range.end })
   return true
@@ -694,7 +704,7 @@ export function clipVideo(
  * 画面尺寸沿用源视频（切时间不改宽高），所以这里不带 width/height。
  */
 export interface RealClipResult {
-  /** 新视频的同源地址（写进 videoUrl） */
+  /** 新视频的同源地址（写进 `url`） */
   url: string
   /** 新视频的持久引用（可写进 resourceId；没有就保留旧引用） */
   resourceId?: string
@@ -726,7 +736,7 @@ export function createRealClipNode(ctx: VideoOpsContext, nodeId: string, result:
   const label = nextVideoClipLabel((ctx.listNodes?.() ?? []).map((n) => ({ type: n.type, data: n.data })))
   const data: Record<string, unknown> = {
     label,
-    videoUrl: result.url,
+    url: result.url,
     videoName: label,
     videoDuration: result.duration,
     ...(width > 0 && height > 0 ? { videoWidth: width, videoHeight: height } : {}),
@@ -849,14 +859,19 @@ export async function captureFrameNode(
   at: number,
   transform: VideoTransform = defaultTransform,
 ): Promise<string | null> {
-  const data = asVideoData(ctx.read(nodeId))
-  if (!data.videoUrl) return null
+  const raw = ctx.read(nodeId)
+  if (!raw) return null
+  const data = asVideoData(raw)
   // 截图产出的是 image 节点：必须由图片插件自己建（它才知道自己的字段）。
   // 图片插件没装 → 明确失败，绝不替它写 data（那会变成孤儿类型 / 无人认领的字段）。
   if (!ctx.addImageNodeFromResource) return null
   // 二次保险：服务在、类型却没注册（热卸中间态）也不建 —— 建出来没人渲染。
   if (ctx.hasType && !ctx.hasType('image')) return null
-  const frame = await transform.captureFrame(data.videoUrl, at, data.cropRect ?? null)
+  // 画布里的视频节点只存持久引用 resourceId：必须先解析成可解码地址再截帧，
+  // 只看 data.url 会在「有引用、没地址」时直接返回 null（用户 2026-12-02 报的点了没反应）。
+  const url = (await ctx.resolveSrc?.(raw)) || data.url || ''
+  if (!url) return null
+  const frame = await transform.captureFrame(url, at, data.cropRect ?? null)
   if (!frame) return null
 
   // 截图是**新的一张图**：字节存进资源库（本地进库 / 云端进文件夹），节点里只留引用。
@@ -888,14 +903,18 @@ export async function captureFrameNode(
 }
 
 /** 下载视频（文件名按 downloadFileName 清洗）；非浏览器环境返回 false */
-export function downloadVideoNode(
+export async function downloadVideoNode(
   ctx: VideoOpsContext,
   nodeId: string,
   transform: VideoTransform = defaultTransform,
-): boolean {
-  const data = asVideoData(ctx.read(nodeId))
-  if (!data.videoUrl) return false
-  return transform.download(data.videoUrl, downloadFileName(data.videoName))
+): Promise<boolean> {
+  const raw = ctx.read(nodeId)
+  if (!raw) return false
+  const data = asVideoData(raw)
+  // 与截图同一条：只存引用时先解析，不能因为缺 data.url 就什么都不做
+  const url = (await ctx.resolveSrc?.(raw)) || data.url || ''
+  if (!url) return false
+  return transform.download(url, downloadFileName(data.videoName))
 }
 
 /** 状态栏文案（名字 / 尺寸·时长·大小）——组件直接用，避免文案散在模板里 */

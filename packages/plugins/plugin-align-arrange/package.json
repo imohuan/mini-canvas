@@ -1,13 +1,16 @@
 {
   "name": "@plume-canvas/plugin-align-arrange",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "plume": {
     "title": "对齐排列",
     "description": "对齐 / 等距 / Ctrl+方向键紧凑排列",
     "pluginName": "align-arrange",
-    "installable": true
+    "installable": true,
+    "web": {
+      "entry": "dist/plugin-align-arrange.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

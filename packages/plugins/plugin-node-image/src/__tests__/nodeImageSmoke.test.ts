@@ -87,7 +87,7 @@ describe('node-image 装配 smoke', () => {
     expect(id).toBeTruthy()
     const node = ctx.get<DocService>('doc').getNode(id!)!
     expect(node.data.resourceId).toBe('res-42')
-    expect(node.data.imageUrl).toBeUndefined()
+    expect(node.data.url).toBeUndefined()
     ctx.stop()
   })
 
@@ -127,7 +127,7 @@ describe('node-image 装配 smoke', () => {
     })
     const data = ctx.get<DocService>('doc').getNode(id)!.data
     expect(data.resourceId).toBe('res-42')
-    expect(data.imageUrl).toBeUndefined()
+    expect(data.url).toBeUndefined()
     expect(data.imageName).toBe('截图.png')
     expect(data.imageWidth).toBe(640)
     expect(data.imageHeight).toBe(360)

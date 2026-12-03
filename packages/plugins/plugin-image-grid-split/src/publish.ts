@@ -285,10 +285,10 @@ export function finishSplitPublish(deps: FinishPublishDeps, nodeId: string, ok: 
   if (deps.toolbar?.exit) deps.toolbar.exit(nodeId)
 }
 
-/** 解析原图地址：resourceId → resources.resolve，迁移期回退 imageUrl */
+/** 解析原图地址：resourceId → resources.resolve，取不到用 `data.url` 兜底 */
 async function resolveSourceUrl(deps: PublishDeps, data: Record<string, unknown> | undefined): Promise<string> {
   const resourceId = typeof data?.resourceId === 'string' ? data.resourceId : ''
-  const legacyUrl = typeof data?.imageUrl === 'string' ? data.imageUrl : ''
+  const legacyUrl = typeof data?.url === 'string' ? data.url : ''
   if (!resourceId) return legacyUrl
   const resolved = await deps.resolveRef(resourceId)
   return resolved || legacyUrl

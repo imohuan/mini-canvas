@@ -18,6 +18,7 @@
  * 数据源是工具输出的 JSON 文本（cloud-server 的 MCP 工具全部 `toText({...})` 返回 JSON）。
  */
 import { toolSources, sourceLabel } from './webSources.js'
+import { mediaKindOfName } from '@plume-canvas/canvas-data'
 
 /** 卡片里一行的图标语义（组件映射到具体图标组件） */
 export type CardIcon = 'canvas' | 'node' | 'image' | 'video' | 'audio' | 'text' | 'group' | 'job' | 'action' | 'file'
@@ -165,7 +166,7 @@ function resName(ref: unknown): string {
  * 资源引用 → 浏览器可取的展示地址：已是完整地址（http/https/data:/ 开头）就原样用。
  *
  * 为什么需要它（用户 2026-10-08 报的「工具卡里的图片经常裂图」）：
- *   canvas_get 的节点 imageUrl 可能是**资产地址**（/api/assets/files/<hash>.jpeg）。
+ *   canvas_get 的节点 url 可能是**资产地址**（/api/assets/files/<hash>.jpeg）。
  *   早先 resUrl 无视这一点，直接拼 /api/canvases/<id>/resources/ + 它 → 双拼 404 裂图。
  *   现在统一走这里：完整地址原样、裸文件名才拼画布资源路由。
  */
@@ -426,14 +427,15 @@ export function toolView(name: string, argsText: string | undefined, outputText:
       const pos = node.position as Record<string, unknown> | undefined
       const posText = pos ? '(' + String(pos.x ?? 0) + ', ' + String(pos.y ?? 0) + ')' : ''
       // 图片节点带资源引用：出缩略图（卡片的核心信息）。
-      // 只认图片地址（用户口径 2026-10-08）：早先把 videoUrl / audioUrl 也塞进 <img> ——
-      // 视频 / 音频节点必然裂图；节点行本身有类型图标，不预告览不丢核心信息。
-      const ref = String(d.imageUrl || d.panoUrl || '')
+      // 只认图片地址（用户口径 2026-10-08）：视频 / 音频地址塞进 <img> 必然裂图。
+      // 用户 2026-12-02：媒体地址统一 `url`，按后缀判是不是图。
+      const rawUrl = String(d.url || '')
+      const ref = mediaKindOfName(rawUrl) === 'image' || !rawUrl ? rawUrl : ''
       const neighbors = Array.isArray(data.neighbors) ? (data.neighbors as Array<Record<string, unknown>>) : []
       // 紧凑两行（用户口径 2026-10-08）：标记 = 「名字 · #id」；内容行 = 一枚 40px 缩略图
       // + 尺寸/坐标 + 「相邻 N 个」（与 demo 一致）
       const sizeBits = [
-        d.imageWidth && d.imageHeight ? String(d.imageWidth) + '×' + String(d.imageHeight) : '',
+        d.width && d.height ? String(d.width) + '×' + String(d.height) : '',
         posText,
       ].filter(Boolean)
       const v = card('节点详情', [{

@@ -12,9 +12,9 @@ import {
 
 const getData = (id: string): Record<string, unknown> | undefined =>
   ({
-    a: { imageUrl: 'a.png' },
-    b: { imageUrl: 'b.png' },
-    c: { imageUrl: 'c.png' },
+    a: { url: 'a.png' },
+    b: { url: 'b.png' },
+    c: { url: 'c.png' },
     none: {},
   })[id]
 
@@ -88,7 +88,7 @@ describe('resolveCompareEntries', () => {
   })
 
   it('两个上游用同一张图时仍是两条独立记录（不会被去重或认错）', () => {
-    const sameData = (id: string) => ({ imageUrl: id === 'x' || id === 'y' ? 'same.png' : undefined })
+    const sameData = (id: string) => ({ url: id === 'x' || id === 'y' ? 'same.png' : undefined })
     const edges = [
       { id: 'e1', source: 'x', target: 'me' },
       { id: 'e2', source: 'y', target: 'me' },

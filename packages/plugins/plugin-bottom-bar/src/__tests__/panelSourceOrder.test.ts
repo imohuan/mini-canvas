@@ -10,16 +10,16 @@
  *   之间仍保持连线先后（稳定排序，不会把新连进来的素材插到中间乱跳）；
  * - **引用名 = 类型 + 数组位置**（用户 2026-11-09 纠正）：平台只认 resources 的顺序，
  *   节点名（「图片 11」）对它没有意义；拖拽后引用名跟着位置重排。
- * - **类型以节点自己的 type 为准**：视频常带封面图（imageUrl），不能被它抢成图片。
+ * - **类型以节点自己的 type 为准**：视频常带封面图（同一个 data.url），不能被它抢成图片。
  */
 import { describe, expect, it } from 'vitest'
 import { collectUpstreamMaterials, materialCards, nextRefOrder, previewListFor, resolveMaterialUrls } from '../panelSource'
 
 /** 三个图片节点（连谁进来只看边；这里给最小可判定形状） */
 const nodes: Record<string, { type: string; data: Record<string, unknown> }> = {
-  a: { type: 'image', data: { imageUrl: 'https://x/a.png' } },
-  b: { type: 'image', data: { imageUrl: 'https://x/b.png' } },
-  c: { type: 'image', data: { imageUrl: 'https://x/c.png' } },
+  a: { type: 'image', data: { url: 'https://x/a.png' } },
+  b: { type: 'image', data: { url: 'https://x/b.png' } },
+  c: { type: 'image', data: { url: 'https://x/c.png' } },
 }
 const getNode = (id: string) => nodes[id]
 
@@ -40,9 +40,9 @@ describe('collectUpstreamMaterials：素材顺序', () => {
 
   it('给了顺序 → 按顺序排；引用名跟着数组位置重排', () => {
     const named = (id: string) =>
-      id === 'a' ? { type: 'image', data: { label: '天空之城', imageUrl: 'https://x/a.png' } }
-      : id === 'b' ? { type: 'image', data: { label: '雨声', imageUrl: 'https://x/b.png' } }
-      : { type: 'image', data: { label: '封面', imageUrl: 'https://x/c.png' } }
+      id === 'a' ? { type: 'image', data: { label: '天空之城', url: 'https://x/a.png' } }
+      : id === 'b' ? { type: 'image', data: { label: '雨声', url: 'https://x/b.png' } }
+      : { type: 'image', data: { label: '封面', url: 'https://x/c.png' } }
     const m = collectUpstreamMaterials(edges, 't', named, ['c', 'a', 'b'])
     expect(m.map((x) => x.id)).toEqual(['c', 'a', 'b'])
     // 拖拽后第一个位置叫「图片1」——名字就是位置，不跟着节点名走
@@ -53,8 +53,8 @@ describe('collectUpstreamMaterials：素材顺序', () => {
 
   it('拖拽只改顺序：引用名跟着位置变，节点 id 不变', () => {
     const named = (id: string) =>
-      id === 'a' ? { type: 'image', data: { label: '天空之城', imageUrl: 'https://x/a.png' } }
-      : { type: 'image', data: { label: '雨声', imageUrl: 'https://x/' + id + '.png' } }
+      id === 'a' ? { type: 'image', data: { label: '天空之城', url: 'https://x/a.png' } }
+      : { type: 'image', data: { label: '雨声', url: 'https://x/' + id + '.png' } }
     const before = collectUpstreamMaterials(edges, 't', named)
     const after = collectUpstreamMaterials(edges, 't', named, ['c', 'b', 'a'])
     expect(before.map((m) => m.refName)).toEqual(['图片1', '图片2', '图片3'])
@@ -65,20 +65,20 @@ describe('collectUpstreamMaterials：素材顺序', () => {
 
   it('节点名称留给显示用（name），引用名仍是类型+位置', () => {
     const g = (id: string) =>
-      id === 'a' ? { type: 'image', data: { label: '天空之城', imageName: 'x.png', imageUrl: 'https://x/a.png' } } : undefined
+      id === 'a' ? { type: 'image', data: { label: '天空之城', imageName: 'x.png', url: 'https://x/a.png' } } : undefined
     const m = collectUpstreamMaterials([{ source: 'a', target: 't' }], 't', g)
     expect(m[0].refName).toBe('图片1')
     expect(m[0].name).toBe('天空之城')
   })
 
   /**
-   * 用户 2026-11-09 报的真实 bug：视频节点自带封面图（imageUrl），
-   * 旧实现先看 imageUrl，于是视频在提示词里被写成「图片N」。
-   * 类型必须以节点自己的 type 为准。
+   * 用户 2026-11-09 报的真实 bug：视频节点自带封面图，旧实现先看封面，
+   * 于是视频在提示词里被写成「图片N」。类型必须以节点自己的 type 为准。
+   * 用户 2026-12-02：地址统一 `url`，类型只看节点 type / 后缀。
    */
-  it('视频节点带封面图也仍是视频（不能被 imageUrl 抢走类型）', () => {
+  it('视频节点仍按节点类型认成视频', () => {
     const g = (id: string) =>
-      id === 'v' ? { type: 'video', data: { label: '视频 2', videoUrl: 'https://x/v.mp4', imageUrl: 'https://x/poster.png' } } : undefined
+      id === 'v' ? { type: 'video', data: { label: '视频 2', url: 'https://x/v.mp4' } } : undefined
     const m = collectUpstreamMaterials([{ source: 'v', target: 't' }], 't', g)
     expect(m).toHaveLength(1)
     expect(m[0].kind).toBe('video')
@@ -88,8 +88,8 @@ describe('collectUpstreamMaterials：素材顺序', () => {
 
   it('音频 / 图片同样按节点类型认，不被别的媒体字段抢走', () => {
     const g = (id: string) =>
-      id === 'a' ? { type: 'audio', data: { label: '音频 3', audioUrl: 'https://x/a.mp3', imageUrl: 'https://x/wave.png' } }
-      : id === 'i' ? { type: 'image', data: { label: '图片 11', imageUrl: 'https://x/i.png', videoUrl: 'https://x/loop.mp4' } }
+      id === 'a' ? { type: 'audio', data: { label: '音频 3', url: 'https://x/a.mp3' } }
+      : id === 'i' ? { type: 'image', data: { label: '图片 11', url: 'https://x/i.png' } }
       : undefined
     const m = collectUpstreamMaterials(
       [
@@ -161,7 +161,7 @@ describe('nextRefOrder：拖拽后该写什么（写盘与否由调用方决定�
   /**
    * 新节点只写 resourceId（视频截图 / 生成结果 / 云端回写都是这条形态）。
    *
-   * 以前这里只认 imageUrl/videoUrl/audioUrl，于是「只有引用」的图片连到底栏后
+   * 以前这里只认按类型分开的地址字段，于是「只有引用」的图片连到底栏后
    * 卡片、@ 引用、发给模型的上游素材全都消失 —— 用户看到的是「连了线却什么都没有」。
    */
   it('★ 只有 resourceId 的图片/视频/音频也要收（按节点类型认 kind）', () => {
@@ -190,7 +190,7 @@ describe('nextRefOrder：拖拽后该写什么（写盘与否由调用方决定�
 
   it('旧地址优先于引用（同一节点两者都有时，不重复解析、不换身份）', () => {
     const g = (id: string) =>
-      id === 'b' ? { type: 'image', data: { resourceId: 'res-1', imageUrl: 'https://x/b.png' } } : nodes[id]
+      id === 'b' ? { type: 'image', data: { resourceId: 'res-1', url: 'https://x/b.png' } } : nodes[id]
     const m = collectUpstreamMaterials([{ source: 'b', target: 't' }], 't', g)
     expect(m).toHaveLength(1)
     expect(m[0]).toMatchObject({ kind: 'image', url: 'https://x/b.png' })

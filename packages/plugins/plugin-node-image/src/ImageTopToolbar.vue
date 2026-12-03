@@ -27,8 +27,8 @@ const DropdownMenuTrigger = useUiComponent('DropdownMenuTrigger')
 const selected = useSoleNodeSelected(props.id)
 
 const hasImage = computed(() => {
-  const { resourceId, legacyUrl } = readImageSourceFields(props.data)
-  return resourceId !== '' || legacyUrl !== ''
+  const { resourceId, url } = readImageSourceFields(props.data)
+  return resourceId !== '' || url !== ''
 })
 /** 裁剪中：入口按钮隐藏，避免重复进入 */
 const cropping = computed(() => isCropping(props.id))

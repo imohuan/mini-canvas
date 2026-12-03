@@ -20,7 +20,7 @@ function specOf(nodeType: 'image' | 'audio' | 'text', data: Record<string, unkno
 
 describe('标签左侧：图标是底图，图片只是叠加层', () => {
   it('图片节点：第一颗是类型图标，第二颗才是缩略图', () => {
-    const children = specOf('image', { imageUrl: 'https://x/a.png' })
+    const children = specOf('image', { url: 'https://x/a.png' })
     expect((children[0][1] as Record<string, string>).class).toBe('resource-chip-icon')
     expect((children[0][1] as Record<string, string>)['data-icon']).toBe('image')
     expect(children[1][0]).toBe('img')
@@ -34,7 +34,7 @@ describe('标签左侧：图标是底图，图片只是叠加层', () => {
   })
 
   it('音频节点：只有图标（mp3 不能当图片画）', () => {
-    const children = specOf('audio', { audioUrl: 'https://x/a.mp3' })
+    const children = specOf('audio', { url: 'https://x/a.mp3' })
     expect((children[0][1] as Record<string, string>)['data-icon']).toBe('audio')
     expect(children.some((c) => c[0] === 'img')).toBe(false)
   })

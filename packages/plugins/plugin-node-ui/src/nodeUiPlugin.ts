@@ -56,7 +56,7 @@ export const UI_DATA_KEYS = {
    * 它决定**右侧有没有输出口**、能连到哪些下游 —— 不是按类型写死的（用户 2026-11-17）：
    * 同一个可视化节点这次算音频、下次画图片，改这一项就行。空 / 不认识的词 = 没有输出口。
    */
-  outputType: 'uiOutputType',
+  outputType: 'outputType',
   /** 写入时间（展示"什么时候画的"） */
   at: 'uiGeneratedAt',
   /** 是谁写的（'agent' / 'mcp' / 'user'，排查用） */
@@ -221,7 +221,7 @@ export function apply(ctx: Context) {
     resizable: true,
     // 输入口收一切素材（文本/图片/视频/音频都能连进来当数据源）。
     //
-    // 输出口**不按类型写死**：由每个节点自己的 data.uiOutputType 决定（用户 2026-11-17）。
+    // 输出口**不按类型写死**：由每个节点自己的 data.outputType 决定（用户 2026-11-17）。
     // 同一个可视化节点，这次算出一段 mp3、下次画一张图 —— 端口跟着节点数据走：
     //   · outputsFromData 返回空 = 这个节点没有输出口（右侧不画口、不许连出）；
     //   · 返回对应类型 = 有口，且只能连到收这种类型的下游。
@@ -240,13 +240,13 @@ export function apply(ctx: Context) {
       text: { kind: 'text', valueField: 'text' },
     },
     // 对外产出：让下游（`upstream.media(...)` / `upstream.ofType(...)`）真的读得到这里的产物。
-    // 槽按类型分开声明：只有当前 uiOutputType 对应的那一槽会命中 —— 文本读 data.text，
-    // 其它读 uiOutputUrl（产物地址）。没有输出类型时整表为空（下游什么都没读到）。
+    // 槽按类型分开声明：只有当前 outputType 对应的那一槽会命中 —— 文本读 data.text，
+    // 其它读 data.url（产物地址）。没有输出类型时整表为空（下游什么都没读到）。
     producesFromData: (data) => {
       const kind = resolveOutputType(data)
       if (!kind) return {}
       if (kind === 'text') return { text: { kind: 'text', valueField: 'text' } }
-      return { [kind]: { kind, externalUrlField: 'uiOutputUrl' } }
+      return { [kind]: { kind, externalUrlField: 'url' } }
     },
     in: UiContent,
     /**
@@ -408,7 +408,7 @@ export function buildNodeContext(ctx: Context, nodeId: string): {
     if (!src) continue
     seen.add(e.source)
     const d = (src.data ?? {}) as Record<string, unknown>
-    const url = [d.imageUrl, d.videoUrl, d.audioUrl, d.panoUrl].find((u): u is string => typeof u === 'string' && !!u)
+    const url = typeof d.url === 'string' && d.url ? d.url : undefined
     // 新节点只写 resourceId：没有地址时也要把引用带上，否则 Agent 以为"没连素材"
     const resourceId = typeof d.resourceId === 'string' && d.resourceId ? d.resourceId : undefined
     const text = typeof d.text === 'string' ? d.text : undefined

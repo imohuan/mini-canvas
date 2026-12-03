@@ -115,7 +115,7 @@ export function createAudioOps(svc: ServiceGetter): AudioOpsContext {
 
 /** 节点 data 里与音频相关的字段（读时统一收窄，避免到处 as string / as number） */
 interface AudioData {
-  audioUrl?: string
+  url?: string
   audioName?: string
   audioDuration?: number
   audioWaveform?: number[]
@@ -124,7 +124,7 @@ interface AudioData {
 function asAudioData(data: Record<string, unknown> | undefined): AudioData {
   if (!data) return {}
   return {
-    audioUrl: typeof data.audioUrl === 'string' && data.audioUrl ? data.audioUrl : undefined,
+    url: typeof data.url === 'string' && data.url ? data.url : undefined,
     audioName: typeof data.audioName === 'string' ? data.audioName : undefined,
     audioDuration:
       typeof data.audioDuration === 'number' && Number.isFinite(data.audioDuration) && data.audioDuration > 0
@@ -179,7 +179,7 @@ export async function loadAudio(
   const current = ops.read(nodeId)
   if (!current || !url) return false
   const { peaks, duration } = await resolveWaveform(url, transform)
-  const patch: Record<string, unknown> = { audioUrl: url }
+  const patch: Record<string, unknown> = { url }
   const name = typeof metaIn?.name === 'string' && metaIn.name ? metaIn.name : undefined
   if (name) patch.audioName = name
   if (duration > 0) patch.audioDuration = duration
@@ -244,14 +244,14 @@ export async function ensureAudioMeta(
   transform: AudioTransform = defaultTransform,
 ): Promise<boolean> {
   const data = asAudioData(ops.read(nodeId))
-  if (!data.audioUrl) return false
+  if (!data.url) return false
   // 波形与时长都在 → 真正的零开销路径（不解码、不写库）
   if (data.audioWaveform && data.audioDuration) return false
-  const inspected = await transform.analyze(data.audioUrl, WAVEFORM_BUCKETS)
+  const inspected = await transform.analyze(data.url, WAVEFORM_BUCKETS)
   const peaks = usablePeaks(inspected)
   const duration = usableDuration(inspected)
   // 已有真波形而这次分析失败 → 保留原波形（回落波形只用于"本来就没波形"的场合）
-  if (peaks || !data.audioWaveform) ops.writeRuntime(nodeId, { audioWaveform: peaks ?? fallbackWaveform(data.audioUrl) })
+  if (peaks || !data.audioWaveform) ops.writeRuntime(nodeId, { audioWaveform: peaks ?? fallbackWaveform(data.url) })
   // 时长是**作品属性**（进历史），但这里只是"补一个之前没记下来的数"；已有就别动，
   // 免得一次缓存补写把用户的撤销栈顶掉。
   if (duration !== null && !data.audioDuration) ops.write(nodeId, { audioDuration: duration })
@@ -268,8 +268,8 @@ export async function reanalyzeAudio(
   transform: AudioTransform = defaultTransform,
 ): Promise<boolean> {
   const data = asAudioData(ops.read(nodeId))
-  if (!data.audioUrl) return false
-  const { peaks, duration } = await resolveWaveform(data.audioUrl, transform)
+  if (!data.url) return false
+  const { peaks, duration } = await resolveWaveform(data.url, transform)
   ops.writeRuntime(nodeId, { audioWaveform: peaks })
   // 拿不到时长就**不写**（不把节点上已有的好数据抹成 0）
   if (duration > 0) ops.write(nodeId, { audioDuration: duration })
@@ -283,8 +283,8 @@ export function downloadAudioNode(
   transform: AudioTransform = defaultTransform,
 ): boolean {
   const data = asAudioData(ops.read(nodeId))
-  if (!data.audioUrl) return false
-  return transform.download(data.audioUrl, data.audioName || 'audio')
+  if (!data.url) return false
+  return transform.download(data.url, data.audioName || 'audio')
 }
 
 /** 状态栏/无障碍用的摘要文案（名字 / 时长）——组件直接用，避免文案散在模板里 */

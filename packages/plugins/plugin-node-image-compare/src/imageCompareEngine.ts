@@ -32,7 +32,7 @@ export interface CompareEdge {
 
 /** 一条入边的解析结果：贴哪张图 + 来自哪个上游节点 */
 export interface CompareEntry {
-  /** 上游节点 data.imageUrl（迁移期旧字段；新节点只有 resourceId） */
+  /** 上游节点 data.url（显示地址；也可能只有 resourceId） */
   url: string
   /** 上游节点 data.resourceId（目标形态：节点只保存持久引用） */
   resourceId: string
@@ -48,7 +48,7 @@ export interface ComparePair {
 
 /**
  * 按"连线先后"取出连到 targetId 的前两张图地址。
- * 只认可作为图片的边（上游节点 data.imageUrl 非空），没有图的边跳过、不占位。
+ * 只认可作为图片的边（上游节点有 `data.url` 或 `resourceId`），没有图的边跳过、不占位。
  *
  * @param edges    画布的边（按连线顺序）
  * @param targetId 本节点 id
@@ -63,9 +63,9 @@ export function resolveCompareEntries(
   for (const e of edges) {
     if (e.target !== targetId) continue
     const data = getData(e.source)
-    const url = typeof data?.imageUrl === 'string' ? data.imageUrl.trim() : ''
+    const url = typeof data?.url === 'string' ? data.url.trim() : ''
     const resourceId = typeof data?.resourceId === 'string' ? data.resourceId.trim() : ''
-    // 地址与持久引用任一存在就算“有图”——新节点只写 resourceId，只看 imageUrl 会让对比窗口空着
+    // 地址与持久引用任一存在就算“有图”——只存 resourceId 的节点没有地址
     if (url || resourceId) list.push({ url, resourceId, sourceId: e.source })
     if (list.length >= MAX_COMPARE_IMAGES) break
   }
@@ -113,7 +113,7 @@ export function incomingImageEdgeIds(
     .filter((e) => e.target === targetId)
     .filter((e) => {
       const data = getData(e.source)
-      const url = typeof data?.imageUrl === 'string' ? data.imageUrl.trim() : ''
+      const url = typeof data?.url === 'string' ? data.url.trim() : ''
       const ref = typeof data?.resourceId === 'string' ? data.resourceId.trim() : ''
       return url.length > 0 || ref.length > 0
     })

@@ -1,6 +1,6 @@
 {
   "name": "@plume-canvas/plugin-node-image-compare",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -9,7 +9,10 @@
     "title": "图片对比节点",
     "description": "连两张图，用可拖拽分割线左右对照",
     "pluginName": "image-compare",
-    "installable": true
+    "installable": true,
+    "web": {
+      "entry": "dist/plugin-node-image-compare.js"
+    }
   },
   "exports": {
     ".": {

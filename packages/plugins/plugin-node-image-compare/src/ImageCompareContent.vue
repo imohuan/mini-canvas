@@ -19,7 +19,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useCanvasRender, createUpstreamCapability, useUiComponent, type UpstreamCapability } from '@plume-canvas/canvas-render'
-import { clampDivider, resolveCompareEntries } from './imageCompareEngine'
+import { MAX_COMPARE_IMAGES, clampDivider, resolveCompareEntries } from './imageCompareEngine'
 import { compareFollowPatch, resolveFollowSize } from './compareFit'
 import { resolveImageSrc } from './imageRefs'
 
@@ -46,27 +46,19 @@ function nodeData(nodeId: string): Record<string, unknown> | undefined {
  */
 const sources = computed(() => {
   const scanned = resolveCompareEntries(renderEdges.value, props.id, nodeData)
-  // 同一个 image 槽按边序取第 0 / 第 1 个；取不到（极简宿主 / 旧类型注册）时用扫描结果。
-  // 不要按 left/right 两个槽取 —— 它们会命中同一个上游。
-  const up = upstreamOf()
-  const left = up.media('image', 0)
-  const right = up.media('image', 1)
-  if (!left && !right) return scanned
-  const toEntry = (m: { resourceId: string }, fallback?: { sourceId: string; url: string }) => ({
-    sourceId: fallback?.sourceId ?? m.resourceId,
-    resourceId: m.resourceId,
-    url: fallback?.url ?? '',
-  })
-  const out = []
-  if (left) out.push(toEntry(left, scanned[0]))
-  if (right) out.push(toEntry(right, scanned[1]))
-  return out
+  // 只认**类型上真的能出图**的上游：文本 / 可视化节点也带 resourceId，
+  // 光看字段会把它们当成图。类型注册拿不到（极简宿主）时才退回纯扫描结果。
+  const imageIds = upstreamOf().ofType('image').map((n) => n.id)
+  const allowed = imageIds.length > 0 ? scanned.filter((e) => imageIds.includes(e.sourceId)) : scanned
+  // 左右两侧只来自扫描结果（每条边各自的 sourceId），不按 media 槽复取 ——
+  // 同一个 image 槽取第 0/1 个只能拿到引用，拿不到"来自哪个上游"，两侧会认成同一个人。
+  return allowed.slice(0, MAX_COMPARE_IMAGES)
 })
 
 /**
  * 左右两张图的可用地址。
  *
- * 上游可能是新节点（只有 resourceId）或旧节点（只有 imageUrl）：
+ * 上游可能只存 resourceId（没有地址），也可能已有 `data.url`：
  * 统一交给 resolveImageSrc —— 引用优先、旧地址兜底，组件里不再各写一份回退。
  */
 const leftImage = ref('')

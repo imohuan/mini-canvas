@@ -145,7 +145,7 @@ export const BOOTSTRAP = [
   '      const r = await fetch(to, { method: "POST", headers: { "content-type": type, "x-task-token": info.ctx.taskToken }, body: bytes })',
   "      const j = await r.json().catch(() => null)",
   '      if (!j || !j.ok) throw new Error("\u4FDD\u5B58\u4EA7\u7269\u5931\u8D25\uFF1A" + ((j && j.error) || r.status))',
-  // 顺手把**节点字段**写上（imageUrl / videoUrl / audioUrl / text）：下游是按字段名认类型的。
+  // 顺手把**节点字段**写上（url / text）：下游按 outputType 认类型（用户 2026-12-02）。
   // 走**增量口**（POST /api/canvases/:id/nodes）而不是让宿主代写：
   //   ① 并发交产物由后台那把写锁串起来，不会各读各的旧值再互相覆盖；
   //   ② 非默认画布同样能写（宿主直连的那份 doc 只管默认画布）。
@@ -154,13 +154,11 @@ export const BOOTSTRAP = [
   "      if (!(opts && opts.slot) || opts.slot === info.ctx.nodeId) {",
   // 后缀 → 字段：与宿主同一张表（MEDIA_TYPE_BY_EXT 由 runner 注入，见 mediaFieldOfExt）
   "        const kind = mediaTypeOfExt(ext)",
-  "        const field = kind === \"video\" ? \"videoUrl\" : kind === \"audio\" ? \"audioUrl\"",
-  "          : kind === \"text\" ? \"text\" : \"imageUrl\"",
+  "        const field = kind === \"text\" ? \"text\" : \"url\"",
   // 槽位地址不变（一个节点一份文件），字段里带 ?v= 让下游知道"内容换了，重新取"
   "        const versioned = j.url + (j.url.indexOf(\"?\") >= 0 ? \"&v=\" : \"?v=\") + Date.now()",
   // 输出类型跟着产物走：右侧端口的类型与「能连到谁」都读它（用户 2026-11-17）。
-  "        const patch = { uiOutputUrl: j.url, uiOutputType: field === \"videoUrl\" ? \"video\"",
-  "          : field === \"audioUrl\" ? \"audio\" : field === \"text\" ? \"text\" : \"image\" }",
+  "        const patch = { outputType: kind === \"text\" ? \"text\" : kind }",
   // 产物先有**引用**，地址只是它的投影（用户口径 2026-11-20）：两份一起交，刷新后不会只剩地址。
   "        const ref = j.url.split('?')[0].split('#')[0]",
   "        const m = /^\\/api\\/canvases\\/([A-Za-z0-9_-]{1,64})\\/resources\\/([^/]+)$/.exec(ref)",

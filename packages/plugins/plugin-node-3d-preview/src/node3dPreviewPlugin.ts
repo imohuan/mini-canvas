@@ -53,12 +53,12 @@ export class Panorama3DService extends Service implements Panorama3DNodeService 
 
   addPreviewNode(position: { x: number; y: number }, imageUrl = ''): string {
     return this.doc().transaction('add-3d-preview-node', (tx) =>
-      tx.createNode(PANORAMA_NODE_TYPE, position, imageUrl ? { imageUrl } : {}),
+      tx.createNode(PANORAMA_NODE_TYPE, position, imageUrl ? { url: imageUrl } : {}),
     )
   }
 
   setImageUrl(id: string, imageUrl: string): void {
-    this.doc().updateNode(id, { data: { imageUrl } })
+    this.doc().updateNode(id, { data: { url: imageUrl } })
   }
 
   removeNode(id: string): void {
@@ -74,7 +74,7 @@ export const inject = ['doc'] as string[]
  *
  * 分组沿用项目既有一级分类「常规」，二级归到「上游接口」—— 用户口径 2026-10-27：
  * 读上游已经换成一个单独的新 API；这里只放"接口地址"一类，不往画布里写任何节点字段。
- * 留空 = 不用接口（按节点自带的 resourceId / imageUrl 解析）。
+ * 留空 = 不用接口（按节点自带的 resourceId / url 解析）。
  */
 export const Config: ConfigSchema = {
   preview3dUpstreamApi: {
@@ -85,7 +85,7 @@ export const Config: ConfigSchema = {
     // 空值时给一个真实可抄的地址；用户看到输入框里有字就不会再问"这里该填什么"。
     placeholder: 'https://example.com/api/media/{nodeId}',
     description:
-      '读取某个节点的上游资源时优先请求这个地址。支持 {canvasId} / {nodeId} 占位；不写占位会自动带上这两个查询参数。留空 = 按节点里保存的 resourceId / imageUrl 解析。',
+      '读取某个节点的上游资源时优先请求这个地址。支持 {canvasId} / {nodeId} 占位；不写占位会自动带上这两个查询参数。留空 = 按节点里保存的 resourceId / url 解析。',
   },
 }
 

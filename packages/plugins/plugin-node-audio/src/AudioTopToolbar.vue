@@ -16,7 +16,7 @@
  * 选中态也不在这里：上插槽整体由壳按"框选中/多选收起、否则各段自己看选中态"的规则显隐。
  */
 import { computed, ref } from 'vue'
-import { useCanvasRender, useSoleNodeSelected, useUiComponent, ToolbarIcon } from '@plume-canvas/canvas-render'
+import { SlotAnchor, SlotComposer, useCanvasRender, useSoleNodeSelected, useUiComponent, ToolbarIcon } from '@plume-canvas/canvas-render'
 import { createAudioOps, defaultTransform, uploadAudio } from './audioOps'
 
 const props = defineProps<{ id: string; data: Record<string, unknown> }>()
@@ -62,10 +62,16 @@ async function onFileChange(e: Event): Promise<void> {
   <div v-if="visible" class="ntp-root at-root nodrag nopan">
     <input ref="fileInput" class="at-file" type="file" accept="audio/*" @change="onFileChange" />
 
-    <Button variant="ghost" size="icon-sm" type="button"
-      title="上传音频" aria-label="上传音频" :disabled="uploading" @click="openPicker">
-      <ToolbarIcon :icon="ICON_UPLOAD" />
-    </Button>
+    <!-- 顶栏只有这一个外框：内置按钮与插件条目都排进同一个 SlotComposer，
+         插件不再另起一个胶囊（与图片顶栏 image.topToolbar 同一条规矩）。 -->
+    <SlotComposer slot="audio.topToolbar" class="at-slot" :shared-props="{ nodeId: props.id, data: props.data }">
+      <SlotAnchor id="host/upload" :order="100">
+        <Button variant="ghost" size="icon-sm" type="button"
+          title="上传音频" aria-label="上传音频" :disabled="uploading" @click="openPicker">
+          <ToolbarIcon :icon="ICON_UPLOAD" />
+        </Button>
+      </SlotAnchor>
+    </SlotComposer>
   </div>
 </template>
 
@@ -75,5 +81,12 @@ async function onFileChange(e: Event): Promise<void> {
 
 .at-file {
   display: none;
+}
+
+/* SlotComposer 根容器：与按钮同一横排，不另画面板 */
+.at-slot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 </style>

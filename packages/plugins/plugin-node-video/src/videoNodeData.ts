@@ -5,7 +5,7 @@
  * 散在组件里必然各写一份各算一套。
  *
  * 数据形状（对齐 v1 同名键，便于存量迁移）：
- * - videoUrl        视频地址（dataURL / URL / objectURL）
+ * - url             视频地址（dataURL / URL / objectURL；用户 2026-12-02 统一字段）
  * - videoName       文件名（状态栏第一行）
  * - videoWidth/Height  视频原始像素尺寸（裁剪换算与卡片比例都读它）
  * - videoDuration   时长（秒；进度条与剪辑范围读它）

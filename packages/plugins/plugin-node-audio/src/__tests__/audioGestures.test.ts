@@ -47,7 +47,7 @@ function render(id: string, data: Record<string, unknown>): Promise<string> {
 
 describe('画布手势：只有按钮与播放头拦，其它一律放行（用户指定）', () => {
   it('控制条本体不再拦手势（否则时间/文件名拖不动节点）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const bar = html.match(/class="[^"]*aw-bar[^"]*"/)
     expect(bar).toBeTruthy()
     expect(bar![0]).not.toContain('nodrag')
@@ -55,7 +55,7 @@ describe('画布手势：只有按钮与播放头拦，其它一律放行（用�
   })
 
   it('播放与刷新两个按钮各自拦手势', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const btns = [...html.matchAll(/class="([^"]*aw-btn[^"]*)"/g)].map((m) => m[1])
     // 卡片里只有两个按钮（播放 / 刷新）—— 上传已搬到上控制栏（out:top），不在这条里数
     expect(btns.length).toBe(2)
@@ -66,14 +66,14 @@ describe('画布手势：只有按钮与播放头拦，其它一律放行（用�
   })
 
   it('播放头是一条竖线，没有圆球（用户不要那颗球）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const knob = html.match(/class="[^"]*aw-knob[^"]*"/)
     expect(knob).toBeTruthy()
     expect(knob![0]).not.toContain('aw-knob-dot')
   })
 
  it('播放头不再自作主张当 slider（拖动即可，不再挂键盘语义）', async () => {
-   const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+   const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     // 2026-10-01 第八轮起：波纹上的播放头只管拖拽（不挂键盘语义），
     // slider 语义归**波纹下面那条整体进度条**（它才是标准的可拖进度条，见 audioSeekAndProgress）。
     const knob = html.match(/class="[^"]*aw-knob[^"]*"[^>]*/)
@@ -83,7 +83,7 @@ describe('画布手势：只有按钮与播放头拦，其它一律放行（用�
  })
 
   it('波形区与时间文字都不拦手势（拖它们等于拖节点）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const wave = html.match(/class="[^"]*aw-wave[^"]*"/)
     expect(wave).toBeTruthy()
     expect(wave![0]).not.toContain('nodrag')

@@ -195,8 +195,8 @@ export function useBottomBarTagMenu(deps: TagMenuDeps) {
   /**
    * 补齐「只有 resourceId」的节点地址（用户 2026-11-25 截图 3 的根因）。
    *
-   * 菜单行首的缩略图与 hover 预览都只认 `entry.url`。新节点不再写 `imageUrl`，
-   * 只保留 `resourceId`，于是菜单里永远是空地址 —— 缩略图退化成默认图标、
+   * 菜单行首的缩略图与 hover 预览都只认 `entry.url`。只存 `resourceId` 的节点
+   * 在 data 里没有地址，于是菜单里永远是空地址 —— 缩略图退化成默认图标、
    * hover 预览也因为没有图可画而不弹。这里在菜单打开时按 id 现取一次，
    * 结果按节点 id 缓存（同一个资源不会反复请求）。
    */

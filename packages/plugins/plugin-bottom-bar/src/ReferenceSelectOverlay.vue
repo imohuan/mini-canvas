@@ -270,6 +270,13 @@ onMounted(() => {
   window.addEventListener('pointermove', onPointerMove, { passive: true })
   rafId = requestAnimationFrame(function loop() {
     guardOwnerSelected()
+    /*
+     * 进参考态 / 节点移动 / 视口缩放都要重算一遍覆盖层（用户 2026-12-03）。
+     * 以前这个循环只检查「是否还选中」，refresh 又只挂在 SelectionChange / NodeDragEnd 上：
+     * 于是点「参考」那一刻一帧都不算，画布上根本没有灰罩，
+     * 「这个模型不收视频」也就无从显示。
+     */
+    refresh()
     rafId = requestAnimationFrame(loop)
   })
 })

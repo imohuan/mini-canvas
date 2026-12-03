@@ -62,7 +62,7 @@ describe('node-3d-preview 装配 smoke', () => {
     const id = svc.addPreviewNode({ x: 10, y: 20 }, 'pano.png')
     const node = nodeStore.getNode(id)!
     expect(node.type).toBe('3d-preview')
-    expect(node.data.imageUrl).toBe('pano.png')
+    expect(node.data.url).toBe('pano.png')
     ctx.stop()
   })
 
@@ -89,7 +89,7 @@ describe('node-3d-preview 装配 smoke', () => {
     edgeStore.addEdge({ source: imgId, target: panoId, targetHandle: 'target' })
 
     svc.setImageUrl(panoId, 'new.png')
-    expect(nodeStore.getNode(panoId)!.data.imageUrl).toBe('new.png')
+    expect(nodeStore.getNode(panoId)!.data.url).toBe('new.png')
 
     svc.removeNode(panoId)
     expect(nodeStore.getNode(panoId)).toBeUndefined()

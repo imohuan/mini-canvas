@@ -5,7 +5,7 @@
  * 用到的服务（doc / resources / settings）都是跨插件公共契约，不 import 其它插件（硬规则）。
  *
  * 写回口径与图片插件一致：
- * - 新字节进资源库（resources.put），节点只留 resourceId + 迁移期显示地址 imageUrl；
+ * - 新字节进资源库（resources.put），节点只留 resourceId + 显示地址 `url`；
  * - data 与卡片尺寸在同一次 doc.updateNode 里提交 → 一次撤销退干净；
  * - 环境不支持（node 单测 / 无 canvas）时各步骤安全返回 false，不写坏数据。
  */
@@ -89,9 +89,9 @@ export function cardSizePatch(
   return fit ? { w: fit.width, h: fit.height } : undefined
 }
 
-/** 「现在能真正读到像素」的地址：旧 imageUrl 优先，只有引用时交给资源服务现取 */
+/** 「现在能真正读到像素」的地址：`data.url` 优先，只有引用时交给资源服务现取 */
 async function displayUrlOf(ctx: Context, data: Record<string, unknown> | undefined): Promise<string | undefined> {
-  const direct = typeof data?.imageUrl === 'string' ? data.imageUrl : ''
+  const direct = typeof data?.url === 'string' ? data.url : ''
   if (direct) return direct
   const ref = typeof data?.resourceId === 'string' ? data.resourceId : ''
   if (!ref) return undefined
@@ -168,7 +168,7 @@ export async function flipImageNode(
     data: {
       ...data,
       resourceId,
-      imageUrl: displayUrl,
+      url: displayUrl,
       imageWidth: loaded.width,
       imageHeight: loaded.height,
       imageSize: undefined,

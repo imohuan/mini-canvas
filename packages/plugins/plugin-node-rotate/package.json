@@ -1,12 +1,15 @@
 {
   "name": "@plume-canvas/plugin-node-rotate",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "plume": {
     "title": "旋转与镜像",
     "description": "图片节点顶栏的「旋转与镜像」模式：向右旋转 90°、水平翻转、垂直翻转",
     "pluginName": "node-rotate",
-    "builtin": true
+    "builtin": true,
+    "web": {
+      "entry": "dist/plugin-node-rotate.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

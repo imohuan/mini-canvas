@@ -59,19 +59,19 @@ function imgTag(html: string): string {
 
 describe('平时：图片铺满节点（不留空隙）', () => {
   it('横屏图：图片以"铺满"方式渲染，不再用 contain 留白', async () => {
-    const html = await render('n1', { imageUrl: IMG, imageWidth: 1600, imageHeight: 900, cardWidth: 420, cardHeight: 236 })
+    const html = await render('n1', { url: IMG, imageWidth: 1600, imageHeight: 900, cardWidth: 420, cardHeight: 236 })
     const tag = imgTag(html)
     expect(tag).toContain('is-fill-cover')
     expect(tag).not.toContain('is-fill-contain')
   })
 
   it('竖屏图：同样是铺满（用户报的就是竖屏上下各留了几像素）', async () => {
-    const html = await render('n1', { imageUrl: IMG, imageWidth: 900, imageHeight: 1600, cardWidth: 169, cardHeight: 300 })
+    const html = await render('n1', { url: IMG, imageWidth: 900, imageHeight: 1600, cardWidth: 169, cardHeight: 300 })
     expect(imgTag(html)).toContain('is-fill-cover')
   })
 
   it('图片元素仍然只有一个、且带节点图片的可达性标识（改填充方式不该动结构）', async () => {
-    const html = await render('n1', { imageUrl: IMG })
+    const html = await render('n1', { url: IMG })
     expect(html.match(/<img/g)?.length).toBe(1)
     expect(imgTag(html)).toContain('alt="节点图片"')
   })
@@ -80,7 +80,7 @@ describe('平时：图片铺满节点（不留空隙）', () => {
 describe('裁剪中：图片切回完整可见（与裁剪框几何一致）', () => {
   it('进入裁剪 → 图片用 contain（遮罩/裁剪框按 contain 几何算，必须对齐）', async () => {
     beginCrop('n1')
-    const html = await render('n1', { imageUrl: IMG, imageWidth: 1600, imageHeight: 900, cardWidth: 420, cardHeight: 236 })
+    const html = await render('n1', { url: IMG, imageWidth: 1600, imageHeight: 900, cardWidth: 420, cardHeight: 236 })
     const tag = imgTag(html)
     expect(tag).toContain('is-fill-contain')
     expect(tag).not.toContain('is-fill-cover')
@@ -90,7 +90,7 @@ describe('裁剪中：图片切回完整可见（与裁剪框几何一致）', (
   it('退出裁剪 → 回到铺满', async () => {
     beginCrop('n1')
     endCrop('n1')
-    const html = await render('n1', { imageUrl: IMG, imageWidth: 1600, imageHeight: 900 })
+    const html = await render('n1', { url: IMG, imageWidth: 1600, imageHeight: 900 })
     expect(imgTag(html)).toContain('is-fill-cover')
   })
 })

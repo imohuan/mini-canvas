@@ -46,14 +46,14 @@ const SFC = readFileSync(new URL('../audio-wave-player/useSeekGestures.ts', impo
 
 describe('波纹下面那条整体进度条', () => {
   it('渲染出来了，且带无障碍语义（role=slider + 数值范围）', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     expect(html).toContain('aw-progress')
     expect(html).toContain('role="slider"')
     expect(html).toContain('aria-label="整体播放进度"')
   })
 
   it('带 nodrag/nopan/nowheel：拖它时不要拖走节点', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const el = html.match(/class="([^"]*aw-progress[^"]*)"/)
     expect(el).toBeTruthy()
     expect(el![1]).toContain('nodrag')
@@ -62,7 +62,7 @@ describe('波纹下面那条整体进度条', () => {
   })
 
   it('填充宽度按整条音频的比例，初值 0%', async () => {
-    const html = await render('a1', { audioUrl: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
+    const html = await render('a1', { url: AUDIO, audioWaveform: waveform(), audioDuration: 30 })
     const fill = html.match(/class="aw-progress-fill[^"]*"[^>]*style="([^"]*)"/)
     expect(fill).toBeTruthy()
     expect(fill![1]).toMatch(/width:\s*0(\.0+)?%/)

@@ -96,11 +96,11 @@ describe('下单', () => {
     const notes: string[] = []
     const api = fakeApi(() => ({ body: { ok: true, jobId: 'j1' } }))
     const d = deps(api, {
-      readNodeData: () => ({ imageUrl: 'data:image/png;base64,AAA' }),
+      readNodeData: () => ({ url: 'data:image/png;base64,AAA' }),
       onError: (m) => notes.push(m),
     })
     await submitJob(d, { nodeId: 'n1', actionId: 'a:1' })
-    expect(notes.join('')).toContain('imageUrl')
+    expect(notes.join('')).toContain('url')
   })
 
   /**

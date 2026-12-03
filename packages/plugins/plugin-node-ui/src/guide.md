@@ -32,7 +32,7 @@
 | --- | --- |
 | "沙箱里用 crossOrigin 就能读像素" | 读不了。加不加都一样，画布被污染。像素活全归后台脚本。 |
 | "403 是登录没配好" | 界面侧 403 通常只有两件事：脚本没声明、脚本名写错。shell 侧 403 是设计如此。 |
-| "产物落盘了，节点自然就有输出" | 还要有 `uiOutputType` 才有右边那个口，否则接不出去。 |
+| "产物落盘了，节点自然就有输出" | 还要有 `outputType` 才有右边那个口，否则接不出去。 |
 | "我手写节点字段也能让下游读到" | 会缺类型、缺引用，下次保存还被清掉。只有 `save` 那条路是完整的。 |
 | "读一下脚本源码就知道怎么调" | 源码是实现，今天对明天就错。看 `canvas_fn_info` 的说明书。 |
 | "先把 base64 拼进参数传给脚本" | 几万字符必然出错。让脚本自己读上游，或先落成文件。 |
@@ -56,7 +56,7 @@
                             │  save
                             ▼
         槽位文件  slot-<本节点id>.<后缀>   （固定名字，覆盖）
-        ＋ 节点字段：uiOutputUrl / uiOutputType / resourceId / imageUrl…
+        ＋ 节点字段：url / outputType / resourceId / text…
                             │
                             ▼
                     下游节点（读到的还是"上游素材"那个形状）
@@ -127,17 +127,19 @@
 | 写什么 | 变成什么 |
 | --- | --- |
 | 槽位文件 | `/api/canvases/<画布id>/resources/slot-<本节点id>.<后缀>`（固定名字，覆盖旧的） |
-| `uiOutputUrl` | 产物地址（不带 ?v=） |
-| `uiOutputType` | image / video / audio / text —— **右边有没有输出口，就看它** |
+| `url` | 产物地址（带 ?v= 版本号） |
+| `outputType` | image / video / audio / text —— **右边有没有输出口，就看它** |
 | `resourceId` | `<画布id>/slot-<本节点id>.<后缀>`（长期引用） |
-| `imageUrl` / `videoUrl` / `audioUrl` | 按后缀写其中一个，带 ?v= 版本号 |
 | `text` | 文本产物写**正文**，不是地址 |
 
-这六样是**一次写的**。你手动补一半，就会出现"文件在、下游读不到"。
+这四样是**一次写的**。你手动补一半，就会出现"文件在、下游读不到"。
+
+> 2026-12-02 起，媒体地址**只有 `url` 一个字段**：不再有 `imageUrl` / `videoUrl` /
+> `audioUrl` / `uiOutputUrl`，也不再按节点类型分字段。任何节点类型（含新加的类型）都写 `url`。
 
 ### 5.3 输出端口是怎么来的
 
-`data.uiOutputType` 是**节点自己的配置**，不是按类型写死的：
+`data.outputType` 是**节点自己的配置**，不是按类型写死的：
 image 有图片口、video 有视频口…；**空串 / 不认识的词 = 没有输出口**，
 右边不画口、也不许连出。
 
@@ -154,14 +156,14 @@ image 有图片口、video 有视频口…；**空串 / 不认识的词 = 没有
 ### 5.5 产物在、下游却读不到：先按这三条查
 
 1. **节点字段写全了吗？**（最常见）
-   槽位文件有了，但节点上只有地址、没有 `uiOutputType`；或者你手写了一个
-   `imageUrl` 却没写 `uiOutputUrl` / `resourceId`。
+   槽位文件有了，但节点上只有地址、没有 `outputType`；或者你手写了一个
+   旧字段（`imageUrl` / `uiOutputUrl`）而不是 `url` / `resourceId` —— 旧字段不会被读取，也不会自动迁移。
    → **修法：再跑一次那个产出**（界面点一次生成，或 `canvas_fn_call` 再调一次，
    让脚本走 `ctx.save`）。它会按 5.2 那张表一次写全。
    **不要自己往节点里拼这些字段**：手写的没有类型、没有引用，右边没端口，
-   下游照样接不上，而且下次保存会被清理掉。（2026-11-27 真机就是这么绕了一百多轮。）
+   下游照样接不上，而且旧字段不会被读取、也不会自动迁移。（2026-11-27 真机就是这么绕了一百多轮。）
 
-2. **右边有输出口吗？** 没有 `uiOutputType` 就不画口，也就连不出线。
+2. **右边有输出口吗？** 没有 `outputType` 就不画口，也就连不出线。
    有口但**类型对不上**（比如你产出的是视频，下游只收图片），连线会被自动断开。
 
 3. **下游读的是同一个全局吗？** 下游要读 `__CANVAS_UPSTREAM__` 或 `d.upstream`，
@@ -408,7 +410,7 @@ image 有图片口、video 有视频口…；**空串 / 不认识的词 = 没有
 | 界面显示上游，但读不到像素 | 沙箱不透明源，画布被污染 | 交给后台脚本（`ctx.file` + node 解码） |
 | 点按钮 403 | 脚本没声明 / 脚本名写错 / 用了 shell | 声明 `uiScripts`；名字对文件全名；走 MCP 不用 curl |
 | 403 写着"需要登录" | 你在 shell 里调后台 | 用 `canvas_fn_call`；这不是登录问题 |
-| 下游接不到 / 右边没输出口 | 没有 `uiOutputType` | 让产物落一次（save），或 `CanvasUI.setOutputType("image")` |
+| 下游接不到 / 右边没输出口 | 没有 `outputType` | 让产物落一次（save），或 `CanvasUI.setOutputType("image")` |
 | 产物文件在，下游还是没有 | 只写了槽位，节点字段没写全 | 再跑一次产出，让它走 `save` 完整写一遍 |
 | 点了没反应，也不报错 | 脚本名对不上 / 函数没导出 / 界面没接住异常 | `canvas_ui_check` 看脚本报告；界面里 catch 住并显示原因 |
 | 报"长度不对：期望 X，收到 Y" | 手打 base64 传进 argsJson 被截断 | 别传大字节；让脚本自己读上游算 |
@@ -557,7 +559,7 @@ CanvasUI.task("pixelize", "hd", [upstreamUrl, { width: 64, colors: 24 }], { wait
 1. ❌ 用 `curl` / PowerShell / 自己写的 node 脚本去调后台的 `/api/*`。→ 用 MCP 工具。
 2. ❌ 在界面里 `fetch` 后台。→ `CanvasUI.api` / `CanvasUI.task`。
 3. ❌ 界面里读像素、`toDataURL`、`toBlob` 外源图。→ 后台脚本。
-4. ❌ 手写 `imageUrl` / `uiOutputUrl` / `uiOutputType` 当产物。→ 让 `save` 写。
+4. ❌ 手写 `url` / `outputType` 当产物（或用旧字段 `imageUrl` / `uiOutputUrl`）。→ 让 `save` 写。
 5. ❌ 把大段 base64 塞进工具参数。→ 让脚本自己算，或先落成文件。
 6. ❌ 读别人的脚本源码、翻插件源码、翻调试产物。→ `canvas_fn_info` + 本手册。
 7. ❌ 写完不跑 `canvas_ui_check` 就交付。

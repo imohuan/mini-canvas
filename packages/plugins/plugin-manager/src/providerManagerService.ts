@@ -41,6 +41,12 @@ export interface ProviderRow {
   id: string
   file: string
   builtin?: boolean
+  /** 来源：数据目录 / 插件自带 / 随包自带（用户 2026-12-03） */
+  origin?: 'user' | 'plugin' | 'builtin'
+  /** 插件自带时的归属插件 */
+  owner?: { kind: 'plugin'; id: string; title?: string }
+  /** 能不能删文件（只有数据目录里的能删） */
+  deletable?: boolean
   title?: string
   description?: string
   icon?: string
@@ -117,6 +123,13 @@ export interface ProviderManagerState {
   loading: boolean
   error: string
   rows: ProviderRow[]
+  /**
+   * 平台列表的分类筛选（用户 2026-12-03）：默认「全部」。
+   *
+   * `builtin` 同时包含随包自带与插件自带 —— 它们在界面上都是「自带」，
+   * 只是来源文案不同；用户想看的分类是「谁带来的 vs 我自己放的」，不是目录名。
+   */
+  filter: 'all' | 'enabled' | 'disabled' | 'builtin' | 'user'
   /** 当前正在编辑的平台 id（null = 列表视图） */
   editingId: string | null
   /** 编辑中：平台通用值 */
@@ -151,6 +164,27 @@ export interface SettingsLike {
   onChange?(fn: (key: string, value: unknown) => void): { dispose(): void }
 }
 
+/** JSON 美化；不是 JSON 就原样返回（日志里常有非 JSON 的错误页） */
+function prettyTextOf(text: string): string {
+  const t = String(text ?? '')
+  const s = t.trim()
+  if (!s || (s[0] !== '{' && s[0] !== '[')) return t
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2)
+  } catch {
+    return t
+  }
+}
+
+/** 任何值 → 可读 JSON（undefined 变成 null，避免拼出空串） */
+function safeJson(v: unknown): string {
+  try {
+    return JSON.stringify(v ?? null, null, 2)
+  } catch {
+    return String(v)
+  }
+}
+
 export function createProviderManagerService(ctx: Context, feedback?: ConfirmLike) {
   const settings = ctx.tryGet<SettingsLike>('settings')
 
@@ -170,6 +204,7 @@ export function createProviderManagerService(ctx: Context, feedback?: ConfirmLik
     loading: false,
     error: '',
     rows: [],
+    filter: 'all',
     editingId: null,
     shared: {},
     accountFields: [],
@@ -207,6 +242,84 @@ export function createProviderManagerService(ctx: Context, feedback?: ConfirmLik
   /** 平台的名字：provider 没写时回落 id */
   function titleOf(row: ProviderRow): string {
     return row.title && row.title.trim() !== '' ? row.title : row.id
+  }
+
+  /** 来源显示文案：「数据目录 / 插件 · 名称 / 随包自带」 */
+  function originLabelOf(row: ProviderRow): string {
+    if (row.builtin && !row.file) return '内置（没有文件）'
+    if (row.origin === 'plugin') return '插件 · ' + (row.owner?.title || row.owner?.id || '')
+    if (row.origin === 'builtin') return '随包自带'
+    return '数据目录'
+  }
+
+  /** 能不能删：只认数据目录里的文件；老接口没给 deletable 时按 origin 回落 */
+  function canDelete(row: ProviderRow): boolean {
+    if (row.deletable !== undefined) return row.deletable
+    return Boolean(row.file) && (row.origin === undefined || row.origin === 'user')
+  }
+
+  /** 是不是「自带」：随包自带 + 插件自带 + 没有文件的内置平台，界面上都归这一类 */
+  function isBuiltinRow(row: ProviderRow): boolean {
+    if (row.builtin && !row.file) return true
+    return row.origin === 'builtin' || row.origin === 'plugin'
+  }
+
+  /**
+   * 列表排序（用户 2026-12-03）：
+   *   1. 自带在最上面（随包自带 → 插件自带 → 没有文件的内置）；
+   *   2. 然后用户自己的；
+   *   3. 同一类里启用的在前、停用的在后，最后按名字排。
+   *
+   * 为什么要固定顺序：平台越多越难找；自带那几条通常只用一次，放最上面
+   * 不挡日常操作，也符合「我想先看看官方给了什么」。
+   */
+  function originRank(row: ProviderRow): number {
+    if (row.builtin && !row.file) return 0
+    if (row.origin === 'builtin') return 1
+    if (row.origin === 'plugin') return 2
+    return 3
+  }
+
+  function sortedRows(): ProviderRow[] {
+    return [...state.rows].sort((a, b) => {
+      const byOrigin = originRank(a) - originRank(b)
+      if (byOrigin !== 0) return byOrigin
+      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1
+      return titleOf(a).localeCompare(titleOf(b), 'zh-Hans-CN')
+    })
+  }
+
+  /** 当前分类下要显示的平台（默认 = 全部，顺序见 sortedRows） */
+  function visibleRows(): ProviderRow[] {
+    const all = sortedRows()
+    switch (state.filter) {
+      case 'enabled':
+        return all.filter((r) => r.enabled)
+      case 'disabled':
+        return all.filter((r) => !r.enabled)
+      case 'builtin':
+        return all.filter((r) => isBuiltinRow(r))
+      case 'user':
+        return all.filter((r) => !isBuiltinRow(r))
+      default:
+        return all
+    }
+  }
+
+  /** 每个分类的数量（筛选条上直接显示，不用点进去才知道空不空） */
+  function filterCounts(): Record<ProviderManagerState['filter'], number> {
+    const all = state.rows
+    return {
+      all: all.length,
+      enabled: all.filter((r) => r.enabled).length,
+      disabled: all.filter((r) => !r.enabled).length,
+      builtin: all.filter((r) => isBuiltinRow(r)).length,
+      user: all.filter((r) => !isBuiltinRow(r)).length,
+    }
+  }
+
+  function setFilter(filter: ProviderManagerState['filter']): void {
+    state.filter = filter
   }
 
   function isAccountField(key: string): boolean {
@@ -466,6 +579,74 @@ export function createProviderManagerService(ctx: Context, feedback?: ConfirmLik
     state.callDetail = null
   }
 
+  /**
+   * 一条调用记录的**只读 HTTP 地址**（用户 2026-12-03）。
+   *
+   * 给 Agent 用：它只要 GET 这个地址就能拿到完整记录（`{ ok, record }`）。
+   * 这个接口本来就不需要令牌（与 `/api/history` 同级），所以链接可以直接贴给任何人。
+   *
+   * 地址用**绝对地址**：Agent 可能不在浏览器里跑，相对路径它解析不了。
+   * 后台地址改过（cloudClientBaseUrl）时跟着它走，否则用当前页面的 origin。
+   */
+  function callLogUrl(jobId: string): string {
+    const path = '/api/provider-calls/' + encodeURIComponent(jobId)
+    const base = baseOf()
+    if (base) return base + path
+    const origin = typeof location !== 'undefined' ? location.origin : ''
+    return origin + path
+  }
+
+  /** 整份日志的可读文本（复制给 Agent / 贴进 issue 用） */
+  function callLogText(): string {
+    const r = state.callDetail
+    if (!r) return ''
+    const lines: string[] = []
+    lines.push('# 生成调用记录')
+    lines.push('')
+    lines.push('- 任务：' + (r.title || r.actionId))
+    lines.push('- actionId：' + r.actionId)
+    lines.push('- 平台：' + r.providerId)
+    lines.push('- 画布 / 节点：' + r.canvasId + ' / ' + r.nodeId)
+    lines.push('- 开始：' + r.startedAt + (r.finishedAt ? ' · 结束：' + r.finishedAt : ''))
+    if (r.status) lines.push('- 状态：' + r.status)
+    if (r.error) lines.push('- 错误：' + r.error)
+    lines.push('')
+    lines.push('## 下单参数')
+    lines.push('```json')
+    lines.push(safeJson(r.input))
+    lines.push('```')
+    for (const c of r.calls ?? []) {
+      lines.push('')
+      lines.push('## #' + c.seq + ' ' + c.method + ' ' + (c.status ?? '—'))
+      if (c.durationMs !== undefined) lines.push('- 耗时：' + c.durationMs + ' ms')
+      if (c.error) lines.push('- 错误：' + c.error)
+      lines.push('')
+      lines.push('URL：`' + c.url + '`')
+      if (c.requestBody !== undefined) {
+        lines.push('')
+        lines.push('### 请求体' + (c.requestTruncated ? '（已截断）' : ''))
+        lines.push('```json')
+        lines.push(prettyTextOf(c.requestBody))
+        lines.push('```')
+      }
+      if (c.responseBody !== undefined) {
+        lines.push('')
+        lines.push('### 响应体' + (c.responseTruncated ? '（已截断）' : ''))
+        lines.push('```json')
+        lines.push(prettyTextOf(c.responseBody))
+        lines.push('```')
+      }
+      if (c.requestHeaders) {
+        lines.push('')
+        lines.push('### 请求头')
+        lines.push('```json')
+        lines.push(safeJson(c.requestHeaders))
+        lines.push('```')
+      }
+    }
+    return lines.join('\n')
+  }
+
   function setView(view: 'platforms' | 'calls'): void {
     state.view = view
     if (view === 'calls') void refreshCalls()
@@ -477,8 +658,17 @@ export function createProviderManagerService(ctx: Context, feedback?: ConfirmLik
     refreshCalls,
     openCall,
     closeCall,
+    callLogUrl,
+    callLogText,
     setView,
     titleOf,
+    originLabelOf,
+    canDelete,
+    isBuiltinRow,
+    sortedRows,
+    visibleRows,
+    filterCounts,
+    setFilter,
     openEdit,
     closeEdit,
     isAccountField,

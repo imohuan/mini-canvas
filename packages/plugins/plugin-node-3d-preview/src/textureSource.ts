@@ -32,7 +32,7 @@ export function findUpstreamImageUrl(
 ): string {
   for (const e of edges) {
     if (e.target !== targetId) continue
-    const url = getData(e.source)?.imageUrl
+    const url = getData(e.source)?.url
     if (typeof url === 'string' && url.trim()) return url
   }
   return ''
@@ -49,8 +49,8 @@ export interface UpstreamImageRef {
 /**
  * 找连到本节点的**第一张上游图**，把“地址 / 引用”原样带回来。
  *
- * 与 findUpstreamImageUrl 的区别：新节点只写 `resourceId`，只认 `imageUrl` 会把有图的上游
- * 当成空节点；调用方拿到引用后再按当前环境 resolve。
+ * 与 findUpstreamImageUrl 的区别：只写 `resourceId` 的节点没有 `data.url`，
+ * 只认地址会把有图的上游当成空节点；调用方拿到引用后再按当前环境 resolve。
  */
 export function findUpstreamImageRef(
   edges: ReadonlyArray<{ source: string; target: string }>,
@@ -60,7 +60,7 @@ export function findUpstreamImageRef(
   for (const e of edges) {
     if (e.target !== targetId) continue
     const data = getData(e.source)
-    const url = typeof data?.imageUrl === 'string' ? data.imageUrl.trim() : ''
+    const url = typeof data?.url === 'string' ? data.url.trim() : ''
     const rawRef = data?.resourceId
     // 引用可能被上一代写入方写成数组 / 对象（MCP 与部分生成链路曾把多产物整包塞进来）：
     // 不是非空字符串就当没有，**不能** String() 一下拿 "[object Object]" 去解析。
@@ -74,8 +74,8 @@ export function findUpstreamImageRef(
  * 从 `upstream.media('image')` 的返回里取出可交给图片解析器的字段。
  *
  * 为什么单独一个纯函数：上游能力只保证给 `resourceId`（持久引用），**不保证**给
- * 显示地址；而旧节点/旧宿主可能只有 `imageUrl`。两条路都收口到这里，组件里不再
- * 各写一份 `resourceId || imageUrl`（那种写法会把「引用」和「地址」混成一个字段，
+ * 显示地址；而只存引用的节点没有地址。两条路都收口到这里，组件里不再
+ * 各写一份 `resourceId || url`（那种写法会把「引用」和「地址」混成一个字段，
  * 哪边为空都读不对）。
  */
 export function upstreamSourceFields(
@@ -87,7 +87,7 @@ export function upstreamSourceFields(
   if (!resourceId && !url) return null
   return {
     ...(resourceId ? { resourceId } : {}),
-    ...(url ? { imageUrl: url } : {}),
+    ...(url ? { url } : {}),
   }
 }
 
@@ -95,7 +95,6 @@ export function upstreamSourceFields(
 export interface UpstreamMediaLike {
   resourceId?: unknown
   url?: unknown
-  imageUrl?: unknown
 }
 
 /**
@@ -103,7 +102,7 @@ export interface UpstreamMediaLike {
  *
  * 为什么要兜底，而不是"有能力就只认能力"：能力层要求本节点类型声明了 `consumes.image`
  * （当前已声明），但极简宿主 / 旧宿主 / 能力实现尚在灰度的组合下，`media()` 可能返回
- * undefined；这时按边读上游自己的 `resourceId`（新）或 `imageUrl`（旧）仍是正确行为。
+ * undefined；这时按边读上游自己的 `resourceId` 或 `url` 仍是正确行为。
  * 兜底**绝不回写**节点数据，也不猜字段以外的内容。
  *
  * 顺序（用户口径 2026-10-27）：新接口 → 能力 → 扫边；本函数负责后两层。

@@ -21,8 +21,8 @@ const ICON_PAINT =
 
 /** 有图才有绘制入口（与裁剪/扩展同一门槛） */
 const hasImage = computed(() => {
-  const { resourceId, legacyUrl } = readImageSourceFields(props.data)
-  return resourceId !== "" || legacyUrl !== ""
+  const { resourceId, url } = readImageSourceFields(props.data)
+  return resourceId !== "" || url !== ""
 })
 
 /** 绘制中入口隐藏（避免重复进入） */

@@ -93,33 +93,33 @@ function render(
 
 describe('图片节点顶部操作条', () => {
   it('未选中 → 不渲染', async () => {
-    const html = await render(ImageTopToolbar as Component, 'i1', { imageUrl: IMG }, false)
+    const html = await render(ImageTopToolbar as Component, 'i1', { url: IMG }, false)
     expect(html).not.toContain('it-root')
   })
 
   it('多选 → 不渲染（多选时上下控制栏一起收起，用户明确要求）', async () => {
-    const app = createSSRApp({ render: () => h(ImageTopToolbar as Component, { id: 'i1', data: { imageUrl: IMG } }) })
+    const app = createSSRApp({ render: () => h(ImageTopToolbar as Component, { id: 'i1', data: { url: IMG } }) })
     app.provide(RENDER_CONTEXT_KEY, renderCtx(['i1', 'i2'], [DEMO_TOOL]))
     const html = await renderToString(app)
     expect(html).not.toContain('it-root')
   })
 
   it('选中 → 渲染上传按钮（带无障碍标签与文件选择框）', async () => {
-    const html = await render(ImageTopToolbar as Component, 'i1', { imageUrl: IMG }, true, [DEMO_TOOL])
+    const html = await render(ImageTopToolbar as Component, 'i1', { url: IMG }, true, [DEMO_TOOL])
     expect(html).toContain('it-root')
     expect(html).toContain('上传图片')
     expect(html).toContain('type="file"')
   })
 
   it('有图时才有裁剪入口；无图时不渲染一个点了没反应的按钮', async () => {
-    const withImg = await render(ImageTopToolbar as Component, 'i1', { imageUrl: IMG }, true, [DEMO_TOOL])
+    const withImg = await render(ImageTopToolbar as Component, 'i1', { url: IMG }, true, [DEMO_TOOL])
     const without = await render(ImageTopToolbar as Component, 'i1', {}, true, [DEMO_TOOL])
     expect(withImg).toContain('裁剪')
     expect(without).not.toContain('裁剪')
   })
 
   it('定位不再由本组件负责（贴边/居中/反缩放都在壳的上插槽定位层）', async () => {
-    const html = await render(ImageTopToolbar as Component, 'i1', { imageUrl: IMG }, true, [DEMO_TOOL])
+    const html = await render(ImageTopToolbar as Component, 'i1', { url: IMG }, true, [DEMO_TOOL])
     expect(html).not.toContain('position:absolute')
     expect(html).not.toContain('scale(')
   })

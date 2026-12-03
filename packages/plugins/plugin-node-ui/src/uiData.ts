@@ -167,7 +167,7 @@ const CN_KIND: Record<string, string> = { image: '图片', video: '视频', audi
  * 与产物的关系：产物写回时（save / 任务脚本 ctx.save）按扩展名自动填一次，
  * 页面也可以用 CanvasUI.setOutputType(...) 主动声明。
  */
-export const UI_OUTPUT_TYPE_KEY = 'uiOutputType'
+export const UI_OUTPUT_TYPE_KEY = 'outputType'
 
 /** 输出类型词表（顺序即菜单顺序）；不在表里 = 无输出 */
 export const UI_OUTPUT_TYPES = ['image', 'video', 'audio', 'text'] as const
@@ -185,7 +185,7 @@ export function readOutputType(data: Record<string, unknown> | undefined): UiOut
  * 解析节点**实际**的输出类型（端口与产物都用它）。
  *
  * 与 readOutputType 的差别只有一条，专为老节点：**字段完全不存在**、但已经有产物地址
- * （uiOutputUrl）时，按产物扩展名推断一次。
+ * （`data.url`）时，按产物扩展名推断一次。
  *
  * 为什么要这一步：规则是「配置决定端口」，而这个字段是 2026-11-17 才加的 ——
  * 「首尾静音裁剪」这类节点当时已经算出了 mp3，但没有这一项。严格按「不存在 = 无输出」
@@ -196,7 +196,7 @@ export function readOutputType(data: Record<string, unknown> | undefined): UiOut
 export function resolveOutputType(data: Record<string, unknown> | undefined): UiOutputType | undefined {
   if (!data) return undefined
   if (data[UI_OUTPUT_TYPE_KEY] !== undefined) return readOutputType(data)
-  const url = typeof data.uiOutputUrl === 'string' ? data.uiOutputUrl : ''
+  const url = typeof data.url === 'string' ? data.url : ''
   return url ? outputTypeForName(url) : undefined
 }
 

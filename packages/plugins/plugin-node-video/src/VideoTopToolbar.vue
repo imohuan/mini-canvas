@@ -17,7 +17,7 @@
 import { computed, ref } from 'vue'
 import { beginOverlay, endOverlay, isCropPending, isCropping, isClipping, overlayDraft, setOverlayDraft } from './videoSession'
 import { CROP_RATIO_OPTIONS, DEFAULT_CROP_RATIO_VALUE } from '@plume-canvas/canvas-render'
-import { useCanvasRender, useSoleNodeSelected, useUiComponent, ToolbarIcon } from '@plume-canvas/canvas-render'
+import { SlotAnchor, SlotComposer, useCanvasRender, useSoleNodeSelected, useUiComponent, ToolbarIcon } from '@plume-canvas/canvas-render'
 import { createVideoOps, uploadVideo } from './videoOps'
 import { readVideoSourceFields } from './videoRefs'
 import type { Rect } from './videoCrop'
@@ -36,12 +36,12 @@ const selected = useSoleNodeSelected(props.id)
 
 /** 有没有视频：没有就只留「上传」 */
 /**
- * 有没有视频：新写入只存 resourceId，只看 videoUrl 会把有视频的节点当成空节点。
- * 判据 = 有引用或有旧地址（迁移期两个字段并存）。
+ * 有没有视频：节点可能只存 resourceId，只看 data.url 会把有视频的节点当成空节点。
+ * 判据 = 有引用或有地址。
  */
 const hasVideo = computed(() => {
-  const { resourceId, legacyUrl } = readVideoSourceFields(props.data)
-  return resourceId !== '' || legacyUrl !== ''
+  const { resourceId, url } = readVideoSourceFields(props.data)
+  return resourceId !== '' || url !== ''
 })
 /** 正在裁剪画面：此时顶栏换成确认/取消 */
 const editing = computed(() => isCropping(props.id))
@@ -179,45 +179,63 @@ function cancelEdit(): void {
 
     <!-- 平时：上传 / 剪辑 / 裁剪 / 扩展 / 下载 / 恢复
          截图不在这里：视频控件条里的相机按钮（三帧菜单）是唯一入口。 -->
-    <template v-else>
+    <!-- 平时这一排只有**一个**外框：内置按钮放进 SlotComposer，插件条目与它们同排，
+         不再各自另起一个胶囊（与图片顶栏 image.topToolbar 同一条规矩）。 -->
+    <SlotComposer v-else slot="video.topToolbar" class="vt-slot" :shared-props="{ nodeId: props.id, data: props.data }">
       <!-- 剪辑会话：顶栏给一个明确的退出入口（底栏的胶片条也有，但顶部这格不能空着） -->
-      <Button v-if="clipping" variant="destructive" size="icon-sm" type="button"
-        title="退出剪辑" aria-label="退出剪辑" @click="endOverlay(props.id)">
-        <ToolbarIcon :icon="ICON_CANCEL" />
-      </Button>
-      <Button variant="ghost" size="icon-sm" type="button"
-        title="上传视频" aria-label="上传视频" :disabled="uploading" @click="openPicker">
-        <ToolbarIcon :icon="ICON_UPLOAD" />
-      </Button>
+      <SlotAnchor v-if="clipping" id="host/clip-exit" :order="50">
+        <Button variant="destructive" size="icon-sm" type="button"
+          title="退出剪辑" aria-label="退出剪辑" @click="endOverlay(props.id)">
+          <ToolbarIcon :icon="ICON_CANCEL" />
+        </Button>
+      </SlotAnchor>
+      <SlotAnchor id="host/upload" :order="100">
+        <Button variant="ghost" size="icon-sm" type="button"
+          title="上传视频" aria-label="上传视频" :disabled="uploading" @click="openPicker">
+          <ToolbarIcon :icon="ICON_UPLOAD" />
+        </Button>
+      </SlotAnchor>
 
       <template v-if="hasVideo">
-        <Button variant="ghost" size="icon-sm" type="button" title="剪辑时长" aria-label="剪辑时长"
-          @click="beginOverlay(props.id, 'clip')">
-          <ToolbarIcon :icon="ICON_CLIP" />
-        </Button>
-        <Button variant="ghost" size="icon-sm" type="button" title="裁剪画面" aria-label="裁剪画面"
-          @click="beginOverlay(props.id, 'crop')">
-          <ToolbarIcon :icon="ICON_CROP" />
-        </Button>
+        <SlotAnchor id="host/clip" :order="200">
+          <Button variant="ghost" size="icon-sm" type="button" title="剪辑时长" aria-label="剪辑时长"
+            @click="beginOverlay(props.id, 'clip')">
+            <ToolbarIcon :icon="ICON_CLIP" />
+          </Button>
+        </SlotAnchor>
+        <SlotAnchor id="host/crop" :order="300">
+          <Button variant="ghost" size="icon-sm" type="button" title="裁剪画面" aria-label="裁剪画面"
+            @click="beginOverlay(props.id, 'crop')">
+            <ToolbarIcon :icon="ICON_CROP" />
+          </Button>
+        </SlotAnchor>
         <!-- 转音频：后台 ffmpeg 抽音轨，新建一个音频节点 + 连线（与裁剪/剪辑同一条顺序） -->
-        <Button variant="ghost" size="icon-sm" type="button" title="转为音频" aria-label="转为音频"
-          @click="run('video:to-audio')">
-          <ToolbarIcon :icon="ICON_AUDIO" />
-        </Button>
-        <Button variant="ghost" size="icon-sm" type="button" title="下载视频" aria-label="下载视频"
-          @click="run('video:download')">
-          <ToolbarIcon :icon="ICON_DOWNLOAD" />
-        </Button>
-        <Button v-if="cropped" variant="ghost" size="icon-sm" type="button"
-          title="恢复整幅画面" aria-label="恢复整幅画面" @click="run('video:reset-crop')">
-          <ToolbarIcon :icon="ICON_RESET" />
-        </Button>
-        <Button v-if="clipped" variant="ghost" size="icon-sm" type="button"
-          title="恢复整段时长" aria-label="恢复整段时长" @click="run('video:reset-clip')">
-          <ToolbarIcon :icon="ICON_RESET" />
-        </Button>
+        <SlotAnchor id="host/to-audio" :order="400">
+          <Button variant="ghost" size="icon-sm" type="button" title="转为音频" aria-label="转为音频"
+            @click="run('video:to-audio')">
+            <ToolbarIcon :icon="ICON_AUDIO" />
+          </Button>
+        </SlotAnchor>
+        <SlotAnchor id="host/download" :order="500">
+          <Button variant="ghost" size="icon-sm" type="button" title="下载视频" aria-label="下载视频"
+            @click="run('video:download')">
+            <ToolbarIcon :icon="ICON_DOWNLOAD" />
+          </Button>
+        </SlotAnchor>
+        <SlotAnchor v-if="cropped" id="host/reset-crop" :order="600">
+          <Button variant="ghost" size="icon-sm" type="button"
+            title="恢复整幅画面" aria-label="恢复整幅画面" @click="run('video:reset-crop')">
+            <ToolbarIcon :icon="ICON_RESET" />
+          </Button>
+        </SlotAnchor>
+        <SlotAnchor v-if="clipped" id="host/reset-clip" :order="700">
+          <Button variant="ghost" size="icon-sm" type="button"
+            title="恢复整段时长" aria-label="恢复整段时长" @click="run('video:reset-clip')">
+            <ToolbarIcon :icon="ICON_RESET" />
+          </Button>
+        </SlotAnchor>
       </template>
-    </template>
+    </SlotComposer>
   </div>
 </template>
 
@@ -228,6 +246,13 @@ function cancelEdit(): void {
 
 .vt-file {
   display: none;
+}
+
+/* SlotComposer 根容器：与按钮同一横排（外框仍是外层这一个 .ntp-root） */
+.vt-slot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* 比例下拉是文本按钮（与图片裁剪同款）：宽度由文案决定，不锁死 ——

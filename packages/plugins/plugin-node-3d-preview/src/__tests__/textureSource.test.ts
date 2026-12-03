@@ -30,8 +30,8 @@ describe('pickTextureUrl', () => {
 
 describe('findUpstreamImageUrl', () => {
   const data = {
-    a: { imageUrl: 'a.png' },
-    b: { imageUrl: 'b.png' },
+    a: { url: 'a.png' },
+    b: { url: 'b.png' },
     empty: {},
   }
   const getData = (id: string) => data[id as keyof typeof data]
@@ -59,7 +59,7 @@ describe('findUpstreamImageUrl', () => {
 
 describe('findUpstreamImageRef：新节点只有引用时也算有图', () => {
   const data: Record<string, Record<string, unknown>> = {
-    legacy: { imageUrl: 'old.png' },
+    legacy: { url: 'old.png' },
     modern: { resourceId: 'res-9' },
     empty: {},
   }
@@ -108,13 +108,13 @@ describe('upstreamSourceFields：上游能力给什么就收什么', () => {
   })
 
   it('只有旧地址也给（极简上游 / 旧节点）', () => {
-    expect(upstreamSourceFields({ url: '/api/x/a.png' })).toEqual({ imageUrl: '/api/x/a.png' })
+    expect(upstreamSourceFields({ url: '/api/x/a.png' })).toEqual({ url: '/api/x/a.png' })
   })
 
   it('两样都有就都带上；空白字段不算数', () => {
     expect(upstreamSourceFields({ resourceId: ' 824e/abc.png ', url: ' /api/x/a.png ' })).toEqual({
       resourceId: '824e/abc.png',
-      imageUrl: '/api/x/a.png',
+      url: '/api/x/a.png',
     })
     expect(upstreamSourceFields({ resourceId: ' ', url: '' })).toBeNull()
   })
@@ -137,7 +137,7 @@ describe('resolveUpstreamImageFields：能力优先、扫边兜底（新节点�
       resolveUpstreamImageFields({ media: null, legacy: { resourceId: '824e/abc.png', url: '' } }),
     ).toEqual({ resourceId: '824e/abc.png' })
     expect(resolveUpstreamImageFields({ legacy: { resourceId: '', url: 'old.png' } })).toEqual({
-      imageUrl: 'old.png',
+      url: 'old.png',
     })
   })
 

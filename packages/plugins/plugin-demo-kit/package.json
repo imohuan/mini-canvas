@@ -1,13 +1,16 @@
 {
   "name": "@plume-canvas/plugin-demo-kit",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "plume": {
     "title": "示例 · 插件演练场",
     "description": "开发演示合集：组件展厅、插槽与工具栏、外壳插槽、热重载靶子。装一个就够，不混进产品冷启动",
     "pluginName": "demo-kit",
-    "installable": true
+    "installable": true,
+    "web": {
+      "entry": "dist/plugin-demo-kit.js"
+    }
   },
   "files": [
     "dist"

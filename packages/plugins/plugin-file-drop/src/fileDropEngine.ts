@@ -130,7 +130,7 @@ export function spreadPositions(
 /**
  * 音频节点载荷（url 为 objectURL）。
  *
- * 字段名与 plugin-node-audio 的 data 约定对齐（audioUrl / audioName / audioSize）——
+ * 字段名与 plugin-node-audio 的 data 约定对齐（url / audioName / audioSize）——
  * 与在音频节点里「上传音频」得到的是同一形状，波形分析与时长由节点内容组件自己算。
  * 不给 size：音频卡片走类型默认尺寸（与在节点里上传音频一致）。
  */
@@ -139,7 +139,7 @@ export function buildAudioPayload(
   url: string,
   position: { x: number; y: number },
 ): NodePayload {
-  const data: Record<string, unknown> = { audioUrl: url, audioName: file.name }
+  const data: Record<string, unknown> = { url, audioName: file.name }
   if (file.size !== undefined) data.audioSize = file.size
   // 统一尺寸：音频卡片没有内容比例可跟，固定用音频类型的默认卡片。
   // 以前这里不给 size，拖进来的音频节点只有类型默认尺寸 —— 与菜单建的节点不一致，
@@ -157,7 +157,7 @@ export function buildImagePayload(
 ): NodePayload {
   const size = dims ? fitImageSize(dims, limits) : { w: DEFAULT_IMAGE_SIZE.w, h: DEFAULT_IMAGE_SIZE.h }
   const data: Record<string, unknown> = {
-    imageUrl: url,
+    url,
     imageName: file.name,
     imageType: file.type,
     ...(file.size !== undefined ? { imageSize: file.size } : {}),
@@ -172,7 +172,7 @@ export function buildImagePayload(
 /**
  * 视频节点载荷（url 为 objectURL；meta 缺省则用默认卡片尺寸）。
  *
- * 字段名与 plugin-node-video 的 data 约定**逐字对齐**（videoUrl/videoName/videoWidth/videoHeight/
+ * 字段名与 plugin-node-video 的 data 约定**逐字对齐**（url/videoName/videoWidth/videoHeight/
  * videoDuration/videoSize）—— 拖进来的节点与在节点里上传的视频必须是同一形状，
  * 否则状态栏/裁剪/剪辑在"拖进来的"节点上会读不到值。
  *
@@ -187,7 +187,7 @@ export function buildVideoPayload(
 ): NodePayload {
   const size = meta ? fitVideoSize({ width: meta.width, height: meta.height }, limits) : { w: DEFAULT_VIDEO_SIZE.w, h: DEFAULT_VIDEO_SIZE.h }
   const data: Record<string, unknown> = {
-    videoUrl: url,
+    url,
     videoName: file.name,
     videoType: file.type,
     ...(file.size !== undefined ? { videoSize: file.size } : {}),

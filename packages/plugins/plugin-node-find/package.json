@@ -1,13 +1,16 @@
 {
   "name": "@plume-canvas/plugin-node-find",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "plume": {
     "title": "节点搜索",
     "description": "Ctrl/Cmd+F 搜索并定位节点",
     "pluginName": "node-find",
-    "installable": true
+    "installable": true,
+    "web": {
+      "entry": "dist/plugin-node-find.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

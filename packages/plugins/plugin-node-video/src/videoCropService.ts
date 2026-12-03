@@ -34,7 +34,7 @@ const CROP_TIMEOUT_MS = 120_000
 const MAX_SOURCE_BYTES = 200 * 1024 * 1024
 
 export interface BackendCropResult {
-  /** 新视频的同源地址（写进节点 videoUrl 用） */
+  /** 新视频的同源地址（写进节点 `url` 用） */
   url: string
   /** 新视频的持久引用（写进节点 resourceId 用） */
   resourceId?: string
@@ -45,7 +45,7 @@ export interface BackendCropResult {
 
 /** 后台时间切段的结果：画面尺寸不变，所以只有地址与长度 */
 export interface BackendCutResult {
-  /** 新视频的同源地址（写进节点 videoUrl 用） */
+  /** 新视频的同源地址（写进节点 `url` 用） */
   url: string
   /** 新视频的持久引用（写进节点 resourceId 用） */
   resourceId?: string

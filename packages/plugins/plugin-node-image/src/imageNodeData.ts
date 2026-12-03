@@ -5,7 +5,7 @@
  * 散在组件里就会各写一份、各算一套。这里只做纯函数，组件负责调用与渲染。
  *
  * 数据形状（沿用 v1 同名键，便于存量迁移）：
- * - imageUrl      图片地址（dataURL / URL / objectURL）；上传一律转 dataURL，刷新不失效
+ * - url           图片地址（dataURL / URL / objectURL；用户 2026-12-02 统一字段）
  * - imageName     文件名（状态栏第一行）
  * - imageWidth/Height 原图像素尺寸（裁剪换算与状态栏尺寸都读它）
  * - imageSize     文件字节数（可选；状态栏显示人类可读大小）

@@ -20,8 +20,8 @@ const busy = ref(false)
 
 const selected = useSoleNodeSelected(props.nodeId ?? '')
 const hasImage = computed(() => {
-  const { resourceId, legacyUrl } = readImageSourceFields(props.data)
-  return resourceId !== '' || legacyUrl !== ''
+  const { resourceId, url } = readImageSourceFields(props.data)
+  return resourceId !== '' || url !== ''
 })
 
 const ICON =

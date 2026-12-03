@@ -57,7 +57,7 @@ export async function cropNodeWithBackend(
   // ③ 完成后把成品一次写进占位节点：地址、尺寸、持久引用与卡片比例同一条历史。
   // 卡片尺寸由 writeVideoResult 按新画面比例算（不是直接把视频像素当卡片尺寸）。
   return writeVideoResult(ops, pending, {
-    videoUrl: result.url,
+    url: result.url,
     videoWidth: result.width,
     videoHeight: result.height,
     // 裁画面不动时间轴：后台保留音轨，时长与源视频一致。不抄过来，底栏参考卡会显示 0:00

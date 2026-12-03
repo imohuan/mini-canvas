@@ -305,7 +305,7 @@ const panelStyle = computed(() => ({ display: open.value ? 'flex' : 'none' }))
   cursor: pointer;
 }
 .tg-close:hover {
-  background: rgba(0, 0, 0, 0.06); /* 主题色白名单: 关闭按钮 hover 底（中性灰阶） */
+  background: var(--ui-hover, rgba(0, 0, 0, 0.06));
 }
 .tg-body {
   flex: 1 1 auto;
@@ -342,8 +342,9 @@ const panelStyle = computed(() => ({ display: open.value ? 'flex' : 'none' }))
   height: 30px;
   padding: 0 12px;
   border-radius: 9px;
-  border: 1px solid rgba(0, 0, 0, 0.08); /* 主题色白名单: 展厅内联按钮外框（示例外观） */
-  background: #fff; /* 主题色白名单: 展厅内联按钮底（示例外观） */
+  /* 必须跟主题走：暗色下写死 #fff 会变成"白底浅字"（与 node-find 同一类问题） */
+  border: 1px solid var(--ui-line, rgba(0, 0, 0, 0.08));
+  background: var(--ui-panel-soft, var(--ui-panel, #fff));
   color: var(--ui-ink, #18202b);
   font-size: 12px;
   cursor: pointer;
@@ -360,7 +361,7 @@ const panelStyle = computed(() => ({ display: open.value ? 'flex' : 'none' }))
   cursor: pointer;
 }
 .tg-item:hover {
-  background: rgba(0, 0, 0, 0.05); /* 主题色白名单: 展厅菜单项 hover 底（中性灰阶） */
+  background: var(--ui-hover, rgba(0, 0, 0, 0.05));
 }
 .tg-val {
   color: var(--ui-ink-mute, #6b7280);

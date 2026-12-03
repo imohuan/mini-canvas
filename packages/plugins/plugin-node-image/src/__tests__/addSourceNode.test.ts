@@ -7,7 +7,7 @@
  * 2. 有一条边从新节点连到本节点（不然它不算「连进来的素材」，@ 引用与赠送都看不到）。
  *
  * 2026-10-01 变更：素材字节进资源库（IndexedDB），节点只留 resourceId + 本会话地址，
- * 不再把 base64 塞进 data.imageUrl。只把「浏览器图片能力」换成假实现，其余走真内核。
+ * 不再把 base64 塞进 data.url。只把「浏览器图片能力」换成假实现，其余走真内核。
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -84,7 +84,7 @@ function boot() {
     // 5c：数据读写走 doc；资源登记走 resources
     get: (name: string) => (name === 'doc' ? doc : name === 'resources' ? resources : undefined),
   } as never)
-  const target = graph.createNode('image', { x: 400, y: 0 }, { imageUrl: 'blob:old' })
+  const target = graph.createNode('image', { x: 400, y: 0 }, { url: 'blob:old' })
   return { nodeStore, edgeStore, graph, doc, save, resources, blobs, ops, target, history }
 }
 
@@ -97,7 +97,7 @@ describe('addSourceNode：加素材 = 建上游图片节点 + 连进来', () => 
     const created = nodeStore.getNode(newId!)!
     expect(created.type).toBe('image')
     expect(typeof created.data.resourceId).toBe('string')
-    expect(String(created.data.imageUrl)).toMatch(/^blob:/)
+    expect(String(created.data.url)).toMatch(/^blob:/)
     expect(created.data.imageName).toBe('src.png')
     expect(created.data.imageWidth).toBe(640)
     expect(created.data.imageHeight).toBe(480)

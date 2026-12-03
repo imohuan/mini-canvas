@@ -177,7 +177,7 @@ export const SDK_JS_TEMPLATE = [
 "        })",
 "        .then(function(j){",
 "          if (!j || !j.ok) throw new Error((j && j.error) || \"保存产物失败\");",
-          // 宿主要靠这条把 uiOutputUrl / imageUrl 补进节点（产物本身在槽位里了）。
+          // 宿主要靠这条把 data.url 补进节点（产物本身在槽位里了）。
 "          tell({ type: \"saved\", url: j.url, name: withExt, text: typeof data === \"string\" ? data : undefined });",
 "          return j.url;",
 "        });",

@@ -125,7 +125,7 @@ describe('可视化节点内容：默认不让 iframe 吃掉鼠标事件', () =>
       // 真实 doc 里的节点**一定带 id**（现算上游时要靠它标出"这条素材来自哪个节点"）
       getNode: (id: string) =>
         id === 'img1'
-          ? { id, type: 'image', data: { label: '封面', imageUrl: '/api/a.png' } }
+          ? { id, type: 'image', data: { label: '封面', url: '/api/a.png' } }
           : id === 'txt1'
             ? { id, type: 'text', data: { text: '一段说明' } }
             : undefined,

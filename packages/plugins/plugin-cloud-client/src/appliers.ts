@@ -25,15 +25,15 @@ export interface ToolResultLike {
 }
 
 /**
- * 落地结果：**逻辑 ID 是主字段**，地址只是迁移期的显示副本。
+ * 落地结果：**逻辑 ID 是主字段**，地址是它的投影。
  *
- * 目标形态是节点里只有 resourceId；但当前 audio 等内容组件还在读 xxxUrl，
- * 所以这里允许同时给出 url。等各节点组件都改成「按 ID 现取」后，url 这段直接删掉。
+ * 两份一起写进节点（resourceId + data.url）：组件优先按 ID 现取，取不到时用地址兜底，
+ * 离线 / 后端解析失败也不会让卡片空白。
  */
 interface LocalizedResult {
   /** 写进节点 data.resourceId 的逻辑 ID（拿不到资源库时为空） */
   resourceId?: string
-  /** 迁移期显示地址（调用方决定是否一并写进 xxxUrl） */
+  /** 显示地址（调用方一并写进 `data.url`） */
   url?: string
 }
 
@@ -66,8 +66,9 @@ function isResourceRefLike(ref: string): boolean {
  *
  * 做法与后台的 `taskManager.writeMediaFields` 同一套：取字节 → 交给资源服务 → 拿回本画布引用。
  *
- * **拿不到就回落原地址**：保住产物是底线，宁可留个外链也不要让用户看到空白。
- * 这条兜底只产生 `url`、不产生 `resourceId`，节点里就不会出现"指向空资源的 ID"。
+ * 返回值可能是「只有地址」（没有资源库时），也可能是「只有引用」（解析不出显示地址时）。
+ * 调用方的口径是：**没有 `resourceId` 就不写节点** —— 画布不许留外链，
+ * 与其写一条打不开或指向别人目录的地址，不如保留节点原值。
  */
 async function localizeUrl(
   url: string,
@@ -85,7 +86,7 @@ async function localizeUrl(
   const res0 = deps.resources
   /**
    * `res-<n>` 是**资源库取件码**，不是能显示的地址（`<img src="res-7">` / `<video src="res-7">`
-   * 谁都打不开）。它只能出现在节点的 `resourceId` 字段，**绝不能进 videoUrl/audioUrl**。
+   * 谁都打不开）。它只能出现在节点的 `resourceId` 字段，**绝不能进 `data.url`**。
    *
    * 云端的逻辑 ID（`<canvasId>/<hashName>`）同样是引用，不是地址。
    * 两者都先解析；解析不出来就抛，由调用方按"这次没拿到可用地址"处理
@@ -117,7 +118,7 @@ async function localizeUrl(
 }
 
 /**
- * 视频：把产物落进本画布资源目录，再写 data.resourceId（地址作为迁移期副本一并写）。
+ * 视频：把产物落进本画布资源目录，再写 data.resourceId 与 data.url（地址是引用的投影）。
  *
  * 落地是 async 的，所以这里返回 Promise —— 调用方（底栏的写入器契约）本来就 await 它。
  *
@@ -134,16 +135,20 @@ export async function writeVideoResult(
   if (!url) return
   try {
     const local = await localizeUrl(url, { resources: deps.resources, ...(deps.fetchBytes ? { fetchBytes: deps.fetchBytes } : {}), kind: 'video' })
-    // 只写本画布的引用：地址是渲染副本，写进节点会让“别人目录的地址”继续留在存档里。
     const data: Record<string, unknown> = {}
-    if (local.resourceId) data.resourceId = local.resourceId
+    // 只有收进本画布的东西才写：外链不落进节点（画布禁止第三方地址）。
+    if (local.resourceId) {
+      data.resourceId = local.resourceId
+      // 地址与引用一起写：组件优先按 ID 现取，解析不出时还有地址可以显示。
+      if (local.url) data.url = local.url
+    }
     if (Object.keys(data).length > 0) doc.updateNode?.(nodeId, { data })
   } catch (err) {
     console.warn('[cloud-client] 视频产物地址不可用，保留节点原值：', err)
   }
 }
 
-/** 音频：同上，写 data.resourceId + data.audioUrl（迁移期），顺带记文件名；写不进去同样不写节点 */
+/** 音频：同上，写 data.resourceId + data.url，顺带记文件名；写不进去同样不写节点 */
 export async function writeAudioResult(
   doc: DocLike,
   nodeId: string,
@@ -155,9 +160,13 @@ export async function writeAudioResult(
   try {
     const local = await localizeUrl(url, { resources: deps.resources, ...(deps.fetchBytes ? { fetchBytes: deps.fetchBytes } : {}), kind: 'audio' })
     const data: Record<string, unknown> = {}
-    if (local.resourceId) data.resourceId = local.resourceId
-    const name = (local.url ?? '').split('/').pop() ?? ''
-    if (name) data.audioName = name
+    if (local.resourceId) {
+      data.resourceId = local.resourceId
+      if (local.url) data.url = local.url
+      // 名字取**原始产物**的文件名（解析后的地址可能是哈希，也不是一定能取到）
+      const name = (url.split('/').pop() ?? '').split('?')[0] ?? ''
+      if (name) data.audioName = name
+    }
     if (Object.keys(data).length > 0) doc.updateNode?.(nodeId, { data })
   } catch (err) {
     console.warn('[cloud-client] 音频产物地址不可用，保留节点原值：', err)

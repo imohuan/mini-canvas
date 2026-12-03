@@ -78,7 +78,7 @@ describe('toolView · 画布卡片', () => {
       'mcp__canvas__canvas_get', '{"canvasId":"c1","nodeId":"35"}',
       JSON.stringify({
         ok: true,
-        node: { id: '35', type: 'image', position: { x: 1, y: 2 }, data: { label: '花海特写', nodeType: 'image', imageUrl: '/api/canvases/c1/resources/abc.jpeg' } },
+        node: { id: '35', type: 'image', position: { x: 1, y: 2 }, data: { label: '花海特写', nodeType: 'image', url: '/api/canvases/c1/resources/abc.jpeg' } },
         neighbors: [{ id: '12', type: 'image', data: { label: '图片 4' } }],
       }),
     )
@@ -396,29 +396,29 @@ describe('toolView · read_file 的图片预览地址（用户实测报的裂图
 
 describe('toolView · 展示地址与资源形态（用户 2026-10-08 报的「图片经常裂图」）', () => {
   /**
-   * 事故：节点 50 的 imageUrl 是**资产地址** /api/assets/files/<hash>.jpeg，
+   * 事故：节点 50 的 url 是**资产地址** /api/assets/files/<hash>.jpeg，
    * 早先 resUrl 无视它直接拼 /api/canvases/<id>/resources/ + 它 → 双拼 404 裂图（真机复现）。
    * 契约：已是完整地址（http/https/data:/ 开头）→ 原样用；裸文件名 → 画布资源路由。
    */
-  it('canvas_get 单节点：imageUrl 是资产地址 → src 原样（不再双拼）', () => {
+  it('canvas_get 单节点：url 是资产地址 → src 原样（不再双拼）', () => {
     const v = toolView(
       'mcp__canvas__canvas_get', '{"canvasId":"c1","nodeId":"50"}',
-      JSON.stringify({ ok: true, node: { id: '50', type: 'image', data: { nodeType: 'image', imageUrl: '/api/assets/files/ec96ba4464cbf531.jpeg' } } }),
+      JSON.stringify({ ok: true, node: { id: '50', type: 'image', data: { nodeType: 'image', url: '/api/assets/files/ec96ba4464cbf531.jpeg' } } }),
     )
     const media = v.blocks.find((b) => b.kind === 'media')
     expect(media && media.kind === 'media' && media.thumb).toBe('/api/assets/files/ec96ba4464cbf531.jpeg')
   })
 
-  it('canvas_get 视频 / 音频节点：不再把 videoUrl / audioUrl 塞进 <img>（必然裂图）', () => {
+  it('canvas_get 视频 / 音频节点：不再把视频 / 音频地址塞进 <img>（必然裂图）', () => {
     const video = toolView(
       'mcp__canvas__canvas_get', '{"canvasId":"c1"}',
-      JSON.stringify({ ok: true, node: { id: '7', type: 'video', data: { nodeType: 'video', videoUrl: '/api/canvases/c1/resources/clip.mp4' } } }),
+      JSON.stringify({ ok: true, node: { id: '7', type: 'video', data: { nodeType: 'video', url: '/api/canvases/c1/resources/clip.mp4' } } }),
     )
     const vm = video.blocks.find((b) => b.kind === 'media')
     expect(vm && vm.kind === 'media' && vm.thumb).toBeUndefined()
     const audio = toolView(
       'mcp__canvas__canvas_get', '{"canvasId":"c1"}',
-      JSON.stringify({ ok: true, node: { id: '8', type: 'audio', data: { nodeType: 'audio', audioUrl: '/api/canvases/c1/resources/song.ogg' } } }),
+      JSON.stringify({ ok: true, node: { id: '8', type: 'audio', data: { nodeType: 'audio', url: '/api/canvases/c1/resources/song.ogg' } } }),
     )
     const am = audio.blocks.find((b) => b.kind === 'media')
     expect(am && am.kind === 'media' && am.thumb).toBeUndefined()
