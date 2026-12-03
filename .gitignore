@@ -55,6 +55,9 @@ workspace/
 # 历史归档（v1 源码、旧文档、旧运行快照）已移出仓库，不再跟踪
 backup/
 
+# Railway 清空数据卷前的本地备份（含登录哈希与设置，不入库）
+railway-backup/
+
 # 开发过程文档里的临时扫描与截图（正式文档在 apps/docs）
 docs/tmp/
 docs/tmp/agent-coordination/*.log

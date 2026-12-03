@@ -135,6 +135,46 @@ curl https://xxx.up.railway.app/api/auth/status # {"configured":true,...}
 
 ## 免费额度的账怎么算
 
+## 一条命令部署与清空数据
+
+仓库里有 `scripts/deploy-railway.mjs`，把「确认版本 → 部署」和「清空数据卷 → 从零部署」都串好了。
+在仓库根目录、已 `railway login` + `railway link` 的前提下执行：
+
+```bash
+node scripts/deploy-railway.mjs                # 重新部署，保留数据
+node scripts/deploy-railway.mjs --from-source  # 用 GitHub 最新提交部署
+node scripts/deploy-railway.mjs --fresh --backup railway-backup   # 备份后清空数据
+node scripts/deploy-railway.mjs --dry-run      # 只打印将要执行的命令
+```
+
+脚本会先检查 `Dockerfile` 里的 `ARG PLUME_VERSION` 在 npm 上确实存在，避免把镜像构建成旧版本；
+`--fresh` 的顺序是「停服务 → 解绑卷 → 删卷 → 建空卷 → 挂到 `/data` → 部署」，
+缺了「先解绑」这一步，服务会在新卷挂上的瞬间自动启动并写入初始化数据，卷就不再是空的。
+
+清空后首次打开站点会重新要求设置登录密码（`PLUME_INITIAL_PASSWORD` 会再次生效）。
+旧数据可以用 `--backup <目录>` 先下载 `/settings.json`、`/projects.json` 和 `/canvases`。
+
+### 手工清空的正确顺序
+
+```bash
+railway down --service mini-canvas --yes
+railway volume detach --volume <旧卷ID> --yes
+railway volume delete --volume <旧卷ID> --yes
+railway volume add -m /data
+railway redeploy --from-source --yes
+```
+
+### 当前线上信息
+
+| 项 | 值 |
+| --- | --- |
+| 服务名 | `mini-canvas` |
+| 公开地址 | <https://plume.up.railway.app/> |
+| 数据卷 | `/data`（画布、设置、插件、平台都在这） |
+| 镜像版本 | `Dockerfile` 的 `ARG PLUME_VERSION` |
+
+## 免费额度的账怎么算
+
 Railway 免费档每月 $1 使用额度，按秒计费：
 
 - **服务睡眠**：免费档的服务空闲 5～10 分钟后自动睡眠，下一个请求唤醒（几十秒）。
