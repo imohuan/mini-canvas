@@ -59,6 +59,7 @@ import { makeResolveResourceUrl } from './tasks/resourceResolver.js'
  */
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 import { makeFetchSelfBytes } from './tasks/selfFetch.js'
+import { fetchArtifactBytes } from './tasks/fetchArtifact.js'
 import { branchStore } from '@plume-canvas/plugin-agent/server/agent/branchStore.js'
 import { testModelRoutes, testModelBaseUrl, TEST_PROVIDER, TEST_API_KEY, ensureScenarioAssets } from '@plume-canvas/plugin-agent/server/agent/testModel.js'
   import { testModelIds, LEGACY_ROUTER_MODEL_IDS } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
@@ -294,9 +295,11 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       for (const url of urls) {
         void (async () => {
           try {
-            const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
-            if (!res.ok) throw new Error("取产物失败 " + res.status)
-            const bytes = new Uint8Array(await res.arrayBuffer())
+            /*
+             * 大产物（4K 图十几 MB）在慢线路上 30 秒取不完 —— 用户 2026-12-03 实测
+             * 「任务是 done 但节点没图」。统一走 fetchArtifactBytes：超时 3 分钟、失败重试一次。
+             */
+            const bytes = await fetchArtifactBytes(url)
             const fileName = url.split("?")[0]?.split("/").pop() || undefined
             const stored = await docFor.saveResource(bytes, fileName ? { fileName } : {})
             const sameOrigin = typeof stored === "string" ? stored : (stored as { url?: string }).url
