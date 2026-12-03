@@ -170,6 +170,60 @@ const cfg = typeof __mcProviderConfig === 'undefined'
 [references/fields-and-panels.md](./references/fields-and-panels.md) 与
 [references/panel-html.md](./references/panel-html.md)。
 
+## 参数和价格的合格清单
+
+写完一个动作，拿这张表逐条对一遍。这些都是真实做过、被用户挑出问题的地方，
+少一条界面上就会出一次「看着像坏了」的效果。
+
+| # | 要求 | 怎么写 | 写错的后果 |
+| --- | --- | --- | --- |
+| 1 | 尺寸 / 比例用专属控件 | `{ key: 'ratio', kind: 'ratio', type: 'select', options: [...] }` | 普通下拉看不出 16:9 和 9:16 的区别 |
+| 2 | 选项少的档位改成宫格 | 分辨率、质量、格式、张数这类枚举写 `type: 'grid'`（`select` 只在选项多到 7 个以上时用） | 用户要点开下拉才知道只有三个值，多一步操作 |
+| 3 | 下拉标题自己写 | 动作上声明 `selectLabel(input)`，回 `'1:1 · 4K'` 这种 | 标题只剩默认的「参数」二字，看不出当前选了什么 |
+| 4 | 发送按钮显示价格 | 动作上声明 `sendLabel(input)`，回 `'¥0.33'` | 按钮只有图标，用户点之前不知道要花多少钱 |
+| 5 | 价格用人民币 | 定价接口是美元就先乘汇率再加手续费，统一 `¥` 开头 | 价格和用户钱包对不上，等于没算 |
+| 6 | 分清按次 / 按秒 / 按 token | 先看定价接口的 `unit`，再决定公式（见下） | 把 token 模型写成固定价，改分辨率价格不动 |
+| 7 | 价格要随输入变 | 该变的维度（时长、分辨率、参考视频、字数）都要进公式 | 用户拖入素材价格不动，会以为功能坏了 |
+| 8 | token 口径写在 provider 里 | 后台量好 `input.resourceDetails`，换算公式留在你自己文件里 | 平台之间算法不同，共用一套公式必然算错 |
+| 9 | 型号变体要能查到价 | 价格表按「系列名 + `-` 变体」匹配，不要只写主型号 | 变体型号查不到价，界面显示一条横线 |
+| 10 | 公式去模型官方文档找 | 中转站只给「≈0.7 元/秒」这种区间，拿它当公式算不准；去厂商计费页拿真公式 | 价格看着有，跟账单对不上 |
+| 11 | 档位照抄这个模型真实支持的 | 用 `GET <baseUrl>/v1/media/models` 看 `capabilities.resolutions`，新型号别复用旧型号的 `fields` | 给了不存在的 4K，选了算不出价、发出去也被拒 |
+| 12 | 缺档位给「—」不给替代价 | `table[res]` 查不到就返回 `undefined`，不要 `|| table['720p']` | 4K 显示成 720p 的钱，差好几倍还看不出来 |
+
+第 6 条展开成三种写法：
+
+```js
+// 按次：一张图一个价，参考图不额外收（gpt-image 这类）
+const price = unitPrice * (1 + feeRate)
+
+// 按秒：输出秒数 × 分辨率单价，参考视频可能切到另一档
+const price = seconds * perSecond[resolution] + extraInputFee
+
+// 按 token：输出 token + 输入素材 token，再乘「元 / 百万 token」
+const tokens = outputTokens(values) + inputTokens(input.resourceDetails)
+const price = (tokens / 1e6) * cnyPerMillion
+```
+
+按 token 的视频模型，公式要从**模型厂商的官方计费页**抄，不要从模型名猜，
+更不要拿中转站那句「≈0.7 元/秒」当公式。以 Seedance 为例（火山方舟口径）：
+
+```text
+token 用量 = (输入视频时长 + 输出视频时长) × 输出宽 × 输出高 × 输出帧率 / 1024
+```
+
+宽高和帧率都取**输出**规格（Seedance 恒定 24fps）；参考图片不进公式。
+抄完拿官方价格示例对一遍，对不上就是这四项里错了某一项。
+
+**别急着怀疑公式**：连上参考图不涨价，很多时候是平台的真实口径
+（比如 Seedance 的图生视频和文生视频同价）。先用 `POST /api/actions/labels` 手动对比
+0 张和 1 张，再看换分辨率 / 时长 / 参考视频会不会变。只有该变的维度也不变，才是代码问题。
+判定方法和自查步骤见
+[references/config-and-accounts.md](./references/config-and-accounts.md) 的「先弄清平台的计费单位」。
+
+第 3、7 条要配着用：价格不随某个输入变化时，就把那个输入的数量写进 `selectLabel`
+（例如 `5s · 1080p · 16:9 · 参考图 3`）。用户看到「3 被识别到了」，
+再看到价格没动，就能自己判断这是平台口径；看不到就只会觉得坏了。
+
 ## 写完怎么验
 
 1. 先跑静态检查（会提示语法错误、字段名写错、图标名认不出、旧字段写法）：
@@ -201,6 +255,14 @@ const cfg = typeof __mcProviderConfig === 'undefined'
 | 点了取消没反应 | 动作上没声明 `cancel`；`/api/actions` 里 `cancellable` 应为 true |
 | 提示词是空的 | 读了 `input.prompt`；改成遍历 `input.prompts` 拼字符串 |
 | 跨机器图片裂开 | 返回了对方服务器地址；优先返回 data URL |
+| 价格不随参考图变化 | 先查平台计费口径，可能本就同价；用 `POST /api/actions/labels` 对比 0 张与 1 张，再试参考视频 / 分辨率 / 时长 |
+| 价格完全不变 | 公式里没用 `input.resources` 和 `input.resourceDetails`；或素材地址不是本服务地址，后台量不到尺寸 |
+| 下拉标题还是「参数」二字 | 动作上没写 `selectLabel`；写了要确认 `GET /api/actions` 里 `hasSelectLabel` 为 true |
+| 图片价格是一条横线 | 价格表只写了主型号，变体（如 `-flare` / `-sunburst`）查不到；改成前缀匹配，或把变体补进表 |
+| 比例参数是个普通下拉 | 没写 `kind: 'ratio'`；必须在给 `options` 的同时声明它 |
+| 只有两三个选项却是下拉 | 用了 `type: 'select'`；档位类枚举改用 `type: 'grid'` |
+| 价格有数但和账单对不上 | 用了中转站「≈X 元/秒」的区间当公式；去模型厂商的计费文档拿真公式（含帧率与宽高口径） |
+| 选了某个档位价格离谱 | 这个型号根本不给该档位，价格表缺项时回落到了别的档；先核对模型真实支持的分辨率，再让缺项返回 `undefined` |
 
 ## 装到别的项目
 
