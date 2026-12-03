@@ -32,6 +32,10 @@ import {
 export interface ProviderAdminService {
   reload(): Promise<{ count: number; version: number }>
   fileOf(id: string): string | undefined
+  /** 来源明细（数据目录 / 插件自带 / 随包自带）；没有 = 内置平台（agent-chat 这类没有文件的） */
+  sourceOf?(id: string): { origin: 'user' | 'plugin' | 'builtin'; file: string; deletable: boolean; owner?: { kind: 'plugin'; id: string; title?: string } } | undefined
+  /** 被停用的来源（不装载，但管理页要列出来） */
+  disabledSources?(): Array<{ id: string; file: string; origin: 'user' | 'plugin' | 'builtin'; owner?: { kind: 'plugin'; id: string; title?: string } }>
   setDisabled(file: string, disabled: boolean): Promise<void>
   /** 删除文件；文件本来就不存在（内置平台）返回 false */
   deleteFile(file: string): Promise<boolean>
@@ -83,6 +87,12 @@ function nodeTypesOfActions(actions: Array<{ nodeTypes?: string[] }>): string[] 
 export interface ProviderRow {
   id: string
   file: string
+  /** 来源：数据目录 / 插件自带 / 随包自带（用户 2026-12-03：多来源后必须说清「它是谁带来的」） */
+  origin?: 'user' | 'plugin' | 'builtin'
+  /** 插件自带时的归属插件 */
+  owner?: { kind: 'plugin'; id: string; title?: string }
+  /** 能不能删文件（只有数据目录里的能删；自带平台只能停用） */
+  deletable?: boolean
   /** 内置平台（没有文件）：界面上不给删、不给配 */
   builtin?: boolean
   /** 平台自己的名字 / 介绍 / 图标（provider 没写时留空，前端回落） */
@@ -141,6 +151,7 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
     // 停用的文件不在 registry 里 —— 补一行「已停用」占位（声明拿不到：没 import），前端显示文件名。
     const rows: ProviderRow[] = registry.listProviders().map((p) => {
       const file = admin.fileOf(p.id) ?? ''
+      const src = file ? admin.sourceOf?.(p.id) : undefined
       const fields = p.config ?? []
       const accountFields = accountFieldsOf(p.id, keyConfig)
       const perAccount = accountsForPlatform(keyConfig, platformMeta[p.id], p.id)
@@ -157,6 +168,7 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
       return {
         id: p.id,
         file,
+        ...(src ? { origin: src.origin, owner: src.owner, deletable: src.deletable } : {}),
         ...(nodeTypesOfActions(p.actions).length > 0 ? { nodeTypes: nodeTypesOfActions(p.actions) } : {}),
         models: p.actions.map((a) => ({
           id: a.id,
@@ -165,6 +177,8 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
           nodeTypes: a.nodeTypes ?? [],
           ...(a.group ? { group: a.group } : {}),
         })),
+        // 「内置」在这里特指**没有文件**的平台（agent-chat 这类由宿主直接注册的）。
+        // 随包自带的平台有文件、有自己的来源，靠 origin 区分，不占用这个标记。
         ...(file === '' ? { builtin: true } : {}),
         ...(p.title ? { title: p.title } : {}),
         ...(p.description ? { description: p.description } : {}),
@@ -194,6 +208,42 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
      * 没有文件可删」就是这么来的。
      */
     const deletedFiles = new Set(cfg.deletedFiles)
+    /** 新的按平台停用：来源信息现成（能显示它来自插件还是随包） */
+    for (const s of admin.disabledSources?.() ?? []) {
+      if (knownFiles.has(s.file) || deletedFiles.has(s.file)) continue
+      const pid = s.id
+      const keyConfig = cfg.config ?? {}
+      const platformMeta = cfg.platforms ?? {}
+      const accounts = accountsForPlatform(keyConfig, platformMeta[pid], pid)
+      const snap = platformMeta[pid]
+      rows.push({
+        id: pid,
+        file: s.file,
+        origin: s.origin,
+        ...(s.owner ? { owner: s.owner } : {}),
+        deletable: s.origin === 'user',
+        ...(snap?.title ? { title: snap.title } : {}),
+        ...(snap?.description ? { description: snap.description } : {}),
+        ...(snap?.icon ? { icon: snap.icon } : {}),
+        enabled: false,
+        actions: 0,
+        config: [],
+        accountFields: accountFieldsOf(pid, keyConfig),
+        shared: Object.fromEntries(
+          Object.entries(keyConfig)
+            .filter(([k]) => platformOfKey(k) === pid && splitArrayKey(k).index === undefined)
+            .map(([k, v]) => [fieldOfKey(k), String(v)]),
+        ),
+        accounts: accounts.map((a) => ({
+          id: a.id,
+          ...(a.name ? { name: a.name } : {}),
+          ...(a.default ? { default: true } : {}),
+          values: { ...a.values },
+        })),
+        ...((cfg.disabledModels?.[pid] ?? []).length > 0 ? { disabledModels: [...(cfg.disabledModels?.[pid] ?? [])] } : {}),
+      })
+      knownFiles.add(s.file)
+    }
     for (const file of cfg.disabledFiles) {
       if (!isSafeFileName(file) || knownFiles.has(file) || deletedFiles.has(file)) continue
       // 停用的文件已经装载不到声明，只能拿配置里的账号清单；按文件名猜 platformId（历史约定一致）
@@ -306,6 +356,32 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
   app.delete('/api/providers/:file', async (c) => {
     const file = safeFile(c.req.param('file'))
     if (!file) return c.json({ ok: false, error: '非法文件名' }, 400)
+    /**
+     * 插件自带与随包自带的平台不能删（用户 2026-12-03）：
+     * 它们属于别人的发布包，删掉下次安装/升级又会回来，只会制造「删了又出现」。
+     * 需要的话去关掉平台或关掉某个模型。
+     */
+    /**
+     * 先找「这个文件现在被哪个平台用着」——已停用的平台不在 registry 里，
+     * 但它的来源信息还留着（停用后照样要能删掉数据目录里的文件）。
+     */
+    const live = [...registry.listProviders()]
+      .map((p) => ({ id: p.id, src: admin.sourceOf?.(p.id) }))
+      .find((x) => x.src?.file === file)
+    const disabled = (admin.disabledSources?.() ?? []).find((s) => s.file === file)
+    const src = live?.src ?? disabled
+    if (src && src.origin !== 'user') {
+      return c.json(
+        {
+          ok: false,
+          error:
+            src.origin === 'plugin'
+              ? '这个平台来自插件「' + (src.owner?.title || src.owner?.id || '') + '」，不能删除；可以停用或关掉它的模型'
+              : '这个平台是随包自带的，不能删除；可以停用或关掉它的模型',
+        },
+        403,
+      )
+    }
     const removed = await admin.deleteFile(file)
     /**
      * 两种可能：内置平台（本来就没有文件），或者文件已经不在了（之前删过 / 被手动移走）。
@@ -321,7 +397,7 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
           ok: false,
           error: builtin
             ? '这个平台是内置的，没有文件可删'
-            : '找不到文件 ' + file + '（可能已经被删除），刷新列表即可',
+            : '找不到数据目录里的文件 ' + file + '（可能已经被删除，或它属于插件/随包），刷新列表即可',
         },
         404,
       )

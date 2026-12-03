@@ -1,23 +1,32 @@
 /**
- * 火山引擎（豆包语音）· seed-audio-1.0 音频生成 —— 直连官方接口。
+ * 火山引擎（火山方舟）· Seed Audio 1.5 音频生成 —— 直连官方接口。
  *
- * 接口：POST https://openspeech.bytedance.com/api/v3/tts/create
- * 鉴权（两种控制台都支持）：
- *   - 新版控制台：X-Api-Key 单头；
- *   - 旧版控制台：X-Api-App-Id + X-Api-Access-Key 双头。
- * 可选 X-Api-Request-Id 做追踪（响应头里会带 X-Tt-Logid，用于找客服定位）。
- * 同步返回：{ audio(base64), url(2 小时有效), duration, original_duration, subtitle? }
+ * 接口：POST https://ark.cn-beijing.volces.com/api/v3/contents/generations
+ * 鉴权：Authorization: Bearer <方舟 API Key>
+ * 模型：doubao-seed-audio-1-5-261128
  *
- * 两种生成方式，可以混用：
- *   - 参考音频：连进来的音频按顺序放进 references，提示词里写 @音频1 / @音频2 引用；
- *   - 自然语言：直接在提示词里描述音色、情绪、语速、场景（也能纯描述生成音效）。
- * references 的顺序必须与 @音频N 的编号一致，所以编号和数组出自同一次遍历。
+ * 和 1.0 的区别（不是换个地址那么简单）：
+ *   - 1.0 走 openspeech 的 /api/v3/tts/create，正文叫 text_prompt，参考音频放 references；
+ *   - 1.5 走方舟的 contents/generations，正文和素材统一放 content[]，
+ *     每段素材必须带 role（reference_audio / reference_video），
+ *     返回是 content.audios[]（可能多条），不再返回 base64。
+ *
+ * 两条路合成一个动作：
+ *   - 只写文字 → 文生音频；
+ *   - 再连参考音频 → 克隆音色（最多 6 段，写 @音频1 / @音频2 引用）；
+ *   - 再连一段参考视频 → 音视频参考（TAV2A），按参考音色给视频配音。
+ *
+ * 参考视频必须是公网 http(s) 地址（方舟要自己来下载）。本地视频请在
+ * 「设置 → 平台 → 火山引擎」里填「视频公网上传地址」，provider 会先上传换地址。
  */
 
-const DEFAULT_BASE = 'https://openspeech.bytedance.com'
-const MAX_PROMPT = 3000
-const MAX_REFS = 3
-const MAX_REF_BYTES = 10 * 1024 * 1024
+const ARK_DEFAULT_BASE = 'https://ark.cn-beijing.volces.com/api/v3'
+const DEFAULT_MODEL = 'doubao-seed-audio-1-5-261128'
+const MAX_PROMPT = 10000
+const MAX_AUDIO_REFS = 6
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024
+const MAX_VIDEO_SECONDS = 360
 
 function injected() {
   return typeof __mcProviderConfig === 'undefined' ? { accounts: [], values: {}, byId: {} } : __mcProviderConfig
@@ -34,52 +43,75 @@ function accountValues(values) {
   return inj.values || {}
 }
 
-function baseOf(values) {
-  const b = values && typeof values.baseUrl === 'string' && values.baseUrl.trim()
-    ? values.baseUrl.trim()
-    : process.env.VOLC_AUDIO_BASE || DEFAULT_BASE
-  return String(b).replace(/\/+$/, '')
+/** 1.0 时代存的是 openspeech 地址：留着会把请求发到错的地方，直接当没填 */
+function isLegacyBase(b) {
+  return /openspeech|tts\/create/i.test(String(b || ''))
 }
 
-/** 新版控制台的 API Key（X-Api-Key） */
+/**
+ * 方舟地址。
+ *
+ * 1.0 用的是 openspeech，同一个平台 id 的旧配置里可能还留着那个地址。
+ * 所以这里先读新键 arkBaseUrl；只有 baseUrl 明确不是 openspeech 时才认它
+ * （用户自己手改成方舟地址的情况）。两代接口不通用，宁可回落到默认值。
+ */
+function baseOf(values) {
+  const ark = values && typeof values.arkBaseUrl === 'string' ? values.arkBaseUrl.trim() : ''
+  const legacyKey = values && typeof values.baseUrl === 'string' ? values.baseUrl.trim() : ''
+  const raw = ark || (legacyKey && !isLegacyBase(legacyKey) ? legacyKey : '')
+  const b = raw && !isLegacyBase(raw) ? raw : process.env.ARK_BASE || ARK_DEFAULT_BASE
+  const s = String(b).replace(/\/+$/, '')
+  // 只给了域名（https://ark.cn-beijing.volces.com）时补上 /api/v3
+  if (/^https?:\/\/[^/]+$/i.test(s)) return s + '/api/v3'
+  return s
+}
+
+function endpointOf(values) {
+  const b = baseOf(values)
+  if (/\/contents\/generations$/i.test(b)) return b
+  return b + '/contents/generations'
+}
+
 function keyOf(values) {
   if (values && typeof values.apiKey === 'string' && values.apiKey.trim()) return values.apiKey.trim()
-  return process.env.VOLC_API_KEY || ''
+  return process.env.ARK_API_KEY || ''
 }
 
-/** 旧版控制台的 App ID / Access Key（双头鉴权，两个都要） */
-function legacyOf(values) {
-  const appId = (values && typeof values.appId === 'string' && values.appId.trim()) || process.env.VOLC_APP_ID || ''
-  const accessKey =
-    (values && typeof values.accessKey === 'string' && values.accessKey.trim()) || process.env.VOLC_ACCESS_KEY || ''
-  return appId && accessKey ? { appId, accessKey } : null
+/**
+ * 没读到 Key 时，别只报「没填」—— 把读到的账号数和键名一起说出来。
+ *
+ * 真踩过：配置文件里明明有一把 Key，但注入形状不对（比如只有账号级的值、
+ * 没有平台级 values），用户看到的却是「还没填」，只能猜。带上诊断信息一眼就知道
+ * 是「没保存」还是「保存到了另一份配置」。
+ */
+function authHelp(values) {
+  const inj = injected()
+  const accounts = Array.isArray(inj.accounts) ? inj.accounts : []
+  const keys = values && typeof values === 'object' ? Object.keys(values) : []
+  const looksLegacy =
+    (values && typeof values.appId === 'string' && values.appId.trim() !== '') ||
+    (values && typeof values.accessKey === 'string' && values.accessKey.trim() !== '')
+  return (
+    '还没读到方舟 API Key：到「设置 → 集成 → 平台 → 火山引擎 · 音频生成 → 配置」填' +
+    '方舟控制台「API Key 管理」创建的那串' +
+    (looksLegacy ? '（现在填的是旧版 1.0 的 App ID / Access Key，两套不能混用）' : '') +
+    '。诊断：读到 ' + accounts.length + ' 个账号，字段 ' + (keys.length ? keys.join('、') : '（空）') +
+    '；账号 id ' + accounts.map((a) => a && a.id).filter(Boolean).join('、')
+  )
 }
 
-/** 有没有可用的鉴权（任一一种即可） */
-function hasAuth(values) {
-  return Boolean(keyOf(values) || legacyOf(values))
-}
-
-/** 火山要求带一个请求追踪号；没有内置 uuid 模块就直接拼一个够用的 */
-function traceId() {
-  const hex = () => Math.floor(Math.random() * 16).toString(16)
-  let s = ''
-  for (let i = 0; i < 32; i++) s += hex()
-  return s.slice(0, 8) + '-' + s.slice(8, 12) + '-' + s.slice(12, 16) + '-' + s.slice(16, 20) + '-' + s.slice(20)
+function modelOf(values, actionDef) {
+  const fromCfg = values && typeof values.model === 'string' ? values.model.trim() : ''
+  return fromCfg || (actionDef && actionDef.model) || DEFAULT_MODEL
 }
 
 async function callJson(url, init, timeoutMs, values) {
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), timeoutMs)
   try {
-    const key = keyOf(values)
-    const legacy = legacyOf(values)
     const headers = {
       'Content-Type': 'application/json',
-      ...(key ? { 'X-Api-Key': key } : {}),
-      // 旧版控制台：App ID + Access Key 双头（与单头同时给也没关系，服务端认哪个都行）
-      ...(legacy ? { 'X-Api-App-Id': legacy.appId, 'X-Api-Access-Key': legacy.accessKey } : {}),
-      'X-Api-Request-Id': traceId(),
+      Authorization: 'Bearer ' + keyOf(values),
       ...(init.headers || {}),
     }
     const res = await fetch(url, { ...init, headers, signal: ac.signal })
@@ -88,101 +120,224 @@ async function callJson(url, init, timeoutMs, values) {
     try {
       body = text ? JSON.parse(text) : null
     } catch {
-      throw new Error('火山引擎返回的不是 JSON（HTTP ' + res.status + '）')
+      throw new Error('方舟返回的不是 JSON（HTTP ' + res.status + '）')
     }
-    // 火山在业务失败时也可能回 200，错误码在 body.code 里
-    const code = body && typeof body.code === 'number' ? body.code : 0
-    const logId = res.headers.get('x-tt-logid') || ''
-    if (!res.ok || code !== 0) {
-      const msg = (body && body.message) || 'HTTP ' + res.status
-      throw new Error(translateError(msg, code || res.status) + (logId ? '（logid ' + logId + '）' : ''))
+    const logId = res.headers.get('x-request-id') || res.headers.get('x-tt-logid') || ''
+    if (!res.ok) {
+      throw new Error(translateError(res.status, body, logId))
     }
     return body || {}
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error('火山引擎请求超时（' + Math.round(timeoutMs / 1000) + ' 秒），长文本可能要更久')
+      throw new Error('方舟请求超时（' + Math.round(timeoutMs / 1000) + ' 秒），长文本或带视频的任务要更久')
     }
     const msg = err instanceof Error ? err.message : String(err)
     if (/fetch failed|ECONNREFUSED|Failed to fetch|NetworkError|ENOTFOUND|ETIMEDOUT/i.test(msg)) {
-      throw new Error('连不上火山引擎（' + baseOf(values) + '），请检查网络或代理设置')
+      throw new Error('连不上方舟（' + baseOf(values) + '），请检查网络或代理设置')
     }
-    throw new Error(msg || '火山引擎调用失败')
+    throw new Error(msg || '方舟调用失败')
   } finally {
     clearTimeout(timer)
   }
 }
 
-/** 把火山的错误码 / 英文原话翻成能照做的中文 */
-function translateError(msg, code) {
-  const m = String(msg)
-  if (code === 401 || /unauthor|invalid.*key|api key/i.test(m)) {
-    return 'API Key 无效或没有开通这个服务：请到火山控制台确认 Key 与「音频生成」服务已开通'
+/** 把方舟的错误对象 / 英文原话翻成能照做的中文 */
+function translateError(status, body, logId) {
+  const obj = body && typeof body === 'object' ? body : {}
+  const inner = obj.error && typeof obj.error === 'object' ? obj.error : {}
+  const raw = String(inner.message || obj.message || obj.error || 'HTTP ' + status)
+  const code = String(inner.code || obj.code || status)
+  const suffix = logId ? '（logid ' + logId + '）' : ''
+  if (status === 401 || /unauthor|invalid.*key|api\s*key/i.test(raw + code)) {
+    return (
+      '方舟 API Key 无效：这里要填方舟控制台「API Key 管理」创建的 Key，' +
+      '不是语音合成（openspeech）的 App ID / Access Key' + suffix
+    )
   }
-  if (code === 403 || /forbidden|permission/i.test(m)) return '这个 API Key 没有权限调用音频生成（可能是服务未开通或 IP 白名单）'
-  if (code === 429 || /rate|qps|too many/i.test(m)) return '请求太频繁了，等一会儿再试'
-  if (/quota|balance|insufficient|arrear/i.test(m)) return '火山账户余额或配额不足：' + m
-  if (/text_prompt/i.test(m)) return '提示词不合规或被拒绝：' + m
-  if (/reference|audio_data|audio_url/i.test(m)) {
-    return '参考音频有问题：最多 3 段、每段 ≤ 30 秒 / 10 MB，格式限 wav / mp3 / pcm / ogg_opus（' + m + '）'
+  if (status === 403 || /forbidden|permission|not.*open|未开通|access.*denied/i.test(raw)) {
+    return '这个 API Key 没有权限调用 Seed Audio 1.5：去方舟控制台确认模型已开通' + suffix
   }
-  if (/speaker/i.test(m)) return '音色 ID 不存在或不支持：' + m
-  return m
+  if (status === 429 || /rate|qps|too many|concurren/i.test(raw)) {
+    return '请求太频繁了（Seed Audio 1.5 同一模型最多 5 个并发），等一会儿再试' + suffix
+  }
+  if (/quota|balance|insufficient|arrear|欠费|余额/i.test(raw)) {
+    return '方舟账户余额或配额不足：' + raw + suffix
+  }
+  if (/video.*(url|access|download|resolve|public|scheme)|download.*video/i.test(raw)) {
+    return (
+      '方舟下载不到这段参考视频：视频必须是公网能访问的 http(s) 地址。' +
+      '到「设置 → 平台 → 火山引擎 → 视频公网上传地址」填一个上传接口，或先把视频放到公网' + suffix
+    )
+  }
+  if (/audio.*(size|large|duration)|15\s*mb|90\s*mb|180\s*s|total.*duration/i.test(raw)) {
+    return '参考音频不符合要求：最多 6 段、每段 2～30 秒 / 15 MB，总时长不超过 180 秒（' + raw + '）' + suffix
+  }
+  if (/text|prompt/i.test(raw) && /empty|required|length|long/i.test(raw)) {
+    return '提示词有问题：必须写具体台词，最长 10000 字（' + raw + '）' + suffix
+  }
+  return raw + suffix
 }
 
 function dataUrlInfo(url) {
-  const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/i.exec(String(url || ''))
+  const s = String(url || '')
+  const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/i.exec(s)
   if (!m) return null
   const bytes = m[2] ? Math.floor((m[3].length * 3) / 4) : decodeURIComponent(m[3]).length
   return { mime: m[1] || '', bytes }
 }
 
-/** data URL → 纯 base64（火山 references[].audio_data 只收裸 base64） */
-function base64Of(url) {
-  const s = String(url || '')
-  const m = /^data:[^;,]*;base64,([\s\S]*)$/i.exec(s)
-  if (m) return m[1]
-  const plain = /^data:[^;,]*,[\s\S]*$/i.exec(s)
-  if (plain) return ''
-  return ''
+function isHttp(url) {
+  return /^https?:\/\//i.test(String(url || ''))
+}
+
+/** 公网可达的判断：localhost / 内网段不算（方舟访问不到） */
+function isPublicHttp(url) {
+  const s = String(url || '').trim()
+  if (!isHttp(s)) return false
+  try {
+    const host = new URL(s).hostname.toLowerCase()
+    if (host === 'localhost' || host === '0.0.0.0' || host === '::1' || host === '[::1]') return false
+    if (/^127\./.test(host)) return false
+    if (/^10\./.test(host)) return false
+    if (/^192\.168\./.test(host)) return false
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false
+    if (/^169\.254\./.test(host)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+function mimeOfDataUrl(url) {
+  const m = /^data:([^;,]+)/i.exec(String(url || ''))
+  return m ? m[1] : 'application/octet-stream'
+}
+
+async function uploadVideo(values, dataUrl, name) {
+  const endpoint = values && typeof values.videoUploadUrl === 'string' ? values.videoUploadUrl.trim() : ''
+  if (!endpoint) return ''
+  const comma = dataUrl.indexOf(',')
+  if (comma < 0) throw new Error('参考视频没有可上传的字节')
+  const bytes = Buffer.from(dataUrl.slice(comma + 1), 'base64')
+  if (bytes.byteLength > MAX_VIDEO_BYTES) {
+    throw new Error('参考视频「' + (name || '未命名') + '」超过 200 MB，请换短一点的片段')
+  }
+  const token = values && typeof values.videoUploadToken === 'string' ? values.videoUploadToken.trim() : ''
+  const form = new FormData()
+  form.append('file', new Blob([bytes], { type: mimeOfDataUrl(dataUrl) }), name || 'video.mp4')
+  let res
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      body: form,
+      headers: token ? { Authorization: 'Bearer ' + token } : {},
+    })
+  } catch (err) {
+    throw new Error('上传参考视频失败（连不上 ' + endpoint + '）：' + (err instanceof Error ? err.message : String(err)))
+  }
+  const text = await res.text()
+  let json = null
+  try {
+    json = text ? JSON.parse(text) : null
+  } catch {
+    throw new Error('上传服务返回的不是 JSON（HTTP ' + res.status + '）')
+  }
+  const obj = json && typeof json === 'object' ? json : {}
+  const url = typeof obj.url === 'string' ? obj.url.trim() : ''
+  if (!res.ok || !isPublicHttp(url)) {
+    const why = typeof obj.error === 'string' ? obj.error : 'HTTP ' + res.status
+    throw new Error('上传参考视频失败：' + why + '（上传服务要在 JSON 里返回公网 url）')
+  }
+  return url
 }
 
 /**
- * 连进来的音频 → references，并按数组顺序编号（@音频1 = references[0]）。
- * 编号与数组必须出自同一次遍历，分成两遍很容易错位（错一位就换成别人在说话）。
+ * 参考视频 → 方舟能下载的地址。
+ *
+ * - 已经是公网 http(s) → 直接用；
+ * - 配了「视频公网上传地址」→ 把字节 POST 过去换公网地址；
+ * - 都没有 → 明确报错。官方文档只收 http(s) / TOS URI，发 data URL 必然被拒，
+ *   与其花一次失败的钱，不如当场说清楚去配哪里。
  */
-function collectAudios(input) {
-  const refs = []
-  const indexById = new Map()
-  const skipped = []
-  for (const r of input.resources || []) {
-    if (!r) continue
-    if (r.kind !== 'audio') {
-      if (r.kind) skipped.push(r.kind)
-      continue
+async function prepareVideo(values, url, name) {
+  const raw = String(url || '').trim()
+  if (isPublicHttp(raw)) return raw
+  if (/^data:/i.test(raw)) {
+    const uploaded = await uploadVideo(values, raw, name)
+    if (uploaded) return uploaded
+    const info = dataUrlInfo(raw)
+    if (info && info.bytes > MAX_VIDEO_BYTES) {
+      throw new Error('参考视频「' + (name || '未命名') + '」超过 200 MB，请换短一点的片段')
     }
-    const url = typeof r.url === 'string' ? r.url.trim() : ''
-    if (!url) {
-      skipped.push('空音频')
-      continue
-    }
-    const n = refs.length + 1
-    if (n > MAX_REFS) break
-    const info = dataUrlInfo(url)
-    if (info && info.bytes > MAX_REF_BYTES) {
-      throw new Error('参考音频「' + (r.name || '未命名') + '」超过 10 MB，请换短一点的片段')
-    }
-    const b64 = base64Of(url)
-    // 宿主一般已经把资源解析成 data URL；万一给了可访问的 http 地址就走 audio_url
-    refs.push(b64 ? { audio_data: b64 } : { audio_url: url })
-    if (typeof r.id === 'string' && r.id) indexById.set(r.id, n)
+    throw new Error(
+      '这段参考视频不在公网：方舟只收能自己下载的 http(s) 地址。' +
+        '到「设置 → 平台 → 火山引擎 → 视频公网上传地址」填一个上传接口（返回 JSON 的 url），' +
+        '或先把视频放到公网再试',
+    )
   }
-  if (skipped.length > 0) {
-    console.warn('[seed-audio-volc] 这个模型只收参考音频，已忽略：' + [...new Set(skipped)].join('、'))
-  }
-  return { refs, indexById }
+  throw new Error(
+    '参考视频地址不可用（' + (raw || '空') + '）：方舟需要能自己下载的 http(s) 地址，' +
+      '请把视频放到公网，或在设置里填「视频公网上传地址」',
+  )
 }
 
-/** 提示词分段 → text_prompt（tag 换成 @音频N，普通文字原样） */
+/**
+ * 连进来的素材 → content 数组的素材部分。
+ *
+ * 音频编号（@音频1 = 第 1 段参考音频）和数组必须出自同一次遍历，
+ * 分成两遍很容易错位（错一位就换成别人在说话）。
+ * 图片：1.5 支持，但不能和音频 / 视频同时传，本动作只做「文本 + 音视频参考」，
+ * 所以明确声明不收图片；万一连了也跳过并提示。
+ */
+function collectMedia(input) {
+  const audios = []
+  const indexById = new Map()
+  const skipped = []
+  let video = null
+  for (const r of input.resources || []) {
+    if (!r) continue
+    if (r.kind === 'audio') {
+      const url = typeof r.url === 'string' ? r.url.trim() : ''
+      if (!url) {
+        skipped.push('空音频')
+        continue
+      }
+      if (audios.length >= MAX_AUDIO_REFS) break
+      const info = dataUrlInfo(url)
+      if (info && info.bytes > MAX_AUDIO_BYTES) {
+        throw new Error('参考音频「' + (r.name || '未命名') + '」超过 15 MB，请换短一点的片段')
+      }
+      if (!/^data:audio\//i.test(url) && !isHttp(url)) {
+        skipped.push('不认识的音频地址')
+        continue
+      }
+      const n = audios.length + 1
+      audios.push({ url, name: r.name || '', index: n })
+      if (typeof r.id === 'string' && r.id) indexById.set(r.id, n)
+      continue
+    }
+    if (r.kind === 'video') {
+      const url = typeof r.url === 'string' ? r.url.trim() : ''
+      if (!url) {
+        skipped.push('空视频')
+        continue
+      }
+      if (video) {
+        skipped.push('多出来的视频')
+        continue
+      }
+      video = { url, name: r.name || '' }
+      continue
+    }
+    if (r.kind) skipped.push(r.kind)
+  }
+  if (skipped.length > 0) {
+    console.warn('[seed-audio-volc] 这个动作只收参考音频 / 1 段参考视频，已忽略：' + [...new Set(skipped)].join('、'))
+  }
+  return { audios, video, indexById }
+}
+
+/** 提示词分段 → 纯文本（tag 换成 @音频N；视频不能 @，直接省略） */
 function buildPrompt(input, indexById) {
   let out = ''
   for (const seg of input.prompts || []) {
@@ -198,21 +353,18 @@ function buildPrompt(input, indexById) {
   return out
 }
 
-/** 采样率按格式兜底：ogg_opus 只支持 48000，wav/pcm 默认 40000，mp3 默认 44100 */
+/** 采样率按格式兜底：ogg_opus 只支持 48000，其它默认 44100（1.5 不再支持 40000） */
 function sampleRateFor(format, value) {
-  const n = typeof value === 'number' ? value : Number(value)
   if (format === 'ogg_opus') return 48000
+  const n = typeof value === 'number' ? value : Number(value)
   if (Number.isFinite(n) && n > 0) return n
-  if (format === 'mp3') return 44100
-  return 40000
+  return 44100
 }
 
 function mimeFor(format) {
   switch (format) {
     case 'wav':
       return 'audio/wav'
-    case 'mp3':
-      return 'audio/mpeg'
     case 'ogg_opus':
       return 'audio/ogg'
     case 'pcm':
@@ -222,19 +374,59 @@ function mimeFor(format) {
   }
 }
 
+/** 采样率写成给人看的样子：44100 → 44.1kHz，48000 → 48kHz */
+function khzLabel(rate) {
+  const n = Number(rate)
+  if (!Number.isFinite(n) || n <= 0) return '—'
+  const k = n / 1000
+  return (Number.isInteger(k) ? String(k) : k.toFixed(1)) + 'kHz'
+}
+
+/**
+ * 价格（方舟「模型价格」页，2026-12-03 核对）：
+ *   文生音频 / 多模态参考生音频（输入不含视频）1.00 元/分钟；
+ *   多模态参考生音频（输入包含视频）6.00 元/分钟。
+ * 按输出的 usage.duration_ms 计费，所以这里只能按提示词长度估个秒数。
+ */
+const PRICE_PER_MIN = { plain: 1.0, withVideo: 6.0 }
+
+function estimateSeconds(input) {
+  const text = String((input && (input.promptText || input.summary)) || '')
+  const chars = [...text].length
+  if (chars === 0) return 0
+  // 中文朗读大约每秒 4.5 个字；夹英文会慢一些，取 4 字/秒更稳
+  const seconds = chars / 4
+  return Math.min(MAX_VIDEO_SECONDS, Math.max(2, seconds))
+}
+
+function priceOf(input) {
+  const seconds = estimateSeconds(input)
+  if (!seconds) return undefined
+  const video = input && input.resources && input.resources.video > 0
+  const perMin = video ? PRICE_PER_MIN.withVideo : PRICE_PER_MIN.plain
+  return (seconds / 60) * perMin
+}
+
+const actionId = 'seed-audio-volc:generate'
+
 const action = {
-  id: 'seed-audio-volc:generate',
-  // 标题里不带「官方」后缀（用户 2026-11-17）：平台那一栏已经写了「火山引擎」，
-  // 再挂括号只会把名字占长，模型列表里还会和 51KIK 那条挤成两行。
-  title: 'Seed Audio 1.0',
-  description: '火山引擎直连。写 @音频1 用这段声音，描述里写情绪、语速、场景；纯描述也能生成音效',
+  id: actionId,
+  // 标题要短：底栏那格只有两百多像素，长标题会被截断。
+  title: 'Seed Audio 1.5',
+  description:
+    '方舟直连。写台词就能生成对白 / 旁白；连参考音频写 @音频1 克隆音色；再连一段视频，按这个音色给视频配音',
   group: '火山引擎 · 音频',
   nodeTypes: ['audio'],
   needsPrompt: true,
   order: 20,
-  model: 'seed-audio-1.0',
+  model: DEFAULT_MODEL,
   pollIntervalMs: 3000,
   pollTimeoutMs: 600000,
+  /**
+   * 收哪些参考素材：1 段视频 + 最多 6 段音频，图片不收（文档规定图片不能和音频/视频同时传）。
+   * 不写 caps 等于「什么都收」，底栏就不会拦住拖错的素材。
+   */
+  caps: { maxReferenceVideos: 1, maxReferenceAudios: MAX_AUDIO_REFS, maxReferenceImages: 0 },
   fields: [
     {
       key: 'format', label: '格式', type: 'grid', default: 'mp3',
@@ -247,19 +439,20 @@ const action = {
       description: 'MP3 体积小；WAV 音质原始但文件大；OGG 只支持 48k 采样率。',
     },
     {
-      key: 'sampleRate', label: '采样率', type: 'select', default: 24000,
+      key: 'sampleRate', label: '采样率', type: 'select', default: 44100,
       options: [
+        { label: '8 kHz', value: 8000 },
         { label: '16 kHz', value: 16000 },
         { label: '24 kHz', value: 24000 },
         { label: '32 kHz', value: 32000 },
         { label: '44.1 kHz', value: 44100 },
         { label: '48 kHz', value: 48000 },
       ],
-      description: '越高越清晰、文件越大。人声 24 kHz 够用；选 OGG 会强制 48 kHz。',
+      description: '越高越清晰、文件越大。人声 24 kHz 够用，音乐 / 音效用 44.1 kHz；选 OGG 会强制 48 kHz。',
     },
     {
       key: 'speechRate', label: '语速', type: 'number', min: -50, max: 100, step: 5, default: 0,
-      description: '0 是原速；-50 是 0.5 倍慢，100 是 2 倍快。',
+      description: '0 是原速；-50 是 0.5 倍慢，100 是 2 倍快。带视频参考时请保持 0，否则音画会不同步。',
     },
     {
       key: 'pitchRate', label: '音调', type: 'number', min: -12, max: 12, step: 1, default: 0,
@@ -269,6 +462,10 @@ const action = {
       key: 'loudnessRate', label: '音量', type: 'number', min: -50, max: 100, step: 5, default: 0,
       description: '0 是原始音量；-50 减半，100 加倍。',
     },
+    {
+      key: 'watermark', label: '结尾水印', type: 'boolean', default: false,
+      description: '打开后音频结尾会加一段节奏标识；默认不加。',
+    },
   ],
   templates: [
     {
@@ -276,6 +473,14 @@ const action = {
       name: '参考音色读台词',
       description: '选一段音频，用它本来的声音说话',
       prompt: '@音频1 用这个声音说：今天的雨下得好大啊，你带伞了吗？',
+    },
+    {
+      id: 'seed-audio-volc:tpl-video',
+      name: '给视频配音',
+      description: '连一段视频 + 一段参考音频，按这个音色给视频配音',
+      prompt:
+        '旁白必须绑定 @音频1，所有旁白台词都使用这个音色。\n' +
+        '旁白（@音频1，语气自然温和，语速平稳）说道：那年夏天，我们一起看过的海，到现在还记得。',
     },
     {
       id: 'seed-audio-volc:tpl-dialog',
@@ -288,22 +493,31 @@ const action = {
     {
       id: 'seed-audio-volc:tpl-scene',
       name: '纯描述音效',
-      description: '不连参考音频也能用：雨夜、街道、远处车流',
-      prompt: '雨夜的街道，雨点密密地打在铁皮雨棚上，远处有汽车驶过溅起水花，偶尔一声闷雷。',
-    },
-    {
-      id: 'seed-audio-volc:tpl-narrator',
-      name: '旁白男声',
-      description: '纯描述的音色，适合纪录片旁白',
-      prompt: '一个三十多岁的男中音做纪录片旁白，语速平稳、声音厚实、略带克制，说：这里是长江的源头，海拔六千米，风从冰川上吹过。',
+      description: '不连参考素材也能用：雨夜、街道、远处车流',
+      prompt: '雨夜的街道，雨点密密地打在铁皮雨棚上，远处有汽车驶过溅起水花，偶尔一声闷雷。一个年轻男人小声说：这雨，什么时候才停啊。',
     },
   ],
+  selectLabel(input) {
+    const v = (input && input.values) || {}
+    const format = String(v.format || 'mp3').toUpperCase()
+    const rate = sampleRateFor(String(v.format || 'mp3'), v.sampleRate)
+    const video = input && input.resources && input.resources.video > 0
+    const audio = input && input.resources && input.resources.audio > 0
+    const mode = video ? '视频配音' : audio ? '参考音色' : '文生音频'
+    return format + ' · ' + khzLabel(rate) + ' · ' + mode
+  },
+  sendLabel(input) {
+    const price = priceOf(input)
+    if (!price || !Number.isFinite(price)) return '—'
+    return '约 ¥' + price.toFixed(2)
+  },
 }
 
 export default {
   id: 'seed-audio-volc',
   title: '火山引擎 · 音频生成',
-  description: '豆包 seed-audio-1.0 官方接口：参考音色 + 自然语言描述，生成对白、旁白和音效',
+  description:
+    '豆包 Seed Audio 1.5 官方接口：文本生成音频 + 音视频参考（1 段视频 + 最多 6 段音频），按参考音色给视频配音',
   // 豆包官方品牌图标（与 Agent 图标表里的 doubao 同一个 SVG）。
   // 这里必须写成完整 <svg>，不能只写名字：平台管理列表只认 SVG / 图片地址，
   // 写名字会退回成「火」字兜底（用户 2026-11-17 截图）。
@@ -316,20 +530,30 @@ export default {
     '</svg>',
   config: [
     {
-      key: 'baseUrl', label: '服务地址', type: 'string', default: DEFAULT_BASE,
-      placeholder: DEFAULT_BASE, description: '默认就是官方地址，一般不用改。',
+      key: 'arkBaseUrl', label: '服务地址', type: 'string', default: ARK_DEFAULT_BASE,
+      placeholder: ARK_DEFAULT_BASE,
+      description: '方舟的服务地址，一般不用改。旧版 1.0 的 openspeech 地址不再使用（两代接口不通用）。',
     },
     {
-      key: 'apiKey', label: 'API Key', type: 'secret',
-      description: '新版控制台 → API Key 管理里创建的那串（X-Api-Key）。用旧版控制台就填下面两项。',
+      key: 'apiKey', label: '方舟 API Key', type: 'secret',
+      description:
+        '方舟控制台「API Key 管理」里创建的那串。注意不是语音合成（openspeech）的 App ID / Access Key，两套不能混用。',
     },
     {
-      key: 'appId', label: 'App ID（旧版）', type: 'secret',
-      description: '旧版控制台 → 应用管理的 App ID。与下面的 Access Key 一起用，和 API Key 二选一。',
+      key: 'model', label: '模型 ID', type: 'string', default: DEFAULT_MODEL,
+      placeholder: DEFAULT_MODEL,
+      description: '默认 Seed Audio 1.5；开通了推理接入点时也可以填接入点 ID。',
     },
     {
-      key: 'accessKey', label: 'Access Key（旧版）', type: 'secret',
-      description: '旧版控制台应用里的 Access Key / Access Token。',
+      key: 'videoUploadUrl', label: '视频公网上传地址（可选）', type: 'string', default: '',
+      placeholder: 'https://your-domain.com/upload',
+      description:
+        '参考视频必须是公网地址，方舟才能下载。填了这一项，本地视频会先 POST 到这里换公网地址；' +
+        '返回 JSON 里的 url 字段会被使用。',
+    },
+    {
+      key: 'videoUploadToken', label: '上传服务 token（可选）', type: 'secret',
+      description: '会作为 Authorization: Bearer <token> 发给你填的上传地址。留空就不带。',
     },
   ],
   actions: [action],
@@ -338,17 +562,12 @@ export default {
     try {
       const values = accountValues(input.values)
       const v = input.values || {}
-      if (!hasAuth(values)) {
-        return {
-          error:
-            '还没填火山的鉴权：新版控制台填 API Key；旧版控制台填 App ID + Access Key（到「设置 → 平台」里填）',
-        }
-      }
+      if (!keyOf(values)) return { error: authHelp(values) }
 
-      const { refs, indexById } = collectAudios(input)
+      const { audios, video, indexById } = collectMedia(input)
       let prompt = buildPrompt(input, indexById)
       // 连了参考音频却没写 @音频N：补一句，否则模型不知道要学哪段声音
-      if (refs.length > 0 && !/@音频\d/.test(prompt)) {
+      if (audios.length > 0 && !/@音频\d/.test(prompt)) {
         prompt = '参考 @音频1 的音色、语气和说话方式。\n' + prompt
       }
       prompt = prompt.trim()
@@ -360,36 +579,55 @@ export default {
       }
 
       const format = typeof v.format === 'string' && v.format ? v.format : 'mp3'
+      const content = [{ type: 'text', text: prompt }]
+      if (video) {
+        content.push({
+          type: 'video_url',
+          video_url: { url: await prepareVideo(values, video.url, video.name) },
+          role: 'reference_video',
+        })
+      }
+      for (const a of audios) {
+        content.push({ type: 'audio_url', audio_url: { url: a.url }, role: 'reference_audio' })
+      }
+
       const body = {
-        model: actionDef.model || 'seed-audio-1.0',
-        text_prompt: prompt,
+        model: modelOf(values, actionDef),
+        content,
+        output_format: format,
         audio_config: {
-          format,
           sample_rate: sampleRateFor(format, v.sampleRate),
           speech_rate: num(v.speechRate, 0),
           pitch_rate: num(v.pitchRate, 0),
           loudness_rate: num(v.loudnessRate, 0),
         },
-        watermark: {},
+        watermark: v.watermark === true,
       }
-      if (refs.length > 0) body.references = refs
 
-      const res = await callJson(baseOf(values) + '/api/v3/tts/create', {
+      const res = await callJson(endpointOf(values), {
         method: 'POST',
         body: JSON.stringify(body),
       }, 300000, values)
 
       const urls = []
-      if (typeof res.url === 'string' && res.url) urls.push(res.url)
-      // 没有外链但给了 base64：转成 data URL，后台会收进画布资源目录
-      if (urls.length === 0 && typeof res.audio === 'string' && res.audio) {
+      const list = res && res.content && Array.isArray(res.content.audios) ? res.content.audios : []
+      for (const item of list) {
+        if (item && typeof item.url === 'string' && item.url) urls.push(item.url)
+      }
+      if (urls.length === 0 && res && typeof res.audio === 'string' && res.audio) {
+        // 兼容少数网关 / 老响应：只给 base64 时包成 data URL
         urls.push('data:' + mimeFor(format) + ';base64,' + res.audio)
       }
       if (urls.length === 0) return { error: '生成完成但没有拿到音频地址' }
 
-      const dur = typeof res.original_duration === 'number' ? res.original_duration : res.duration
-      console.log('[seed-audio-volc] 生成完成 ' + (dur ?? '?') + ' 秒，参考音频 ' + refs.length + ' 段')
-      return { done: true, urls }
+      const usage = res && res.usage && typeof res.usage === 'object' ? res.usage : {}
+      const durMs = Number(usage.final_duration_ms || usage.duration_ms)
+      console.log(
+        '[seed-audio-volc] 生成完成 ' +
+          (Number.isFinite(durMs) && durMs > 0 ? Math.round(durMs / 1000) : '?') +
+          ' 秒，音频 ' + urls.length + ' 条，参考音频 ' + audios.length + ' 段' + (video ? '、参考视频 1 段' : ''),
+      )
+      return { done: true, urls: [...new Set(urls)] }
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) }
     }
@@ -400,3 +638,4 @@ function num(v, fallback) {
   const n = typeof v === 'number' ? v : Number(v)
   return Number.isFinite(n) ? n : fallback
 }
+

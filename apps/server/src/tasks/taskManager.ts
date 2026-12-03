@@ -84,6 +84,14 @@ export interface TaskDeps {
    */
   providerCalls?: ProviderCallLog
   onError?: (message: string, err?: unknown) => void
+  /**
+   * 下单前最后一道开关检查（用户 2026-12-03）。
+   *
+   * 平台被停用、或某个模型被用户关掉时，底栏不会显示它们；但 Agent 的 MCP 工具、
+   * 手写脚本、旧页面缓存都可能绕过菜单直接下单。这里是**权威拦截**：
+   * 返回错误就拒绝建任务，并说清是「平台停了」还是「模型关了」。
+   */
+  canRun?: (actionId: string) => { ok: true } | { error: string }
 }
 
 /** 写 runState 的小工具（把"节点可能已被删"收敛掉：任务还在跑，只是没地方写进度） */
@@ -152,10 +160,17 @@ export class TaskManager {
    * 之后的推进全在后台循环里 —— 所以前端点完"发送"马上拿得到 jobId。
    */
   async createJob(input: JobInput): Promise<Job | { error: string }> {
+    /**
+     * 开关检查要在**找动作之前**：平台停用后它的动作已不在 registry 里，
+     * 按「未找到动作」报错会让人以为是拼错了 id（用户 2026-12-03 的只读发现口径）。
+     */
+    const gate = this.deps.canRun?.(input.actionId)
+    if (gate && 'error' in gate) return { error: gate.error }
     const action = this.deps.registry.getAction(input.actionId)
     if (!action) return { error: '未找到动作 ' + input.actionId }
     const provider = this.deps.registry.providerOf(input.actionId)
     if (!provider) return { error: '动作 ' + input.actionId + ' 没有归属的 provider' }
+
 
     // ★ 挡重复下单：同一个（画布, 节点）已经有在跑的任务时，直接返回它，不再新建。
     //   用户实测：卡的时候连点「发送」会创建多个相同任务（既浪费额度、又互相打架）。

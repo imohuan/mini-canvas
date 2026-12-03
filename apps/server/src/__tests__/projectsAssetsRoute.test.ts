@@ -96,8 +96,8 @@ describe('projects 路由', () => {
         type: 'image',
         position: { x: 1, y: 2 },
         data: {
-          // 迁移期两种形态同时存在：旧 URL 字段 + 新逻辑 ID
-          imageUrl: '/api/canvases/' + from + '/resources/' + resName,
+          // 地址（url）和逻辑 ID 同时存在：复制时两种都要换到新画布
+          url: '/api/canvases/' + from + '/resources/' + resName,
           resourceId: from + '/' + resName,
         },
       }],

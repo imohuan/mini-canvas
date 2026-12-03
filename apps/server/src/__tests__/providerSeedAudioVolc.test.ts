@@ -1,11 +1,11 @@
 /**
- * 火山引擎官方 seed-audio-1.0 provider —— 锁住官方接口的字段名。
+ * 火山引擎（方舟）Seed Audio 1.5 provider —— 锁住 1.5 的接口形态。
  *
- * 与中转站那版的区别（不是“换个地址”那么简单）：
- *   - 正文叫 text_prompt（不是 prompt）；
- *   - 参考音频放 references[]，每项用 audio_data（裸 base64）或 audio_url；
- *   - 鉴权头是 X-Api-Key（不是 Bearer）；
- *   - 业务失败也可能回 200，错误码在 body.code 里。
+ * 和 1.0 的区别（不是“换个地址”那么简单）：
+ *   - 路径是 /api/v3/contents/generations（不是 openspeech 的 /api/v3/tts/create）；
+ *   - 正文和素材统一放 content[]，每段素材必须带 role（reference_audio / reference_video）；
+ *   - 鉴权是 Authorization: Bearer（不是 X-Api-Key）；
+ *   - 返回是 content.audios[]，可能多条，不再有 base64 音频。
  * 这几条错一条就是“看起来成功、其实是空的”。
  */
 import { describe, it, expect, afterEach } from 'vitest'
@@ -20,14 +20,14 @@ const REPO_ROOT = path.resolve(HERE, '../../../..')
 const DEPLOYED_DIR = path.join(REPO_ROOT, '.plume', 'providers')
 
 /** 装载时注入伪造的账号配置（与官方装载器同一手法：源码前面拼一个常量） */
-async function load(key = 'k-test'): Promise<Provider> {
+async function load(values: Record<string, unknown> = { apiKey: 'k-test' }): Promise<Provider> {
   const text = await fs.readFile(path.join(PROVIDERS_DIR, 'seed-audio-volc.js'), 'utf8')
-  const cfg = key
+  const cfg = Object.keys(values).length
     ? 'const __mcProviderConfig = ' +
       JSON.stringify({
-        accounts: [{ id: 'main', values: { apiKey: key } }],
-        values: { apiKey: key },
-        byId: { main: { apiKey: key } },
+        accounts: [{ id: 'main', values }],
+        values,
+        byId: { main: values },
         defaultId: 'main',
       }) +
       ';\n'
@@ -39,10 +39,10 @@ async function load(key = 'k-test'): Promise<Provider> {
   return mod.default
 }
 
-function stubFetch(body: unknown = { url: 'https://cdn.example.com/a.mp3', duration: 3.2 }) {
+function stubFetch(body: unknown = { content: { audios: [{ url: 'https://cdn.example.com/a.mp3' }] }, usage: { duration_ms: 3200 } }) {
   const globalAny = globalThis as unknown as { fetch: typeof fetch }
   const original = globalAny.fetch
-  const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = []
+  const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, any> }> = []
   globalAny.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({
       url: String(url),
@@ -59,9 +59,9 @@ function stubFetch(body: unknown = { url: 'https://cdn.example.com/a.mp3', durat
   }
 }
 
-const PROMPT = [{ type: 'prompt' as const, value: '雨夜的街道' }]
+const PROMPT = [{ type: 'prompt' as const, value: '女声清晰自然地说道：欢迎体验音频生成。' }]
 
-describe('seed-audio-volc provider（官方接口）', () => {
+describe('seed-audio-volc provider（Seed Audio 1.5）', () => {
   afterEach(() => {
     delete (globalThis as { __mcProviderConfig?: unknown }).__mcProviderConfig
   })
@@ -83,30 +83,36 @@ describe('seed-audio-volc provider（官方接口）', () => {
     expect(p.actions).toHaveLength(1)
     const a = p.actions[0]!
     expect(a.id).toBe('seed-audio-volc:generate')
-    // 标题不带「（官方）」后缀（用户 2026-11-17）：平台名已经说明了是火山引擎
-    expect(a.title).toBe('Seed Audio 1.0')
+    expect(a.title).toBe('Seed Audio 1.5')
     expect(a.title).not.toContain('官方')
-    expect(a.model).toBe('seed-audio-1.0')
+    expect(a.model).toBe('doubao-seed-audio-1-5-261128')
     expect(a.nodeTypes).toEqual(['audio'])
     expect(a.pollTimeoutMs).toBeGreaterThan(0)
-    // 平台管理列表只认 SVG / 图片地址：写图标名会退回成「火」字兜底（2026-11-17）
     expect(String(p.icon)).toMatch(/^<svg[\s>]/)
     expect(String(p.icon)).toContain('viewBox="0 0 24 24"')
     expect(String(p.icon)).toContain('#1E37FC')
   })
 
-  it('没填鉴权时直接说清楚（两种控制台都提到），不发请求', async () => {
+  it('声明 caps：收 1 段视频 + 6 段音频，不收图片', async () => {
+    const p = await load()
+    const caps = p.actions[0]!.caps as Record<string, unknown>
+    expect(caps.maxReferenceVideos).toBe(1)
+    expect(caps.maxReferenceAudios).toBe(6)
+    expect(caps.maxReferenceImages).toBe(0)
+  })
+
+  it('没填 API Key 时直接说清楚（要方舟 Key，不是 openspeech），不发请求', async () => {
     const stub = stubFetch()
     try {
-      const p = await load('')
+      const p = await load({})
       const action = p.actions[0]!
       const r = await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id, prompts: PROMPT, resources: [],
       })
       expect('error' in r).toBe(true)
       if ('error' in r) {
-        expect(r.error).toContain('API Key')
-        expect(r.error).toContain('App ID')
+        expect(r.error).toContain('方舟 API Key')
+        expect(r.error).toContain('API Key 管理')
       }
       expect(stub.calls).toHaveLength(0)
     } finally {
@@ -114,74 +120,69 @@ describe('seed-audio-volc provider（官方接口）', () => {
     }
   })
 
-  /**
-   * 旧版控制台鉴权（用户 2026-11-17 给的是一串 App ID 样式的值）：
-   * 官方文档写的是 X-Api-App-Id + X-Api-Access-Key 双头，provider 要能直接用。
-   */
-  it('旧版控制台：App ID + Access Key 走双头，且不发单头 X-Api-Key', async () => {
-    const text = await fs.readFile(path.join(PROVIDERS_DIR, 'seed-audio-volc.js'), 'utf8')
-    const cfg =
-      'const __mcProviderConfig = ' +
-      JSON.stringify({
-        accounts: [{ id: 'main', values: { appId: 'app-1', accessKey: 'acc-1' } }],
-        values: { appId: 'app-1', accessKey: 'acc-1' },
-        byId: { main: { appId: 'app-1', accessKey: 'acc-1' } },
-        defaultId: 'main',
-      }) +
-      ';\n'
+  it('接口与鉴权：contents/generations + Bearer + content[]', async () => {
     const stub = stubFetch()
     try {
-      const mod = (await import(
-        /* @vite-ignore */ 'data:text/javascript,' + encodeURIComponent(cfg + text)
-      )) as { default?: Provider }
-      const p = mod.default!
-      const action = p.actions[0]!
-      const r = await p.submit(action, {
-        canvasId: 'c1', nodeId: 'n1', actionId: action.id, prompts: PROMPT, resources: [],
-      })
-      expect('done' in r).toBe(true)
-      const h = stub.calls[0]!.headers
-      expect(h['X-Api-App-Id']).toBe('app-1')
-      expect(h['X-Api-Access-Key']).toBe('acc-1')
-      expect(h['X-Api-Key']).toBeUndefined()
-    } finally {
-      stub.restore()
-    }
-  })
-
-  it('官方字段：text_prompt、X-Api-Key、audio_config', async () => {
-    const stub = stubFetch()
-    try {
-      const p = await load('k-test')
+      const p = await load()
       const action = p.actions[0]!
       const r = await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id,
         prompts: PROMPT,
-        values: { format: 'mp3', sampleRate: 48000, speechRate: 10, pitchRate: 2, loudnessRate: 0 },
+        values: { format: 'wav', sampleRate: 48000, speechRate: 10, pitchRate: 2, loudnessRate: 0 },
         resources: [],
       })
       expect(r).toEqual({ done: true, urls: ['https://cdn.example.com/a.mp3'] })
       const call = stub.calls[0]!
-      expect(call.url).toContain('/api/v3/tts/create')
-      expect(call.headers['X-Api-Key']).toBe('k-test')
-      expect(call.headers.Authorization).toBeUndefined()
-      expect(call.body.model).toBe('seed-audio-1.0')
-      expect(call.body.text_prompt).toBe('雨夜的街道')
-      expect(call.body.prompt).toBeUndefined()
-      expect(call.body.audio_config).toEqual({
-        format: 'mp3', sample_rate: 48000, speech_rate: 10, pitch_rate: 2, loudness_rate: 0,
-      })
-      // 没有参考音频时不传 references（纯描述模式）
+      expect(call.url).toBe('https://ark.cn-beijing.volces.com/api/v3/contents/generations')
+      expect(call.headers.Authorization).toBe('Bearer k-test')
+      expect(call.headers['X-Api-Key']).toBeUndefined()
+      expect(call.body.model).toBe('doubao-seed-audio-1-5-261128')
+      // 1.0 的老字段不能再出现
+      expect(call.body.text_prompt).toBeUndefined()
       expect(call.body.references).toBeUndefined()
+      expect(call.body.content).toEqual([{ type: 'text', text: '女声清晰自然地说道：欢迎体验音频生成。' }])
+      expect(call.body.output_format).toBe('wav')
+      expect(call.body.audio_config).toEqual({
+        sample_rate: 48000, speech_rate: 10, pitch_rate: 2, loudness_rate: 0,
+      })
+      expect(call.body.watermark).toBe(false)
     } finally {
       stub.restore()
     }
   })
 
-  it('参考音频进 references（裸 base64），@音频N 编号与数组顺序一致', async () => {
+  it('老配置里存的 openspeech 地址会被忽略（两代接口不通用）', async () => {
     const stub = stubFetch()
     try {
-      const p = await load('k-test')
+      const p = await load({ apiKey: 'k-test', baseUrl: 'https://openspeech.bytedance.com' })
+      const action = p.actions[0]!
+      await p.submit(action, {
+        canvasId: 'c1', nodeId: 'n1', actionId: action.id, prompts: PROMPT, resources: [],
+      })
+      expect(stub.calls[0]!.url).toContain('ark.cn-beijing.volces.com')
+    } finally {
+      stub.restore()
+    }
+  })
+
+  it('新配置键 arkBaseUrl 优先，只给域名时补 /api/v3', async () => {
+    const stub = stubFetch()
+    try {
+      const p = await load({ apiKey: 'k-test', arkBaseUrl: 'https://ark.cn-beijing.volces.com' })
+      const action = p.actions[0]!
+      await p.submit(action, {
+        canvasId: 'c1', nodeId: 'n1', actionId: action.id, prompts: PROMPT, resources: [],
+      })
+      expect(stub.calls[0]!.url).toBe('https://ark.cn-beijing.volces.com/api/v3/contents/generations')
+    } finally {
+      stub.restore()
+    }
+  })
+
+  it('参考音频进 content[]，role=reference_audio，@音频N 编号与顺序一致', async () => {
+    const stub = stubFetch()
+    try {
+      const p = await load()
       const action = p.actions[0]!
       await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id,
@@ -198,8 +199,11 @@ describe('seed-audio-volc provider（官方接口）', () => {
         ],
       })
       const body = stub.calls[0]!.body
-      expect(body.references).toEqual([{ audio_data: 'AAA' }, { audio_data: 'BBB' }])
-      expect(body.text_prompt).toBe('照着@音频2的声音说你好，然后@音频1接着说再见')
+      expect(body.content.slice(1)).toEqual([
+        { type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,AAA' }, role: 'reference_audio' },
+        { type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,BBB' }, role: 'reference_audio' },
+      ])
+      expect(body.content[0].text).toBe('照着@音频2的声音说你好，然后@音频1接着说再见')
     } finally {
       stub.restore()
     }
@@ -208,40 +212,127 @@ describe('seed-audio-volc provider（官方接口）', () => {
   it('没写 @音频N 但连了音频时自动补引用', async () => {
     const stub = stubFetch()
     try {
-      const p = await load('k-test')
+      const p = await load()
       const action = p.actions[0]!
       await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id,
         prompts: [{ type: 'prompt', value: '你好呀' }],
         resources: [{ id: 'nA', kind: 'audio', url: 'data:audio/mpeg;base64,AAA' }],
       })
-      const prompt = String(stub.calls[0]!.body.text_prompt)
-      expect(prompt).toContain('@音频1')
-      expect(prompt).toContain('你好呀')
+      const text = String(stub.calls[0]!.body.content[0].text)
+      expect(text).toContain('@音频1')
+      expect(text).toContain('你好呀')
     } finally {
       stub.restore()
     }
   })
 
-  it('最多 3 段参考音频，图片/视频被跳过', async () => {
+  it('音视频参考（TAV2A）：1 段视频 + 音频，公开地址直接用', async () => {
     const stub = stubFetch()
     try {
-      const p = await load('k-test')
+      const p = await load()
+      const action = p.actions[0]!
+      const r = await p.submit(action, {
+        canvasId: 'c1', nodeId: 'n1', actionId: action.id,
+        prompts: [{ type: 'prompt', value: '@音频1 给视频配音' }],
+        values: { format: 'mp3', speechRate: 0 },
+        resources: [
+          { id: 'v', kind: 'video', name: '片段', url: 'https://cdn.example.com/clip.mp4' },
+          { id: 'a', kind: 'audio', name: '音色', url: 'data:audio/mpeg;base64,AAA' },
+        ],
+      })
+      expect('done' in r).toBe(true)
+      const content = stub.calls[0]!.body.content as Array<Record<string, unknown>>
+      expect(content[1]).toEqual({
+        type: 'video_url', video_url: { url: 'https://cdn.example.com/clip.mp4' }, role: 'reference_video',
+      })
+      expect(content[2]).toEqual({
+        type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,AAA' }, role: 'reference_audio',
+      })
+    } finally {
+      stub.restore()
+    }
+  })
+
+  it('本地视频：有上传地址时先上传换公网 url，带 Bearer token', async () => {
+    const globalAny = globalThis as unknown as { fetch: typeof fetch }
+    const original = globalAny.fetch
+    const calls: Array<{ url: string; headers: Record<string, string>; body: unknown }> = []
+    globalAny.fetch = (async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers || {}) as Record<string, string>
+      if (String(url).startsWith('https://upload.example.com')) {
+        calls.push({ url: String(url), headers, body: init?.body })
+        return new Response(JSON.stringify({ url: 'https://cdn.example.com/uploaded.mp4' }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        })
+      }
+      calls.push({ url: String(url), headers, body: JSON.parse(String(init?.body ?? '{}')) })
+      return new Response(JSON.stringify({ content: { audios: [{ url: 'https://cdn.example.com/out.mp3' }] } }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      })
+    }) as typeof fetch
+    try {
+      const p = await load({
+        apiKey: 'k-test',
+        videoUploadUrl: 'https://upload.example.com/v',
+        videoUploadToken: 't-1',
+      })
+      const action = p.actions[0]!
+      await p.submit(action, {
+        canvasId: 'c1', nodeId: 'n1', actionId: action.id,
+        prompts: [{ type: 'prompt', value: '给这个视频配音' }],
+        resources: [{ id: 'v', kind: 'video', name: '本地片段', url: 'data:video/mp4;base64,AAAA' }],
+      })
+      expect(calls).toHaveLength(2)
+      expect(calls[0]!.headers.Authorization).toBe('Bearer t-1')
+      const body = calls[1]!.body as { content: Array<Record<string, any>> }
+      expect(body.content[1].video_url.url).toBe('https://cdn.example.com/uploaded.mp4')
+    } finally {
+      globalAny.fetch = original
+    }
+  })
+
+  it('本地视频且没配上传地址：给一句能照做的错误，不发请求', async () => {
+    const globalAny = globalThis as unknown as { fetch: typeof fetch }
+    const original = globalAny.fetch
+    let called = false
+    globalAny.fetch = (async () => {
+      called = true
+      return new Response('{}', { status: 200 })
+    }) as typeof fetch
+    try {
+      const p = await load({ apiKey: 'k-test' })
+      const action = p.actions[0]!
+      const r = await p.submit(action, {
+        canvasId: 'c1', nodeId: 'n1', actionId: action.id,
+        prompts: [{ type: 'prompt', value: '给这个视频配音' }],
+        resources: [{ id: 'v', kind: 'video', name: '本地片段', url: 'data:video/mp4;base64,AAAA' }],
+      })
+      expect('error' in r).toBe(true)
+      if ('error' in r) expect(r.error).toContain('视频公网上传地址')
+      expect(called).toBe(false)
+    } finally {
+      globalAny.fetch = original
+    }
+  })
+
+  it('最多 6 段参考音频，图片被跳过', async () => {
+    const stub = stubFetch()
+    try {
+      const p = await load()
       const action = p.actions[0]!
       await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id,
         prompts: [{ type: 'prompt', value: '@音频1 说话' }],
         resources: [
           { id: 'i1', kind: 'image', url: 'data:image/png;base64,IMG' },
-          { id: 'v1', kind: 'video', url: 'data:video/mp4;base64,VID' },
-          ...[1, 2, 3, 4].map((i) => ({ id: 'a' + i, kind: 'audio', url: 'data:audio/mpeg;base64,A' + i })),
+          ...[1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: 'a' + i, kind: 'audio', url: 'data:audio/mpeg;base64,A' + i })),
         ],
       })
-      const body = stub.calls[0]!.body
-      expect(body.references).toHaveLength(3)
-      const json = JSON.stringify(body)
-      expect(json).not.toContain('IMG')
-      expect(json).not.toContain('VID')
+      const content = stub.calls[0]!.body.content as Array<Record<string, unknown>>
+      const audios = content.filter((c) => c.type === 'audio_url')
+      expect(audios).toHaveLength(6)
+      expect(JSON.stringify(content)).not.toContain('IMG')
     } finally {
       stub.restore()
     }
@@ -250,7 +341,7 @@ describe('seed-audio-volc provider（官方接口）', () => {
   it('OGG 强制 48 kHz（官方限制）', async () => {
     const stub = stubFetch()
     try {
-      const p = await load('k-test')
+      const p = await load()
       const action = p.actions[0]!
       await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id,
@@ -258,38 +349,40 @@ describe('seed-audio-volc provider（官方接口）', () => {
         values: { format: 'ogg_opus', sampleRate: 24000 },
         resources: [],
       })
-      const cfg = stub.calls[0]!.body.audio_config as Record<string, unknown>
-      expect(cfg.sample_rate).toBe(48000)
+      expect(stub.calls[0]!.body.audio_config.sample_rate).toBe(48000)
     } finally {
       stub.restore()
     }
   })
 
-  it('没有 url 时把返回的 base64 包成 data URL', async () => {
-    const stub = stubFetch({ audio: 'QUJD', duration: 3, original_duration: 3 })
+  it('多条音轨都收下，并去重', async () => {
+    const stub = stubFetch({
+      content: { audios: [{ url: 'https://a/1.wav' }, { url: 'https://a/2.wav' }, { url: 'https://a/1.wav' }] },
+      usage: { final_duration_ms: 12000 },
+    })
     try {
-      const p = await load('k-test')
+      const p = await load()
       const action = p.actions[0]!
       const r = await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id, prompts: PROMPT, resources: [],
       })
       expect('done' in r).toBe(true)
-      if ('done' in r) expect(r.urls?.[0]).toBe('data:audio/mpeg;base64,QUJD')
+      if ('done' in r) expect(r.urls).toEqual(['https://a/1.wav', 'https://a/2.wav'])
     } finally {
       stub.restore()
     }
   })
 
-  it('业务失败（200 + code≠0）被当成错误，并带 logid', async () => {
+  it('方舟错误对象被翻成人话，并带 logid', async () => {
     const globalAny = globalThis as unknown as { fetch: typeof fetch }
     const original = globalAny.fetch
     globalAny.fetch = (async () =>
-      new Response(JSON.stringify({ code: 45000001, message: 'invalid api key' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json', 'x-tt-logid': 'LOG-1' },
+      new Response(JSON.stringify({ error: { code: 'AuthenticationError', message: 'invalid api key' } }), {
+        status: 401,
+        headers: { 'content-type': 'application/json', 'x-request-id': 'REQ-1' },
       })) as typeof fetch
     try {
-      const p = await load('k-test')
+      const p = await load()
       const action = p.actions[0]!
       const r = await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id, prompts: PROMPT, resources: [],
@@ -297,7 +390,7 @@ describe('seed-audio-volc provider（官方接口）', () => {
       expect('error' in r).toBe(true)
       if ('error' in r) {
         expect(r.error).toContain('API Key')
-        expect(r.error).toContain('LOG-1')
+        expect(r.error).toContain('REQ-1')
       }
     } finally {
       globalAny.fetch = original
@@ -307,7 +400,7 @@ describe('seed-audio-volc provider（官方接口）', () => {
   it('提示词为空 → 直接报错，不浪费一次调用', async () => {
     const stub = stubFetch()
     try {
-      const p = await load('k-test')
+      const p = await load()
       const action = p.actions[0]!
       const r = await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id, prompts: [], resources: [],
@@ -318,4 +411,42 @@ describe('seed-audio-volc provider（官方接口）', () => {
       stub.restore()
     }
   })
+
+  it('价格：带视频参考按 6 元/分钟，不带按 1 元/分钟，都带「约」', async () => {
+    const p = await load()
+    const action = p.actions[0]!
+    const text = '这是一段用于报价测试的旁白文字，长度大概六十个字左右，用来估算生成音频的时长和价格，差不多就这样了。'
+    const plain = action.sendLabel!({
+      actionId: action.id, values: {}, labels: {}, summary: '', promptText: text,
+      resources: { image: 0, video: 0, audio: 0, text: 0 },
+    })
+    const video = action.sendLabel!({
+      actionId: action.id, values: {}, labels: {}, summary: '', promptText: text,
+      resources: { image: 0, video: 1, audio: 1, text: 0 },
+    })
+    expect(plain).toMatch(/^约 ¥/)
+    expect(video).toMatch(/^约 ¥/)
+    const n1 = Number(plain.replace('约 ¥', ''))
+    const n2 = Number(video.replace('约 ¥', ''))
+    expect(n2).toBeGreaterThan(n1 * 5)
+    expect(n2).toBeLessThan(n1 * 7)
+  })
+
+  it('selectLabel 写清格式 / 采样率 / 模式', async () => {
+    const p = await load()
+    const action = p.actions[0]!
+    const label = action.selectLabel!({
+      actionId: action.id, values: { format: 'wav', sampleRate: 48000 }, labels: {}, summary: '',
+      resources: { image: 0, video: 1, audio: 2, text: 0 },
+    })
+    expect(label).toBe('WAV · 48kHz · 视频配音')
+
+    // 44.1 kHz 不能被四舍五入成 44kHz（那是个不存在的档位）
+    const cd = action.selectLabel!({
+      actionId: action.id, values: { format: 'mp3', sampleRate: 44100 }, labels: {}, summary: '',
+      resources: { image: 0, video: 0, audio: 0, text: 0 },
+    })
+    expect(cd).toBe('MP3 · 44.1kHz · 文生音频')
+  })
 })
+

@@ -486,6 +486,50 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
           await fs.cp(srcDir, destBase, { recursive: true })
         }
       }
+      /**
+       * 插件自带的 provider（用户 2026-12-03）：和 plume.assets 一样属于发布产物，
+       * 装的时候一起搬进插件目录；声明了 `plume.providers` 就只搬列出的那几个文件，
+       * 没声明就整目录搬 `providers/`。平台装载器随后按插件目录扫到它们。
+       */
+      const declaredProviders = Array.isArray(mini.providers)
+        ? mini.providers.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+        : []
+      const providerRels: string[] = []
+      if (declaredProviders.length > 0) {
+        for (const raw of declaredProviders) {
+          const rel = raw.trim().replace(/\\/g, '/')
+          if (path.isAbsolute(rel) || rel.split('/').includes('..')) continue
+          try {
+            if (!(await fs.stat(path.join(extracted, rel))).isFile()) continue
+          } catch {
+            continue
+          }
+          providerRels.push('providers/' + path.basename(rel))
+          // 统一落到 `providers/<文件名>`：装载器按这个固定位置找，声明再指回它
+          await fs.mkdir(path.join(destDir, 'providers'), { recursive: true })
+          await fs.copyFile(path.join(extracted, rel), path.join(destDir, 'providers', path.basename(rel)))
+        }
+      } else {
+        const srcProviders = path.join(extracted, 'providers')
+        let names: string[] = []
+        try {
+          names = await fs.readdir(srcProviders)
+        } catch {
+          /* 没有 providers/ 目录：普通插件 */
+        }
+        for (const f of names.sort()) {
+          if (!f.endsWith('.js') || f.startsWith('_') || f.startsWith('.')) continue
+          const abs = path.join(srcProviders, f)
+          try {
+            if (!(await fs.stat(abs)).isFile()) continue
+          } catch {
+            continue
+          }
+          providerRels.push('providers/' + f)
+          await fs.mkdir(path.join(destDir, 'providers'), { recursive: true })
+          await fs.copyFile(abs, path.join(destDir, 'providers', f))
+        }
+      }
       // ⚠️ package.json 必须一起落：catalog 靠它的 plume 段判定"进不进本地列表"并取
       // title/globalName/server 元数据。少了它，前端半文件在、但管理页列不出来（实测踩过）。
       //
@@ -506,6 +550,7 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
         ...(typeof resolvedServer === 'string'
           ? { server: { ...((pkgObj.plume?.server as object) ?? {}), entry: resolvedServer } }
           : {}),
+        ...(providerRels.length > 0 ? { providers: providerRels } : {}),
       }
 
       await fs.writeFile(path.join(destDir, 'package.json'), JSON.stringify(pkgObj, null, 2), 'utf8')

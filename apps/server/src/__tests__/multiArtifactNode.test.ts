@@ -141,7 +141,7 @@ describe('多产物落画布（真实 server）', () => {
     const refs = images.map((n) => String(n.data?.resourceId))
     expect(new Set(refs).size).toBe(3)
     for (const n of images) {
-      expect(String(n.data?.imageUrl)).toMatch(/^\/api\/canvases\/default\/resources\//)
+      expect(String(n.data?.url)).toMatch(/^\/api\/canvases\/default\/resources\//)
       expect(String(n.data?.resourceId)).toMatch(/^default\//)
     }
     // 新节点：抄了底栏参数、连着同一个上游、摆在原节点右侧

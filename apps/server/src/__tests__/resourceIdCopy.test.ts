@@ -21,8 +21,8 @@ describe('rewriteResourceIdPrefix', () => {
     expect(rewriteResourceIdPrefix(json, 'c1', 'c2')).toContain('c2/slot-frame-1.webp')
   })
 
-  it('不误伤旧 URL（地址里也有画布 id）', () => {
-    const json = JSON.stringify({ imageUrl: '/api/canvases/c1/resources/' + HASH })
+  it('不误伤资源 URL（地址里也有画布 id）', () => {
+    const json = JSON.stringify({ url: '/api/canvases/c1/resources/' + HASH })
     expect(rewriteResourceIdPrefix(json, 'c1', 'c2')).toBe(json)
   })
 

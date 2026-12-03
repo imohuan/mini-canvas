@@ -175,8 +175,8 @@ describe('canvas_batch_edges：只收节点 id', () => {
 describe('generation_create 从入边收集参考图', () => {
   it('入边上的图片/视频/文本被识别成参考素材（连进来就算素材）', () => {
     const nodes = [
-      { id: 'ref', type: 'image', data: { imageUrl: 'res:aaaa.png' } },
-      { id: 'vid', type: 'video', data: { videoUrl: 'res:bbbb.mp4' } },
+      { id: 'ref', type: 'image', data: { url: 'res:aaaa.png' } },
+      { id: 'vid', type: 'video', data: { url: 'res:bbbb.mp4' } },
       { id: 'txt', type: 'text', data: { text: '一只猫' } },
       { id: 'out', type: 'image', data: {} },
     ]
@@ -197,8 +197,8 @@ describe('generation_create 从入边收集参考图', () => {
 
   it('referenceNodeIds 追加、且与入边去重', () => {
     const nodes = [
-      { id: 'a', type: 'image', data: { imageUrl: 'res:a.png' } },
-      { id: 'b', type: 'image', data: { imageUrl: 'res:b.png' } },
+      { id: 'a', type: 'image', data: { url: 'res:a.png' } },
+      { id: 'b', type: 'image', data: { url: 'res:b.png' } },
       { id: 'out', type: 'image', data: {} },
     ]
     const r = collectReferenceResources(nodes, [{ source: 'a', target: 'out' }], 'out', ['a', 'b'])

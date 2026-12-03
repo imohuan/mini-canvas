@@ -34,7 +34,7 @@ beforeEach(async () => {
         data: {
           label: '图片 11',
           resourceId: CANVAS + '/' + NAME,
-          imageUrl: '/api/canvases/' + CANVAS + '/resources/' + NAME + '?v=1',
+          url: '/api/canvases/' + CANVAS + '/resources/' + NAME + '?v=1',
         },
       },
     ],

@@ -22,6 +22,7 @@ import type { ProviderRegistry } from '../providers/registry.js'
 import type { TaskManager } from '../tasks/taskManager.js'
 import type { McpToolDef } from '../serverFramework/mcp.js'
 import type { CanvasDocResolver } from '../mcp/server.js'
+import type { ProviderReadonlyView } from '../mcp/server.js'
 
 /**
  * @param pluginTools 取「当前插件注册的 MCP 工具」的函数。
@@ -41,6 +42,8 @@ export function mcpRoutes(
   dataRoot?: () => string | undefined,
   /** 某个画布的 Agent 工作目录（`canvas_resource_fetch` 取回字节后落一份给文件工具读） */
   agentFilesDir?: (canvasId: string) => string | undefined,
+  /** 平台只读视图（`generation_providers` 用；缺省 = 不提供这个工具的数据） */
+  providerView?: () => Promise<ProviderReadonlyView[]> | ProviderReadonlyView[],
 ): Hono {
   const app = new Hono()
   app.all('/mcp', async (c) => {
@@ -54,6 +57,7 @@ export function mcpRoutes(
       listCanvases,
       dataRoot,
       agentFilesDir,
+      providerView,
     )
     await server.connect(transport)
     const response = await transport.handleRequest(c.req.raw)

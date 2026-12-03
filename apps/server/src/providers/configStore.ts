@@ -64,6 +64,13 @@ export type ModelDefaults = Record<string, string>
 /** providers-config.json 的完整形状 */
 export interface ProviderConfigFile {
   version: 2
+  /**
+   * 按**平台 id** 停用（用户 2026-12-03：provider 现在可能来自数据目录 / 插件 / 发布包，
+   * 文件名不再唯一，停用必须按 id 记）。
+   *
+   * 旧字段 `disabledFiles` 仍然读：老配置里只能拿到文件名，装载时按文件名映射回 id。
+   */
+  disabledPlatforms?: string[]
   disabledFiles: string[]
   deletedFiles: string[]
   files: Record<string, ProviderFileConfig>
@@ -85,6 +92,7 @@ export interface ProviderConfigFile {
 export function emptyProviderConfig(): ProviderConfigFile {
   return {
     version: 2,
+    disabledPlatforms: [],
     disabledFiles: [],
     deletedFiles: [],
     files: {},
@@ -113,6 +121,9 @@ export async function readProviderConfig(file: string): Promise<ProviderConfigFi
     const defaults = (out.defaults ||= {})
     if (Array.isArray(raw.disabledFiles)) {
       out.disabledFiles = raw.disabledFiles.filter((n): n is string => typeof n === 'string')
+    }
+    if (Array.isArray(raw.disabledPlatforms)) {
+      out.disabledPlatforms = raw.disabledPlatforms.filter((n): n is string => typeof n === 'string')
     }
     if (Array.isArray(raw.deletedFiles)) {
       out.deletedFiles = raw.deletedFiles.filter((n): n is string => typeof n === 'string')

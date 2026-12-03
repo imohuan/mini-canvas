@@ -136,7 +136,7 @@ async function runChecks(baseUrl: string, dataDir: string): Promise<void> {
         const resources = host.ctx.get('resources')
         const ref = await resources.put(blob, { kind: 'image', name: 'big.png' })
         const url = await resources.resolve(ref)
-        host.graph.updateNode(target.id, { data: { imageUrl: url, resourceId: ref, imageName: 'big.png' } })
+        host.graph.updateNode(target.id, { data: { url, resourceId: ref, imageName: 'big.png' } })
         return { id: target.id, dataUrlBytes: blob.size, ref }
       })()`,
     true,
@@ -157,19 +157,19 @@ async function runChecks(baseUrl: string, dataDir: string): Promise<void> {
 
   // 两处都要看：本地内存与服务器磁盘上存的都应是**可直接渲染的同源 URL**，
   // 去重的证据在磁盘上（json 里只应有 URL，不该有 base64）。
-  const uploaded = await pageA.ev<{ imageUrl: string; status: unknown }>(
+  const uploaded = await pageA.ev<{ url: string; status: unknown }>(
     `(() => {
        const host = window.PlumeUI.getHost()
        const n = host.nodeStore.getNode(${JSON.stringify(placed.id)})
-       return { imageUrl: n.data.imageUrl, status: host.ctx.get('cloud-client').status() }
+       return { url: n.data.url, status: host.ctx.get('cloud-client').status() }
      })()`,
   )
-  check('本地节点里是可直接渲染的真地址（画布资源 URL）', String(uploaded.imageUrl).includes('/resources/'), uploaded)
+  check('本地节点里是可直接渲染的真地址（画布资源 URL）', String(uploaded.url).includes('/resources/'), uploaded)
 
   // 磁盘上的 json 才是"云端到底存了什么"的证据：必须是同源 URL，绝不能有 base64
   const canvasJson = readFileSync(path.join(dataDir, 'canvases', 'default', 'canvas.json'), 'utf8')
-  const diskNodes = (disk.nodes ?? []) as Array<{ id?: string; data?: { imageUrl?: string } }>
-  const diskImg = diskNodes.find((n) => n.id === placed.id)?.data?.imageUrl
+  const diskNodes = (disk.nodes ?? []) as Array<{ id?: string; data?: { url?: string } }>
+  const diskImg = diskNodes.find((n) => n.id === placed.id)?.data?.url
   check('云端节点里存的是同源 URL（不再是 res:<hash> 内部引用）', String(diskImg).startsWith('/api/canvases/') && !String(diskImg).startsWith('res:'), { diskImg })
   check('云端画布 JSON 里没有 base64（远程不再存 base64）', !canvasJson.includes('data:image/'), {
     hasDataUrl: canvasJson.includes('data:image/'),

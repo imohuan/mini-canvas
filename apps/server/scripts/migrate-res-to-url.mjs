@@ -32,11 +32,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 /** 引用前缀（与 src/store/canvasResources.ts 的 RESOURCE_REF_PREFIX 一致；只为读老数据） */
 export const RESOURCE_REF_PREFIX = 'res:'
 
-/** 要处理的节点字段：九个媒体地址 + resourceId（与 canvas-data 的 RESOURCE_URL_FIELDS 对齐） */
+/**
+ * 要处理的老节点字段：历史上的媒体地址（含可视化节点的 uiOutputUrl）+ resourceId。
+ *
+ * 这些字段在 2026-12-02 已统一成 `url`，本脚本只用于把 `res:` 老引用换成同源地址；
+ * 它认识旧字段是**刻意的**（否则老数据迁不动），不再是运行时契约。
+ */
 export const MEDIA_FIELDS = [
   'imageUrl',
   'videoUrl',
   'audioUrl',
+  'uiOutputUrl',
   'posterUrl',
   'thumbUrl',
   'maskUrl',

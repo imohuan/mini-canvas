@@ -44,6 +44,7 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
   { dir: 'plugin-mini-map', reason: '状态栏小地图开关：没有它只切图标，画布上什么都不出现' },
   { dir: 'plugin-auto-layout', reason: '整理画布 / 聚焦选中 / 适应视图：状态栏与底栏直接调它的命令' },
   { dir: 'plugin-cloud-client', reason: '云端连接：后台能力入口，首启必须最先装上', first: true },
+  { dir: 'plugin-cursor-effect', reason: '画布光标特效：设置 → 画布 → 工具 → 光标' },
 ] as const
 
 /** 目录名 → 条目 */

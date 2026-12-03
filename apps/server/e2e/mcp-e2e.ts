@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   )
   check(
     '工具面里有资源上传（AI 要往画布放图，不能只能建空节点）',
-    ['resource_upload', 'resource_list', 'canvas_add_image'].every((n) => toolNames.includes(n)),
+    ['resource_upload', 'resource_list', 'canvas_add_media'].every((n) => toolNames.includes(n)),
     toolNames,
   )
 
@@ -134,19 +134,19 @@ async function main(): Promise<void> {
     want: pngBytes.byteLength,
   })
 
-  // add_image：一步上传 + 建节点
+  // add_media：一步上传 + 建节点
   const addImage = parseToolResult(
     await client.callTool({
-      name: 'canvas_add_image',
-      arguments: { path: pngPath, position: { x: 900, y: 80 }, label: 'AI 放的图' },
+      name: 'canvas_add_media',
+      arguments: { type: 'image', path: pngPath, position: { x: 900, y: 80 }, label: 'AI 放的图' },
     }),
   )
-  check('canvas_add_image 一步上传并建节点', addImage.ok === true && typeof addImage.nodeId === 'string', addImage)
+  check('canvas_add_media 一步上传并建节点', addImage.ok === true && typeof addImage.nodeId === 'string', addImage)
   const withImage = parseToolResult(await client.callTool({ name: 'canvas_get', arguments: {} }))
   const imgNode = withImage.nodes.find((n: { id: string }) => n.id === addImage.nodeId)
-  check('新节点是 image 类型且指向画布资源', imgNode?.type === 'image' && imgNode?.data?.imageUrl === addImage.url, {
+  check('新节点是 image 类型且指向画布资源', imgNode?.type === 'image' && imgNode?.data?.url === addImage.url, {
     type: imgNode?.type,
-    imageUrl: imgNode?.data?.imageUrl,
+    url: imgNode?.data?.url,
   })
 
   const resList = parseToolResult(await client.callTool({ name: 'resource_list', arguments: {} }))

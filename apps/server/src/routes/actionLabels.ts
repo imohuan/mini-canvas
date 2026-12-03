@@ -33,6 +33,8 @@ export interface ActionLabelItem {
   resources?: { image?: number; video?: number; audio?: number; text?: number }
   /** 素材地址：后台据此读字节、量尺寸（token 计价要用） */
   resourceItems?: Array<{ kind?: unknown; url?: unknown }>
+  /** 已量好的素材尺寸（Agent 工具复用；给了就不再探测） */
+  resourceDetails?: ResourceProbeResult[]
 }
 
 export interface ActionLabelResult {
@@ -87,6 +89,45 @@ function textOf(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v : undefined
 }
 
+/**
+ * 算一条动作的展示文案（下拉标题 + 发送按钮价格）。
+ *
+ * 抽成纯函数是因为现在有两个调用方（用户 2026-12-03）：
+ * 1. 底栏的 `POST /api/actions/labels`；
+ * 2. Agent 的 MCP 工具 `generation_quote`（让 AI 在生成前说清楚档位和花费）。
+ * 两处必须**同一套算法** —— 各写一份迟早会对不上账单。
+ */
+export function computeActionLabels(
+  actionId: string,
+  action: { selectLabel?: (i: ActionTextInput) => string; sendLabel?: (i: ActionTextInput) => string },
+  input: ActionTextInput,
+): ActionLabelResult {
+  const row: ActionLabelResult = { actionId }
+  if (typeof action.selectLabel === 'function') {
+    try {
+      row.selectLabel = textOf(action.selectLabel(input))
+    } catch (err) {
+      console.warn('[actions/labels] selectLabel 失败 ' + actionId + '：' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+  if (typeof action.sendLabel === 'function') {
+    try {
+      row.sendLabel = textOf(action.sendLabel(input))
+    } catch (err) {
+      console.warn('[actions/labels] sendLabel 失败 ' + actionId + '：' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+  return row
+}
+
+/** 把前端/Agent 给的「粗略入参」变成 provider 认的 ActionTextInput（脏数据兜底成空） */
+export function actionTextInputOf(
+  item: ActionLabelItem,
+  details?: ResourceProbeResult[],
+): ActionTextInput {
+  return toInput(item, details)
+}
+
 export function actionLabelsRoutes(
   registry: ProviderRegistry,
   /** 可选：把素材地址变成实测尺寸（宿主注入；没有就只按条数算） */
@@ -116,8 +157,10 @@ export function actionLabelsRoutes(
        * 这里只读本服务自己的字节（外部地址交给 probe 内部拒绝），读不到就不带尺寸，
        * provider 自己决定按条数算还是跳过。并发探测，单条失败不影响其它素材。
        */
-      let details: ResourceProbeResult[] | undefined
-      if (probe && Array.isArray(item.resourceItems)) {
+      let details: ResourceProbeResult[] | undefined = Array.isArray(item.resourceDetails)
+        ? item.resourceDetails
+        : undefined
+      if (!details && probe && Array.isArray(item.resourceItems)) {
         const list = item.resourceItems
           .filter((r): r is { kind: string; url: string } =>
             Boolean(r) && typeof r === 'object' && typeof (r as { kind?: unknown }).kind === 'string'
@@ -138,22 +181,7 @@ export function actionLabelsRoutes(
           if (ok.length > 0) details = ok
         }
       }
-      const input = toInput(item, details)
-      const row: ActionLabelResult = { actionId }
-      if (typeof action.selectLabel === 'function') {
-        try {
-          row.selectLabel = textOf(action.selectLabel(input))
-        } catch (err) {
-          console.warn('[actions/labels] selectLabel 失败 ' + actionId + '：' + (err instanceof Error ? err.message : String(err)))
-        }
-      }
-      if (typeof action.sendLabel === 'function') {
-        try {
-          row.sendLabel = textOf(action.sendLabel(input))
-        } catch (err) {
-          console.warn('[actions/labels] sendLabel 失败 ' + actionId + '：' + (err instanceof Error ? err.message : String(err)))
-        }
-      }
+      const row = computeActionLabels(actionId, action, toInput(item, details))
       if (row.selectLabel !== undefined || row.sendLabel !== undefined) out.push(row)
     }
     return c.json({ ok: true, items: out })

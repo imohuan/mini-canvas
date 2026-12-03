@@ -148,9 +148,9 @@ describe('★ canvas_fn_call：产物写进真实节点（403 修复）', () => 
 
     // ② 节点字段与声明都写回
     const node = (await canvasOf(CANVAS)).nodes.find((n) => n.id === '6')!
-    expect(String(node.data?.imageUrl)).toContain('/api/canvases/' + CANVAS + '/resources/slot-6.png')
-    expect(String(node.data?.uiOutputUrl)).toContain('slot-6.png')
-    expect(node.data?.uiOutputType).toBe('image')
+    expect(String(node.data?.url)).toContain('/api/canvases/' + CANVAS + '/resources/slot-6.png')
+    expect(String(node.data?.url)).toContain('slot-6.png')
+    expect(node.data?.outputType).toBe('image')
     expect(Object.keys((node.data?.uiScripts ?? {}) as Record<string, unknown>)).toContain('stamp')
 
     // ③ 审计里不该有一条 auth-failed（那就是 403）

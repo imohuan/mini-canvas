@@ -141,40 +141,40 @@ describe('下单', () => {
     expect('error' in job).toBe(false)
     await waitFor(() => tasks.getJob((job as { id: string }).id)?.status === 'done')
     const node = (await doc.read()).nodes.find((n) => n.id === 'n1')!
-    // 关键：图片节点要靠 imageUrl 才显示；只写 runState.urls 会「生成了却看不到内容」。
+    // 关键：节点要靠 data.url 才显示；只写 runState.urls 会「生成了却看不到内容」。
     // 地址是**按内容哈希**存的（不是原文件名），所以只断言「同源 + 在画布资源目录下 + 扩展名对」。
-    expect(String(node.data?.imageUrl)).toMatch(/^\/api\/canvases\/default\/resources\/[0-9a-f]+\.jpeg$/)
+    expect(String(node.data?.url)).toMatch(/^\/api\/canvases\/default\/resources\/[0-9a-f]+\.jpeg$/)
     expect((node.data?.runState as { urls?: string[] })?.urls).toHaveLength(1)
     // 文件真的落盘了（这是重点：没有它图片会显示「已失效」）
-    const hashName = String(node.data?.imageUrl).split('/').pop()!
+    const hashName = String(node.data?.url).split('/').pop()!
     await fs.access(path.join(root, 'canvases', 'default', 'resources', hashName))
     // 尺寸也量出来写进节点了（前端据此把卡片调成 9:16）
     expect(node.data?.imageWidth).toBe(1152)
     expect(node.data?.imageHeight).toBe(2048)
     // 历史也要存**同源地址**：前端拿它当缩略图；存 web2api 原始文件名会被资源接口判非法（400）→ 裂图
     const hist = await new HistoryStore(root).readAll('default')
-    expect(hist[0]?.urls?.[0]).toBe(node.data?.imageUrl)
+    expect(hist[0]?.urls?.[0]).toBe(node.data?.url)
     const rsUrls = (node.data?.runState as { urls?: string[] } | undefined)?.urls
     expect(String(rsUrls?.[0] ?? '')).toMatch(/^\/api\/canvases\/default\/resources\//)
   })
 
   /**
    * 用户实测 2026-11-20（图片 17）：节点上本来有旧图（带 resourceId），重新生成后
-   * 画布上还是旧图 —— 后台只写了 imageUrl，旧 resourceId 没换；而图片组件优先按
-   * resourceId 现取、保存时又会把 imageUrl 当冗余地址删掉，于是新图整份丢掉。
+   * 画布上还是旧图 —— 后台只写了地址，旧 resourceId 没换；而图片组件优先按
+   * resourceId 现取、保存时又会把 data.url 当冗余地址删掉，于是新图整份丢掉。
    *
    * 锁住：产物落地时 resourceId 必须跟着换成新资源，旧地址也要被顶掉。
    */
-  it('已有旧图的节点重新生成 → resourceId 换成新资源（不能只写 imageUrl）', async () => {
+  it('已有旧图的节点重新生成 → resourceId 换成新资源（不能只写地址）', async () => {
     const p: Provider = {
       id: 'p', actions: [ACTION],
       async submit() { return { taskId: 'pt1' } },
       async poll() { return { status: 'done', urls: ['http://localhost:8033/api/resources/images/doubao/new-abc.jpeg'] } },
     }
     const { doc, tasks } = await setup(p, { artifact: pngBytes(512, 512) })
-    // 先放一张旧图（与线上那张 图片 17 一样：旧 resourceId + 旧 imageUrl）
+    // 先放一张旧图（与线上那张 图片 17 一样：旧 resourceId + 旧 data.url）
     await doc.batchNodes({
-      update: [{ id: 'n1', data: { resourceId: 'default/old.png', imageUrl: '/api/canvases/default/resources/old.png' } }],
+      update: [{ id: 'n1', data: { resourceId: 'default/old.png', url: '/api/canvases/default/resources/old.png' } }],
     })
     const job = await tasks.createJob({ canvasId: 'default', nodeId: 'n1', actionId: ACTION.id })
     expect('error' in job).toBe(false)
@@ -183,15 +183,15 @@ describe('下单', () => {
     expect(node.data?.resourceId).toMatch(/^default\/[0-9a-f]+\.jpeg$/)
     // 旧图不能被留成第二份真相
     expect(node.data?.resourceId).not.toBe('default/old.png')
-    expect(String(node.data?.imageUrl)).toContain(String(node.data?.resourceId).replace('default/', ''))
+    expect(String(node.data?.url)).toContain(String(node.data?.resourceId).replace('default/', ''))
   })
 
   /**
    * 字段按**目标节点自己的类型**选（用户口径 2026-11-20：不管生成哪种类型，都必须设 resourceId）。
-   * 可视化节点（type=ui）的产物地址在 uiOutputUrl —— 只按动作声明猜 imageUrl 的话，
+   * 可视化节点（type=ui）的产物地址统一在 data.url —— 只按动作声明猜媒体字段的话，
    * UI 节点会「任务成功但卡片空着」。
    */
-  it('可视化节点接生成任务 → 写 uiOutputUrl + uiOutputType，并设 resourceId', async () => {
+  it('可视化节点接生成任务 → 写 url + outputType，并设 resourceId', async () => {
     const p: Provider = {
       id: 'p', actions: [ACTION],
       async submit() { return { taskId: 'pt1' } },
@@ -206,10 +206,10 @@ describe('下单', () => {
     await waitFor(() => tasks.getJob((job as { id: string }).id)?.status === 'done')
     const node = (await doc.read()).nodes.find((n) => n.id === 'n1')!
     expect(node.data?.resourceId).toMatch(/^default\/[0-9a-f]+\.png$/)
-    expect(String(node.data?.uiOutputUrl)).toMatch(/^\/api\/canvases\/default\/resources\//)
-    expect(node.data?.uiOutputType).toBe('image')
+    expect(String(node.data?.url)).toMatch(/^\/api\/canvases\/default\/resources\//)
+    expect(node.data?.outputType).toBe('image')
     // 地址就是引用的投影，不是另写一份
-    expect(node.data?.uiOutputUrl).toContain(String(node.data?.resourceId).replace('default/', ''))
+    expect(node.data?.url).toContain(String(node.data?.resourceId).replace('default/', ''))
   })
 
   it('任务结果带回引用（前端不必从地址反推）', async () => {
@@ -271,7 +271,7 @@ describe('下单', () => {
     expect(new Set(refs).size).toBe(3)
     // 地址是引用的投影：每条地址都指向自己的那份资源
     for (const n of images) {
-      expect(String(n.data?.imageUrl)).toContain(String(n.data?.resourceId).replace('default/', ''))
+      expect(String(n.data?.url)).toContain(String(n.data?.resourceId).replace('default/', ''))
     }
 
     // 新节点抄了底栏参数（点开就是同一个模型同一套参数），并且已经是 done

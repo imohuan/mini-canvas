@@ -122,6 +122,11 @@ export async function copyPluginDir({ name, dir, pkg }, targetDir) {
   // server.js；漏发它们后启动日志就是「goal hook 未安装：插件库里没有 goal」，
   // 功能静默缺失。所以把它当产物的一部分，跟着插件目录一起发。
   const assets = await copyDeclaredAssets(dir, pkg, targetDir)
+  /**
+   * 插件自带的 provider（用户 2026-12-03）：默认 `providers/`，也认 `plume.providers` 声明的文件。
+   * 平台是插件的一部分，发布/安装都得把它带走，否则「插件带了平台」在别人机器上不成立。
+   */
+  const providers = await copyDeclaredProviders(dir, pkg, targetDir)
 
   const outPkg = {
     ...pkg,
@@ -129,10 +134,52 @@ export async function copyPluginDir({ name, dir, pkg }, targetDir) {
       ...(pkg.plume ?? {}),
       web: { ...(pkg.plume?.web ?? {}), entry: "dist/web.js" },
       ...(serverEntry ? { server: { ...(pkg.plume?.server ?? {}), entry: "dist/server.js" } } : {}),
+      ...(providers.length > 0 ? { providers } : {}),
     },
   }
   await writeFile(path.join(targetDir, "package.json"), JSON.stringify(outPkg, null, 2) + "\n", "utf8")
-  return { name, web: webEntry, ...(serverEntry ? { server: serverEntry } : {}), assets }
+  return { name, web: webEntry, ...(serverEntry ? { server: serverEntry } : {}), assets, providers }
+}
+
+/**
+ * 把插件的 provider 文件收进产物目录。
+ *
+ * 规则：`plume.providers` 里显式列出的相对路径优先；没声明就整目录复制 `providers/`。
+ * 统一落到产物根下的 `providers/`（保持文件名），并把 package.json 的 plume.providers
+ * 改写成这些**产物内**的相对路径 —— 运行时只认声明，不靠猜。
+ *
+ * @returns 产物内 provider 的相对路径列表（空 = 这个插件没带平台）
+ */
+async function copyDeclaredProviders(dir, pkg, targetDir) {
+  const declared = Array.isArray(pkg?.plume?.providers)
+    ? pkg.plume.providers.filter((x) => typeof x === 'string' && x.trim())
+    : []
+  const sourceFiles = []
+  if (declared.length > 0) {
+    for (const raw of declared) {
+      const rel = raw.trim().replace(/\\/g, '/')
+      if (path.isAbsolute(rel) || rel.split('/').includes('..')) {
+        throw new Error('plume.providers 必须是包内相对路径：' + raw)
+      }
+      const abs = path.join(dir, rel)
+      if (!(await exists(abs))) throw new Error('plume.providers 声明的文件不存在：' + rel + '（插件 ' + path.basename(dir) + '）')
+      sourceFiles.push({ rel, abs })
+    }
+  } else {
+    const providersDir = path.join(dir, 'providers')
+    if (!(await exists(providersDir))) return []
+    for (const f of (await readdir(providersDir)).sort()) {
+      if (!f.endsWith('.js') || f.startsWith('_') || f.startsWith('.')) continue
+      sourceFiles.push({ rel: 'providers/' + f, abs: path.join(providersDir, f) })
+    }
+  }
+  const copied = []
+  for (const { rel, abs } of sourceFiles) {
+    const outRel = 'providers/' + path.basename(abs)
+    await copyKeepingDirs(abs, path.join(targetDir, outRel))
+    copied.push(outRel)
+  }
+  return copied
 }
 
 /**

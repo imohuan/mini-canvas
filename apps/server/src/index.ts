@@ -62,6 +62,8 @@ export { historyRoutes } from './routes/history.js'
 export { mcpRoutes } from './routes/mcp.js'
 export { ProviderRegistry } from './providers/registry.js'
 export { loadProvidersFromDir, DEFAULT_PROVIDERS_DIR } from './providers/load.js'
+export { loadProvidersFromSources, readProviderIdFromText, declaredPluginProviders } from './providers/load.js'
+export type { ProviderOrigin, ProviderSourceInfo, ProviderSourcesResult } from './providers/load.js'
 export { providerDirSignature, watchProviders } from './providers/watch.js'
 export type { ProviderWatcher } from './providers/watch.js'
 export type {

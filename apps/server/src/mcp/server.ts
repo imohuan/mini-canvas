@@ -18,6 +18,8 @@ import path from 'node:path'
 import type { CanvasDocument } from './canvasDoc.js'
 import type { ProviderRegistry } from '../providers/registry.js'
 import type { TaskManager } from '../tasks/taskManager.js'
+import type { ActionDef } from '../providers/types.js'
+import { computeActionLabels, actionTextInputOf } from '../routes/actionLabels.js'
 import { DEFAULT_CANVAS_ID } from '../store/canvasPaths.js'
 import { kindOfMime, mimeFromName } from '../store/mime.js'
 import {
@@ -80,6 +82,69 @@ export interface CanvasResourceRef {
 }
 
 /**
+ * 给 AI 看的平台只读视图。
+ *
+ * **绝不带密钥**：配置项只给「有没有值」，值本身由宿主在生成这个视图时丢掉。
+ */
+export interface ProviderReadonlyView {
+  id: string
+  title?: string
+  description?: string
+  origin: 'user' | 'plugin' | 'builtin'
+  owner?: { kind: 'plugin'; id: string; title?: string }
+  enabled: boolean
+  deletable: boolean
+  configFields: Array<{
+    key: string
+    label?: string
+    description?: string
+    type: string
+    required?: boolean
+    /** 这个字段有没有填值（secret 也只看这个） */
+    hasValue: boolean
+  }>
+  accounts: Array<{ id: string; name?: string; default?: boolean; filledFields: string[] }>
+  models: Array<{
+    id: string
+    title: string
+    description?: string
+    nodeTypes: string[]
+    enabled: boolean
+  }>
+}
+
+/** 参数当前显示文案（与前端一致：有 options 用 label，否则原样） */
+function paramLabelsOf(action: ActionDef, values?: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const p of action.fields ?? []) {
+    const v = values?.[p.key]
+    if (v === undefined || v === null || v === '') continue
+    const opt = p.options?.find((o) => String(o.value) === String(v))
+    out[p.key] = opt ? opt.label : String(v)
+  }
+  return out
+}
+
+/** 参数摘要（与底栏一致：只显示改过默认值的；最多两个 + N） */
+function paramSummaryOf(action: ActionDef, values?: Record<string, unknown>): string {
+  const rows = action.fields ?? []
+  if (rows.length === 0) return ''
+  const changed: string[] = []
+  for (const p of rows) {
+    const v = values?.[p.key]
+    if (v === undefined || v === null || v === '') continue
+    if (p.default !== undefined && String(p.default) === String(v)) continue
+    const label = paramLabelsOf(action, values)[p.key]
+    if (!label) continue
+    const name = (p.label ?? '').trim()
+    changed.push((p.options?.length ?? 0) > 0 || !name ? label : name + ' ' + label)
+  }
+  if (changed.length === 0) return '参数'
+  if (changed.length <= 2) return changed.join(' · ')
+  return changed.slice(0, 2).join(' · ') + ' +' + (changed.length - 2)
+}
+
+/**
  * 从目标节点的**入边**收集参考素材（纯函数，可单测）。
  *
  * 语义与底栏一致：「连进来的就算素材」。provider 的参考图只认 `input.resources`，
@@ -106,11 +171,10 @@ export function collectReferenceResources(
     // 文本节点给 'text'（与底栏同一套词表）：provider 的 textBlocks 只认它，
     // 给 'other' 会让参考文本被当成「平台不收」静默丢掉。
     const kind = n.type === 'video' ? 'video' : n.type === 'audio' ? 'audio' : n.type === 'image' ? 'image' : 'text'
-    // 媒体地址：优先读显式字段（imageUrl 等）；没有再回退用 resourceId 拼同源地址。
-    // 很多媒体节点持久化时只写了 resourceId（没有 imageUrl），若只认 imageUrl 会丢参考图
-    // （影响所有这类节点当上游的参考图场景，不只在 ffmpeg provider）。
+    // 媒体地址统一 `data.url`（用户 2026-12-02）；没有地址时回退用 resourceId 拼同源地址。
+    // 很多媒体节点持久化时只写了 resourceId，只认地址会丢参考图（不只影响 ffmpeg provider）。
     const url =
-      [d.imageUrl, d.videoUrl, d.audioUrl].find((u): u is string => typeof u === 'string' && !!u) ??
+      (typeof d.url === 'string' && d.url ? d.url : undefined) ??
       (typeof d.resourceId === 'string' && d.resourceId
         ? toResourceUrl(canvasId, d.resourceId.replace(/^[^/]+\//, ''))
         : undefined)
@@ -141,6 +205,8 @@ export const TOOL_LIST: McpTool[] = [
   { name: 'canvas_batch_nodes', description: '节点批量增删改（add/delete/update 合并一次执行）' },
   { name: 'canvas_batch_edges', description: '连线增删改（只收节点 id；连线 id 自动生成）' },
   { name: 'generation_actions', description: '列出后台可用的生成动作（模型 + 要什么参数），AI 据此挑一个' },
+  { name: 'generation_providers', description: '列出平台（来源 / 是否启用 / 配置项是否填好 / 有哪些账号），只读、不返回密钥' },
+  { name: 'generation_quote', description: '按当前参数和素材估算这次生成的档位摘要与人民币价格（只读、不扣费）' },
   { name: 'generation_create', description: '提交一次生成任务（不开页面也能干活）；结果写回指定节点' },
   { name: 'generation_status', description: '查一次生成任务的状态与产物' },
 ]
@@ -174,17 +240,8 @@ function rejectLegacyEdgeFields(
   return null
 }
 
-/**
- * 媒体类型 → 该类型节点存地址的字段名。
- *
- * 与 canvas-data 的 MEDIA_URL_FIELDS_BY_TYPE 同口径（前端只认自己那一种字段，
- * 写错了节点就是一片空白）。改名/加类型时两边要一起改。
- */
-const MEDIA_URL_FIELD_BY_TYPE: Record<'image' | 'video' | 'audio', string> = {
-  image: 'imageUrl',
-  video: 'videoUrl',
-  audio: 'audioUrl',
-}
+/** 媒体地址字段（用户 2026-12-02：任何媒体类型都只写 `url`） */
+const MEDIA_URL_FIELD = 'url'
 
 /** 媒体类型 → 原文件名落点（展示用；缺省就不写） */
 const MEDIA_NAME_FIELD_BY_TYPE: Record<'image' | 'video' | 'audio', string> = {
@@ -223,6 +280,13 @@ export function createCanvasMcpServer(
    * 不传就不落盘，只回 base64。
    */
   agentFilesDir?: (canvasId: string) => string | undefined,
+  /**
+   * 平台只读视图（Agent 的 `generation_providers` 用）。
+   *
+   * 由宿主注入：这里不该知道「配置存在哪个 JSON、密钥怎么掩码」。宿主只交出**已经脱敏**的
+   * 平台清单（配置项只说明「有没有填」），MCP 层负责拼成 AI 好读的形状。
+   */
+  providerView?: () => Promise<ProviderReadonlyView[]> | ProviderReadonlyView[],
 ): McpServer {
   const server = new McpServer({ name: 'plume-canvas', version: '0.0.0' })
   const toText = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] })
@@ -264,7 +328,7 @@ export function createCanvasMcpServer(
   /** 从节点 data 里找它指向的画布资源名（媒体字段 / 产物字段都认） */
   function resourceNameOfNode(canvasId: string, node: { data?: Record<string, unknown> }): string | undefined {
     const d = node.data ?? {}
-    for (const key of ['imageUrl', 'videoUrl', 'audioUrl', 'uiOutputUrl', 'posterUrl', 'thumbUrl', 'maskUrl']) {
+    for (const key of ['url']) {
       const v = d[key]
       if (typeof v !== 'string' || !v) continue
       const name = parseResourceNameFromUrl(v, canvasId)
@@ -408,7 +472,7 @@ export function createCanvasMcpServer(
 
   server.tool(
     'resource_upload',
-    '把资源字节交给服务器存储，返回**同源 URL**（`/api/canvases/<画布>/resources/<哈希>`，可直接写进节点 data 的 imageUrl 等字段）。' +
+    '把资源字节交给服务器存储，返回**同源 URL**（`/api/canvases/<画布>/resources/<哈希>`，可直接写进节点 data.url）。' +
       '来源四选一：path(服务器本机路径) / url(http(s) 链接) / dataUrl / base64+mime。' +
       '返回里的 url 就是那个地址，浏览器直接就能请求。' +
       '同内容只存一份（按内容哈希），重复上传会返回同一个地址',
@@ -484,7 +548,7 @@ export function createCanvasMcpServer(
         if (!name) {
           return toText({
             ok: false,
-            error: '节点 ' + nodeId + ' 上没有指向本画布资源的字段（imageUrl / videoUrl / audioUrl / uiOutputUrl / resourceId 都是空的或不在本画布）',
+            error: '节点 ' + nodeId + ' 上没有指向本画布资源的字段（url / resourceId 都是空的或不在本画布）',
           })
         }
       } else {
@@ -579,7 +643,7 @@ export function createCanvasMcpServer(
     '一步往画布放一份媒体：先把字节存成画布资源，再建一个对应类型的节点指向它。' +
       '省掉"先 upload 再 batch_nodes 建节点"两次往返 —— AI 说"放个东西进画布"通常就是这个意图。' +
       'type 决定建什么节点：image（默认）/ video / audio；各自的地址写进该类型的媒体字段' +
-      '（imageUrl / videoUrl / audioUrl）。' +
+      '（data.url）。' +
       '来源同样是 path / url / dataUrl / base64 四选一。返回新节点 id 与资源地址（同源 URL）',
     {
       ...sourceSchema,
@@ -606,11 +670,9 @@ export function createCanvasMcpServer(
         // 节点里写**同源 URL**（/api/canvases/<画布>/resources/<哈希>）：
         // 节点里存的东西就该是浏览器/下游能直接请求的地址。
         //
-        // 字段名按类型走（与 canvas-data 的 MEDIA_URL_FIELDS_BY_TYPE 同口径）：
-        // 写错了节点会渲染成空白 —— 前端只认自己那一种字段。
-        const urlField = MEDIA_URL_FIELD_BY_TYPE[nodeType]
+        // 媒体地址统一写 `data.url`（所有节点类型共用）：写错字段节点会渲染成空白。
         const nameField = MEDIA_NAME_FIELD_BY_TYPE[nodeType]
-        const data: Record<string, unknown> = { ...(args.data ?? {}), [urlField]: stored.url }
+        const data: Record<string, unknown> = { ...(args.data ?? {}), [MEDIA_URL_FIELD]: stored.url }
         if (src.fileName) data[nameField] = src.fileName
         if (args.label) data.label = args.label
         const r = await picked.doc.batchNodes({
@@ -744,18 +806,107 @@ export function createCanvasMcpServer(
   // 这三个工具的存在理由：**用户不打开页面时，AI 也得能下单**。
   // 没有它们，"把生成交给后台"这条承诺就只剩"页面开着的时候"成立。
   // 后台跑任务、写节点、记历史整套都在 TaskManager 里，这里只是给它开个 MCP 口。
-  if (registry && tasks) {
+  if (registry) {
     server.tool(
       'generation_actions',
       '列出后台可用的生成动作（有哪些模型、要什么参数）。AI 先看这个，再挑一个 actionId 下单',
       {},
-      async () => toText({ ok: true, actions: registry.listActions() }),
+      async () => {
+        /**
+         * 带上平台信息与「关掉的模型」过滤（用户 2026-12-03）。
+         *
+         * 为什么不能只回 registry.listActions()：底栏拿到的清单是**过滤过**的
+         * （停用平台 / 关掉模型都不下发），AI 却能看到全部 —— 它挑一个用户关掉的模型
+         * 下单，必然失败，而且报错只说「未找到动作」，看不出是开关问题。
+         */
+        const providers = new Map<string, ProviderReadonlyView>()
+        try {
+          const rows = (await providerView?.()) ?? []
+          for (const r of rows) providers.set(r.id, r)
+        } catch {
+          /* 平台视图拿不到不该挡「看模型」：动作清单照样给 */
+        }
+        const actions = registry.listActions().flatMap((a: ActionDef) => {
+          const provider = registry.providerOf(a.id)
+          const view = provider ? providers.get(provider.id) : undefined
+          if (view && view.enabled === false) return []
+          const model = view?.models.find((m) => m.id === a.id)
+          if (model && model.enabled === false) return []
+          return [
+            {
+              ...a,
+              providerId: provider?.id ?? '',
+              providerTitle: provider?.title ?? provider?.id ?? '',
+              ...(view ? { providerEnabled: view.enabled, providerOrigin: view.origin } : {}),
+            },
+          ]
+        })
+        return toText({ ok: true, actions })
+      },
     )
 
     server.tool(
+      'generation_providers',
+      '列出后台的平台：来源（数据目录 / 插件自带 / 随包自带）、是否启用、需要哪些配置项、' +
+        '哪些填好了、有几个账号、平台下有哪些模型和它们的开关状态。只读；密钥一律不返回。' +
+        '用户问「这个平台配好了吗 / 我有哪些平台 / 哪个模型能用」时用它',
+      {
+        providerId: z.string().optional().describe('只看某个平台（省略 = 全部）'),
+        includeDisabled: z.boolean().optional().describe('是否连停用的平台一起列（缺省 true）'),
+      },
+      async (args) => {
+        try {
+          const rows = (await providerView?.()) ?? []
+          const filtered = rows
+            .filter((r) => !args.providerId || r.id === args.providerId)
+            .filter((r) => args.includeDisabled !== false || r.enabled)
+          return toText({ ok: true, providers: filtered })
+        } catch (err) {
+          return toText({ ok: false, error: err instanceof Error ? err.message : String(err) })
+        }
+      },
+    )
+
+    server.tool(
+      'generation_quote',
+      '估算这次生成的档位摘要与价格：传 actionId + 当前参数值（键 = generation_actions 里的 fields.key）' +
+        ' + 本地的素材数量 / 地址。返回 selectLabel（下拉标题，如「5s · 1080p」）与 sendLabel（如「¥0.65」）。' +
+        '只读、不扣费；生成前想告诉用户「将花多少钱」时用它',
+      {
+        actionId: z.string().describe('动作 id，从 generation_actions 里挑'),
+        values: z.record(z.unknown()).optional().describe('当前参数值（键 = 参数 key）'),
+        promptText: z.string().optional().describe('用户输入的提示词文字（按字数计价的音频模型要用）'),
+        resources: z
+          .object({ image: z.number().optional(), video: z.number().optional(), audio: z.number().optional(), text: z.number().optional() })
+          .optional()
+          .describe('参考素材条数'),
+      },
+      async (args) => {
+        const action = registry.getAction(args.actionId)
+        if (!action) return toText({ ok: false, error: '未找到动作 ' + args.actionId })
+        const row = computeActionLabels(args.actionId, action, actionTextInputOf({
+          actionId: args.actionId,
+          values: args.values,
+          labels: paramLabelsOf(action, args.values),
+          summary: paramSummaryOf(action, args.values),
+          ...(args.promptText ? { promptText: args.promptText } : {}),
+          resources: args.resources ?? {},
+        }))
+        return toText({
+          ok: true,
+          actionId: args.actionId,
+          title: action.title,
+          selectLabel: row.selectLabel ?? null,
+          sendLabel: row.sendLabel ?? null,
+          note: row.sendLabel ? undefined : '这个模型没有声明价格（provider 没写 sendLabel）',
+        })
+      },
+    )
+
+    if (tasks) server.tool(
       'generation_create',
       '提交一次生成任务。立即返回 jobId；进度与产物由后台写回目标节点（data.runState），' +
-        '产物也会自动写进节点的媒体字段（图片 imageUrl / 音频 audioUrl / 视频 videoUrl），无需再手动搬运。' +
+        '产物也会自动写进节点的媒体字段（data.url），无需再手动搬运。' +
         '参数：canvasId（用户那张画布）、actionId（从 generation_actions 拿）、nodeId（结果写回哪个节点，**必须已存在**）、' +
         'prompt（提示词）、values（动作声明的参数）。' +
         '**参考图**：把参考图节点用 canvas_batch_edges 连到目标节点（source=参考图节点, target=目标节点），' +
@@ -811,7 +962,7 @@ export function createCanvasMcpServer(
       },
     )
 
-    server.tool(
+    if (tasks) server.tool(
       'generation_status',
       '查一次生成任务的状态与产物（AI 提交后可以隔一会儿问一次）',
       { jobId: z.string().describe('generation_create 返回的 jobId') },

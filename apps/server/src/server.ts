@@ -25,6 +25,7 @@ import { createNpmClient } from './npm/npmClient.js'
 import { resolvePluginRoots } from './plugins/pluginRoots.js'
 import { fileURLToPath } from 'node:url'
 import { mcpRoutes } from './routes/mcp.js'
+import type { ProviderReadonlyView } from './mcp/server.js'
 import { createServerFramework } from './serverFramework/index.js'
 import { BUILTIN_PLUGINS } from './plugins/builtin/routes.js'
 import { PluginPresence } from './plugins/pluginPresence.js'
@@ -38,13 +39,21 @@ import { CanvasDocumentPool } from './mcp/canvasDocPool.js'
 import { TOOL_LIST } from './mcp/server.js'
 import { ProviderRegistry } from './providers/registry.js'
 import type { Provider } from './providers/types.js'
-import { loadProvidersFromDir, seedDefaultProviders, DEFAULT_PROVIDERS_DIR } from './providers/load.js'
+import {
+  loadProvidersFromSources,
+  DEFAULT_PROVIDERS_DIR,
+  type ProviderSourceInfo,
+} from './providers/load.js'
 import { watchProviders, type ProviderWatcher } from './providers/watch.js'
 import {
   readProviderConfig,
   writeProviderConfig,
   isSafeFileName,
   platformOfKey as providerIdOfKey,
+  platformOfKey,
+  splitArrayKey,
+  fieldOfKey,
+  accountsForPlatform,
   type ProviderConfigFile,
 } from './providers/configStore.js'
 import { HistoryStore } from './tasks/history.js'
@@ -229,12 +238,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   const providersDir = path.resolve(opts.providersDir ?? path.join(dataDir, DEFAULT_PROVIDERS_DIR))
   const providerConfigFile = path.join(dataDir, 'providers-config.json')
   const providerConfig: ProviderConfigFile = await readProviderConfig(providerConfigFile)
-  const seeded = await seedDefaultProviders(path.join(PACKAGE_ROOT, 'providers'), providersDir, {
-    skip: providerConfig.deletedFiles,
-  })
-  if (seeded.length > 0) {
-    console.log('[cloud-server] 已铺入默认 provider：' + seeded.join(', '))
-  }
+  /**
+   * 随包自带的平台（apps/server/providers）**不再复制**进数据根（用户 2026-12-03）：
+   * 它就住在安装目录里，作为「内置来源」直接加载。数据目录只放用户自己放的平台，
+   * 这样「哪些是自带的、哪些是我的」一眼能分清，也不会出现「删了重启又回来」。
+   */
+  const builtinProvidersDir = path.join(PACKAGE_ROOT, 'providers')
   const registry = new ProviderRegistry()
   /**
    * 内置 agent-chat 平台：首次启动装一次，之后每次 reload 也要补一份。
@@ -246,7 +255,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       loadSdk: () => agentServices().loadSdk(),
       onError: (message, err) => console.warn(message, err),
     })
-  const scanned = await loadProvidersFromDir(providersDir, { config: providerConfig })
+  const scanned = await loadProvidersFromSources({
+    userDir: providersDir,
+    pluginRoots,
+    builtinDir: builtinProvidersDir,
+    config: providerConfig,
+  })
   registry.load(scanned.providers)
   // Agent 对话（任务化）：**懒取** Agent 服务 —— 这里（第 159 行）比 assembleAgentServices
   // （第 303 行）早，直接 agentServices() 会把 agentBranch 这类「Agent 未装配」场景炸掉。
@@ -255,13 +269,111 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   if (agentEnabled) {
     registry.add(agentChatProvider())
   }
-  /** providerId → 文件名（管理路由据此定位文件；同 id 多文件时后装载者胜） */
-  const providerFileOf = new Map<string, string>()
-  for (let i = 0; i < scanned.providers.length; i++) {
-    providerFileOf.set(scanned.providers[i]!.id, scanned.files[i] ?? '')
-  }
+  /** providerId → 来源信息（管理路由据此显示来源、判断能不能删） */
+  const sourceOf = new Map<string, ProviderSourceInfo>()
+  for (const s of scanned.sources) sourceOf.set(s.id, s)
+  /** 被停用的来源（不装载；管理页仍要列出来） */
+  let scannedDisabled: ProviderSourceInfo[] = [...scanned.disabledSources]
   for (const f of scanned.failures) {
     console.warn('[cloud-server] provider 加载失败 ' + f.file + '：' + f.error)
+  }
+  for (const c of scanned.conflicts) {
+    console.warn(
+      '[cloud-server] provider id 冲突，已跳过 ' + c.origin + ' 来源的 ' + c.file +
+        '（id ' + c.id + '；保留 ' + c.kept + ' 来源）',
+    )
+  }
+
+  /**
+   * 文件名 → 平台 id（停用 / 删除接口仍按文件名传，落到配置时按 id 记）。
+   *
+   * 先查当前装载到的来源；查不到（已停用、或已被删）再看配置里的平台快照与
+   * 历史「文件名 = id」约定。宁可多问一次也别把两个来源的同名文件一起关掉。
+   */
+  function platformIdOfFile(file: string): string {
+    const live = [...sourceOf.values()].find((s) => s.file === file)
+    if (live) return live.id
+    const disabled = scannedDisabled.find((s) => s.file === file)
+    if (disabled) return disabled.id
+    const legacyPid = file.replace(/\.js$/, '')
+    return legacyPid
+  }
+
+  /**
+   * 平台只读视图（给 Agent）：配置项只说「有没有填」，账号只说「填了哪几个字段」。
+   *
+   * 这里**故意**不返回任何值 —— 连掩码都不给。AI 不需要看 `sk-1…7890`，
+   * 只需要知道「这个平台还差一个密钥」。模型开关也在这里给，`generation_actions` 据此过滤。
+   */
+  async function buildProviderReadonlyView(): Promise<ProviderReadonlyView[]> {
+    const cfg = await readProviderConfig(providerConfigFile)
+    const keyConfig = cfg.config ?? {}
+    const meta = cfg.platforms ?? {}
+    const disabledModels = cfg.disabledModels ?? {}
+    const out: ProviderReadonlyView[] = []
+    for (const p of registry.listProviders()) {
+      const src = sourceOf.get(p.id)
+      const fields = p.config ?? []
+      const platformValues: Record<string, string | number | boolean> = {}
+      for (const [k, v] of Object.entries(keyConfig)) {
+        if (platformOfKey(k) !== p.id) continue
+        if (splitArrayKey(k).index !== undefined) continue
+        platformValues[fieldOfKey(k)] = v
+      }
+      const accounts = accountsForPlatform(keyConfig, meta[p.id], p.id)
+      out.push({
+        id: p.id,
+        ...(p.title ? { title: p.title } : {}),
+        ...(p.description ? { description: p.description } : {}),
+        origin: src?.origin ?? 'user',
+        ...(src?.owner ? { owner: src.owner } : {}),
+        enabled: true,
+        deletable: src?.deletable ?? false,
+        configFields: fields.map((f) => ({
+          key: f.key,
+          ...(f.label ? { label: f.label } : {}),
+          ...(f.description ? { description: f.description } : {}),
+          type: f.type,
+          required: f.type === 'secret' || f.key === 'apiKey' || f.key === 'baseUrl',
+          hasValue:
+            (platformValues[f.key] !== undefined && platformValues[f.key] !== '') ||
+            accounts.some((a: { values: Record<string, unknown> }) => a.values[f.key] !== undefined && a.values[f.key] !== ''),
+        })),
+        accounts: accounts.map((a: { id: string; name?: string; default?: boolean; values: Record<string, unknown> }) => ({
+          id: a.id,
+          ...(a.name ? { name: a.name } : {}),
+          ...(a.default ? { default: true } : {}),
+          filledFields: fields
+            .map((f) => f.key)
+            .filter((k) => a.values[k] !== undefined && a.values[k] !== ''),
+        })),
+        models: p.actions.map((a) => ({
+          id: a.id,
+          title: a.title,
+          ...(a.description ? { description: a.description } : {}),
+          nodeTypes: a.nodeTypes ?? [],
+          enabled: !(disabledModels[p.id] ?? []).includes(a.id),
+        })),
+      })
+    }
+    /** 停用的平台也要让 AI 看见（否则它会以为「没有这个平台」，而不是「被关了」） */
+    for (const s of scannedDisabled) {
+      if (out.some((r) => r.id === s.id && r.origin === s.origin)) continue
+      const snap = meta[s.id]
+      out.push({
+        id: s.id,
+        ...(snap?.title ? { title: snap.title } : {}),
+        ...(snap?.description ? { description: snap.description } : {}),
+        origin: s.origin,
+        ...(s.owner ? { owner: s.owner } : {}),
+        enabled: false,
+        deletable: s.origin === 'user',
+        configFields: [],
+        accounts: [],
+        models: [],
+      })
+    }
+    return out
   }
 
   // ==================== 任务与历史 ====================
@@ -313,6 +425,31 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     registry,
     history,
     providerCalls,
+    /**
+     * 下单前的开关检查：停用平台 / 关掉的模型一律拒绝（Agent 与脚本都可能绕过菜单）。
+     *
+     * 停用平台的动作已经不在 registry 里（装载时就跳过了），所以不能靠 providerOf 判断；
+     * 这里用「动作 id 的前缀 = 平台 id」的约定，再查停用表。
+     */
+    canRun: (actionId: string) => {
+      const pid = actionId.includes(':') ? actionId.slice(0, actionId.indexOf(':')) : ''
+      const provider = registry.providerOf(actionId)
+      const platformId = provider?.id ?? pid
+      const wasDisabled =
+        scannedDisabled.some((s) => s.id === platformId) ||
+        (providerConfig.disabledPlatforms ?? []).includes(platformId) ||
+        (providerConfig.disabledFiles ?? []).some((f) => f.replace(/\.js$/, '') === platformId)
+      if (platformId && wasDisabled) {
+        const title = provider?.title || providerConfig.platforms?.[platformId]?.title || platformId
+        return { error: '平台「' + title + '」已停用，去「设置 → 集成 → 平台」打开它' }
+      }
+      if (provider && (providerConfig.disabledModels?.[provider.id] ?? []).includes(actionId)) {
+        return {
+          error: '模型「' + (registry.getAction(actionId)?.title || actionId) + '」已关闭，去「设置 → 集成 → 平台」打开它',
+        }
+      }
+      return { ok: true as const }
+    },
     /**
      * 生成成功 → 把产物登记进**资产目录**（用户口径：资产 = 所有生成过的产物）。
      *
@@ -911,6 +1048,17 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     host.ctx.on(PLUGIN_CATALOG_CHANGED, () => {
       nodeTypeLabelsAt = 0
       void refreshNodeTypeLabels()
+      /**
+       * 插件装卸还会改变「它自带的平台」（用户 2026-12-03）：装完立刻多出平台、卸完立刻少掉，
+       * 不能等下一次手动 reload。这里顺带重扫，并把变更广播给前端。
+       * 失败只记日志 —— 平台刷新坏了不该让插件装卸本身返错。
+       */
+      void reloadProviders()
+        .then((r) => {
+          console.log('[cloud-server] 插件变动后重扫平台，动作清单更新为 ' + r.count + ' 项')
+          return broadcastProvidersChanged()
+        })
+        .catch((err) => console.warn('[cloud-server] 插件变动后重扫平台失败：' + String(err)))
     })
   } catch {
     /* 内置路由没装（纯框架单测）：没有装卸事件，缓存按 10 秒节流自行刷新 */
@@ -1080,6 +1228,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         // Agent 的按画布工作目录：`canvas_resource_fetch` 取回字节后落一份到这里，
         // 因为 Agent 的文件类工具出不去自己的工作目录（画布 resources/ 是兄弟目录）。
         (canvasId) => path.join(dataDir, 'canvases', canvasId, 'agent', 'workspace', '_resources'),
+        // 平台只读视图（Agent 的 generation_providers）：只给配置项**有没有填**，密钥不出宿主。
+        async (): Promise<ProviderReadonlyView[]> => buildProviderReadonlyView(),
       ),
     )
   }
@@ -1136,22 +1286,27 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   async function reloadProviders(): Promise<{ count: number; version: number }> {
     const config = await readProviderConfig(providerConfigFile)
     providerConfig.disabledFiles = config.disabledFiles
+    providerConfig.disabledPlatforms = config.disabledPlatforms
     providerConfig.deletedFiles = config.deletedFiles
     providerConfig.files = config.files
     providerConfig.config = config.config
     providerConfig.platforms = config.platforms
     providerConfig.defaults = config.defaults
     providerConfig.disabledModels = config.disabledModels
-    const scanned = await loadProvidersFromDir(providersDir, { config })
+    const scanned = await loadProvidersFromSources({
+      userDir: providersDir,
+      pluginRoots,
+      builtinDir: builtinProvidersDir,
+      config,
+    })
     registry.replaceAll(scanned.providers)
     // replaceAll 会清空整张表（删掉的 provider 的动作为了不残留，必须清）——
     // 但内置的 agent-chat 不在目录里，清完必须补回来，否则「保存一次配置 / 改一次启停」
     // Agent 对话动作就从菜单里消失了（用户实测）。
     if (agentEnabled) registry.add(agentChatProvider())
-    providerFileOf.clear()
-    for (let i = 0; i < scanned.providers.length; i++) {
-      providerFileOf.set(scanned.providers[i]!.id, scanned.files[i] ?? '')
-    }
+    sourceOf.clear()
+    for (const s of scanned.sources) sourceOf.set(s.id, s)
+    scannedDisabled = [...scanned.disabledSources]
     for (const f of scanned.failures) {
       console.warn('[cloud-server] provider 加载失败 ' + f.file + '：' + f.error)
     }
@@ -1250,18 +1405,31 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       })
 
   host.ctx.inject('providerAdmin', {
-    /** providerId → 文件名（路由按 id 找文件；装载器每次重扫后现刷） */
-    fileOf: (id: string) => providerFileOf.get(id),
+    /** providerId → 来源（路由按 id 找文件 / 判断能不能删；装载器每次重扫后现刷） */
+    fileOf: (id: string) => sourceOf.get(id)?.file,
+    /** 来源明细（管理页显示「来自插件 xxx」「随包自带」） */
+    sourceOf: (id: string) => sourceOf.get(id),
+    /** 被停用的（不装载，但列表要能看到） */
+    disabledSources: () => scannedDisabled,
     /** 重扫 + 换清单（启停 / 删文件 / 改配置后调） */
     reload: reloadProviders,
-    /** 停用 / 恢复一个文件 */
+    /**
+     * 停用 / 恢复一个平台。
+     *
+     * 参数仍是文件名（界面与老调用方都按它传）——这里**先查到它现在是哪个平台 id**，
+     * 再按 id 记。为什么不能只记文件名：同一个文件名可能同时出现在数据目录和插件里，
+     * 按文件名停用会把另一个来源的平台一起关掉（用户 2026-12-03 的多来源口径）。
+     */
     async setDisabled(file: string, disabled: boolean): Promise<void> {
       if (!isSafeFileName(file)) throw new Error('非法文件名')
       const cfg = await readProviderConfig(providerConfigFile)
-      const set = new Set(cfg.disabledFiles)
-      if (disabled) set.add(file)
-      else set.delete(file)
-      cfg.disabledFiles = [...set]
+      const pid = platformIdOfFile(file)
+      const set = new Set(cfg.disabledPlatforms ?? [])
+      if (disabled) set.add(pid)
+      else set.delete(pid)
+      cfg.disabledPlatforms = [...set]
+      // 老的按文件名停用项一并清掉，避免「恢复后还是关着」
+      cfg.disabledFiles = cfg.disabledFiles.filter((f) => f !== file)
       await writeProviderConfig(providerConfigFile, cfg)
       await reloadProviders()
       await broadcastProvidersChanged()
@@ -1272,14 +1440,20 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
      */
     async deleteFile(file: string): Promise<boolean> {
       if (!isSafeFileName(file)) throw new Error('非法文件名')
+      /** 只删**数据目录**里的文件：插件自带与随包自带是别人发布的一部分，删掉下次就缺了 */
+      const hit =
+        [...sourceOf.values()].find((s) => s.file === file && s.origin === 'user') ??
+        scannedDisabled.find((s) => s.file === file && s.origin === 'user')
+      if (!hit) return false
       try {
-        await fs.access(path.join(providersDir, file))
+        await fs.access(hit.absPath)
       } catch {
         return false
       }
-      await fs.rm(path.join(providersDir, file), { force: true })
+      await fs.rm(hit.absPath, { force: true })
       const cfg = await readProviderConfig(providerConfigFile)
       if (!cfg.deletedFiles.includes(file)) cfg.deletedFiles.push(file)
+      cfg.disabledPlatforms = (cfg.disabledPlatforms ?? []).filter((id) => id !== hit.id)
       await writeProviderConfig(providerConfigFile, cfg)
       await reloadProviders()
       await broadcastProvidersChanged()
