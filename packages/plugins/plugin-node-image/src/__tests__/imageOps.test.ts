@@ -111,11 +111,11 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
       },
     } as typeof base.ops
     await uploadImage(ops, base.id, new File(['x'], 'photo.png', { type: 'image/png' }), fakeTransform())
-    expect(frames.map((f) => f.label)).toEqual(['上传中', '加载中', undefined])
+    expect(frames.map((f) => f.label)).toEqual(['上传中', '加载中'])
     expect(frames[0]!.uploadPhase).toBe('uploading')
     expect(frames[1]!.uploadPhase).toBe('loading')
-    /* 完成帧由 writeRuntime 的 done 状态收尾（成功写回后清掉遮罩） */
-    expect(base.nodeStore.getNode(base.id)!.data.runState).toBeUndefined()
+    /* 完成帧与作品字段一起提交（一次写回，不会出现“图有了、遮罩还在”） */
+    expect((base.nodeStore.getNode(base.id)!.data.runState as { status?: string }).status).toBe('done')
   })
   it('写 resourceId + 资源库地址 + 文件名 + 尺寸 + 字节数，全部进节点 data', async () => {
     const { nodeStore, ops, id } = boot()

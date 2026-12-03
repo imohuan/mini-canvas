@@ -28,6 +28,7 @@ import { cardSizePatch, readImageFitLimits, MIN_CARD_WIDTH, type ImageFitLimits 
 import { expandImage, isExpandEffective, type ExpandBitmapIO } from './imageExpand'
 import { renderMaskBlob, renderResultBlob, type PaintStroke } from './imagePaint'
 import { uploadRunState, failedRunState } from '@plume-canvas/canvas-data'
+import { isNodeRunning } from '@plume-canvas/canvas-data'
 
 /** “加载中”这一帧（裁剪结果还没落盘时） */
 function uploadingToLoading(label: string): Record<string, unknown> {
@@ -413,11 +414,20 @@ export async function uploadImage(
     patch.imageWidth = size.width
     patch.imageHeight = size.height
   }
-  // 尺寸与 data 同一次写回（一次撤销退干净）；size 拿不到时 writeImageData 会自动跳过尺寸
-  // 清掉上传态的 runState：否则“上传中”的遮罩会一直盖在已经成功的图上
-  /* 上传成功：用 updateNodeRuntime 把 runState 整块换掉，避免浅合并留下旧的“上传中” */
-  ctx.writeRuntime?.(nodeId, { runState: { status: 'done', progress: 100 } })
-  writeImageData(ctx, nodeId, { ...current, ...patch }, size?.width, size?.height)
+  /*
+   * 作品字段与“结束态”一起写（用户 2026-12-03：上传成功后加载遮罩没消失）。
+   * 以前是两次独立提交（先 writeRuntime(done)、再 write(data)）：中间只要有一次落盘失败，
+   * 就会出现“图已经有了、runState 还停在加载中”。现在合成一次提交，并带上 done 帧。
+   */
+  writeImageData(
+    ctx,
+    nodeId,
+    { ...current, ...patch, runState: { status: 'done', progress: 100 } },
+    size?.width,
+    size?.height,
+  )
+  /* 兜底：万一节点在写入期间被删/被后台覆盖，再把运行态单独收敛一次（无节点则静默） */
+  if (isNodeRunning(ctx.read(nodeId))) ctx.writeRuntime?.(nodeId, { runState: { status: 'done', progress: 100 } })
   return true
 }
 
