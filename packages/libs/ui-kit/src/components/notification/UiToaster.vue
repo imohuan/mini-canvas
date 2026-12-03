@@ -37,21 +37,51 @@ withDefaults(defineProps<ToasterProps>(), {
 [data-sonner-toast][data-styled='true'] [data-button]:first-of-type {
   margin-left: auto;
 }
-/* 更新通知（class: plume-notify）：标题与按钮同一行、按钮贴右；插件清单独占第二行（用户 2026-12-01） */
+/**
+ * 更新通知（class: plume-notify）：固定两行网格，任何文字长度都是同一种样子（用户 2026-12-02）。
+ *
+ * 原来用 flex-wrap：说明一长，右边的「已读 / 去更新」被挤到下一行，看起来像第二种 UI。
+ * 现在第一行固定是「图标 + 标题 + 按钮」，第二行整行放插件清单，按钮永远不会掉行。
+ */
 [data-sonner-toast][data-styled='true'].plume-notify {
-  align-items: flex-start;
-  flex-wrap: wrap;
-  row-gap: 6px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: start;
+  column-gap: 6px;
+  row-gap: 2px;
 }
+/* content 原本包着标题和清单；用 display: contents 让它们直接参与上面的网格 */
 [data-sonner-toast][data-styled='true'].plume-notify [data-content] {
-  flex: 1 1 auto;
-  min-width: 0;
+  display: contents;
 }
-[data-sonner-toast][data-styled='true'].plume-notify [data-button] {
-  margin-top: 0;
+[data-sonner-toast][data-styled='true'].plume-notify [data-title] {
+  grid-column: 2;
+  grid-row: 1;
+  padding-top: 3px;
+  line-height: 1.2;
+  align-self: start;
 }
 [data-sonner-toast][data-styled='true'].plume-notify [data-description] {
+  grid-column: 1 / -1;
+  grid-row: 2;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+[data-sonner-toast][data-styled='true'].plume-notify [data-button] {
+  margin-left: 0;
+  margin-top: 0;
+  align-self: start;
+}
+[data-sonner-toast][data-styled='true'].plume-notify [data-cancel] {
+  grid-column: 3;
+  grid-row: 1;
+}
+/* 没有 cancel（只有 action）时，action 自己也占第 3 列，别跳到最后 */
+[data-sonner-toast][data-styled='true'].plume-notify [data-action] {
+  grid-column: 4;
+  grid-row: 1;
+}
+[data-sonner-toast][data-styled='true'].plume-notify [data-action]:first-of-type {
+  grid-column: 3;
 }
 </style>

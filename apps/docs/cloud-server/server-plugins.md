@@ -203,6 +203,24 @@ flushRoutes()：注册场里已有 path             ↓ 卸载（POST /uninstall
 - **注册场是核心机制**：五种段里除了 store 直接落文件，其余都登记进内核注册场（路由 `server/route`、MCP 工具 `server/mcp-tool`、Agent 中间件 `server/agent-mw`）。注册场按插入序返回条目 —— 同 method + 同 path 时**先注册者优先**，先装的那个赢。
 - **启动顺序是硬约束**：插件必须在 `ctx.start()` 之前登记（路由代理 start 时一次性 flush）；运行期新装插件的路由靠 catch-all 兜底代理命中（详见热装篇）。
 
+## 插件自带平台（provider）
+
+插件可以在自己的目录里带平台，不用另写代码：
+
+```
+<插件目录>/
+├── package.json
+├── providers/my-platform.js   ← 与放数据目录里的 provider 同一种文件
+└── dist/
+```
+
+- 没写声明时，服务端扫 `<插件目录>/providers/*.js`；
+- 写了 `package.json` 的 `plume.providers: ['providers/a.js']`，就只扫列出的文件（包内相对路径，拒绝绝对路径与 `..`）；
+- 平台装插件就出现、卸插件就消失；在「设置 → 集成 → 平台」里标成「插件 · 插件名」，**不能删，但能开关、能配账号、能关模型**；
+- 发布 / 从 NPM 安装时，`providers/` 会跟着插件复制过去（见 `scripts/plugin-assets.mjs` 与 `routes/npmPlugins.ts`）。
+
+平台是文件、不是运行时上报：装载发生在插件代码执行之前，靠扫描才能先知道有哪些平台。
+
 ## 源码出处
 
 | 这篇里的说法 | 真实文件 | 真实行为 |

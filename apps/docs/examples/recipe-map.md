@@ -18,6 +18,7 @@
 | 我的插件要用别人的功能 | 案例 5 | `inject: ['名字']` 或 `ctx.tryGet` | `plugin-node-image` |
 | AI/节点面板能调我的生成能力 | [案例 6](/examples/register-tool) | `ctx.tools.register` | `plugin-tool-text-generation` |
 | 节点顶部/底部状态栏装按钮或换面板 | [案例 9](/examples/node-toolbar) | `registerMode` / `ctx.slots.register` | `plugin-node-image` / `plugin-demo-kit` |
+| 音频/视频顶栏加「分轨」「翻译」下拉（带二级菜单） | [音频分轨与翻译](/plugins/seed-audio-tools) | `ctx.slots.register('video.topToolbar', …)` | `plugin-seed-audio-tools` |
 | 节点/画面正在加载时显示统一的加载态 | [节点加载态](/plugins/theme-components/node-loading-state) | `useUiComponent('nodeLoadingState')` | `plugin-theme-canvas` / `plugin-node-video` |
 | 给节点加自定义状态层（排队中之类） | [节点加载态 · 注册自己的状态组件](/plugins/theme-components/node-loading-state) | `ctx.nodes.attach('*', { region: 'state:overlay', component })` | `plugin-theme-canvas` |
 | 工具栏下拉里嵌一块自定义面板（色板、宫格） | [下拉菜单](/plugins/theme-components/dropdown) | shadcn `DropdownMenuSub` 的默认插槽 | `plugin-image-grid-split` |
@@ -35,6 +36,8 @@
 | 写界面 / 补组件 / 弹通知 | [UI 开发](/plugins/ui-development) | `useUiComponent()` + `ctx.get('notify')` | `plugin-manager` |
 | 改完插件代码不刷新就看到效果 | [热重载](/plugins/hot-reload) | 跑 `pnpm watch`，产物报给 `/api/kv/config/plugin-watch:<名>` | `plugin-hot-reload` |
 | 把一整组节点存进资产库、之后拖回来还原 | [节点组](/plugins/parsed/node-ui/node-group) | `buildGroupPack` / `planGroupPlacement` / `ui.insertGroupPackFromUrl` | `apps/web/src/composables/groupPack.ts` |
+| 让插件自带一个生成平台（模型出现在底栏、装插件就出现） | [平台配置](/cloud-server/provider-settings) | 插件里放 `providers/*.js`，或 `plume.providers` 声明 | `apps/server/providers/web2api-image.js` |
+| 让 Agent 知道有哪些平台、参数、这次大概多少钱 | [Agent 插件](/cloud-server/bridge-agent) | MCP 的 `generation_providers` / `generation_quote` | `apps/server/src/mcp/server.ts` |
 
 ## 没找到你想做的？
 

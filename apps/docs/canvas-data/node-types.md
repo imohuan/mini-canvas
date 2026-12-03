@@ -143,7 +143,7 @@ ctx.nodes.register({
 | `valueField` | 非资源的普通值字段（如 `text`） |
 | `externalUrlField` | 仅“没有资源实体的外部地址”才用；不参与资源回收 |
 
-**三者恰好给一个**；注册时校验，给两个或不给会当场抛 `DataPortError`。下游通过 `upstream` 能力读取，不直接猜 `data.imageUrl`。
+**三者恰好给一个**；注册时校验，给两个或不给会当场抛 `DataPortError`。下游通过 `upstream` 能力读取，不直接猜 `data.url`。
 
 ### 十一个区域词（闭合词表）
 

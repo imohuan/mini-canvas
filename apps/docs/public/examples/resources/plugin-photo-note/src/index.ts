@@ -41,11 +41,11 @@ export function apply(ctx: Context) {
       // ③ put：字节进库，拿到持久引用
       const resourceId = await resources.put(blob, { kind: 'image' })
       // ④ resolve：引用换当前可显示地址
-      const imageUrl = await resources.resolve(resourceId)
+      const url = await resources.resolve(resourceId)
 
       const id = doc.createNode('photo-note', { x: arg.x ?? 120, y: arg.y ?? 120 }, {
         resourceId,
-        imageUrl,
+        url,
       })
       console.log('[photo-note] 已建节点 ' + id + '，引用 = ' + resourceId)
       return true

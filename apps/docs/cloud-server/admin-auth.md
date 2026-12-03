@@ -173,7 +173,7 @@ await CanvasUI.api('/api/canvas/nodes', {
 - `POST /api/canvases/<本画布>/resources?slot=<本节点>` —— 放行；
 - `POST /api/canvases/<本画布>/nodes`，body **只能**是
   `{ update: [{ id: '<本节点>', data: {…} }] }`，而 `data` 里的键只能是产物字段：
-  `uiOutputUrl` / `imageUrl` / `videoUrl` / `audioUrl` / `text`；
+  `url` / `outputType` / `resourceId` / `imageWidth` / `imageHeight` / `videoWidth` / `videoHeight` / `text`；
 - 写别的槽位、别的画布、改 `uiHtml` / `uiScripts`、`add` / `delete` 节点、
   调用其它受保护接口 —— 全部 403。
 

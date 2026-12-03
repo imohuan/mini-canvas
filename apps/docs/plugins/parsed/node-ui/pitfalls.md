@@ -35,7 +35,7 @@
 | 自动补声明只认 `name:` 写法 | 手册教的是 `CanvasUI.task("pixelize", …)`，这个写法扫不出来 → 声明空着 → 用户点「生成」403，而且看上去像登录问题 | 扫描要同时认 `CanvasUI.task("名字", …)`（2026-11-26 已修） |
 | `canvas_fn_call` 只给一个 id | 只给画布没节点 / 只给节点没画布 = 写错了，直接报错 | 两个都不给（落到 `fn-probe-default` 草稿画布只验脚本）或两个都给（产物写进那个节点的槽位） |
 | 界面里读上游图的像素 | `getImageData` 抛 SecurityError：沙箱是不透明源，图算跨源，画布被污染；加 `crossOrigin="anonymous"` 只会换成 CORS 失败 | 像素运算交给后台脚本（`ctx.file(url)` + node 解码）；界面只负责显示 |
-| 手写 `imageUrl` / `uiOutputUrl` 当产物 | 文件在、右边没端口、下游读不到；下次保存还会被清理 | 让产物走一次 `save`（界面 `CanvasUI.save` / 脚本 `ctx.save`），它会把槽位 + 五个字段一次写全 |
+| 手写 `url` 却没写 `outputType`，或用旧字段 `imageUrl` / `uiOutputUrl` | 文件在、右边没端口、下游读不到；旧字段也不会被读取 | 让产物走一次 `save`（界面 `CanvasUI.save` / 脚本 `ctx.save`），它会把槽位 + `url` / `outputType` / `resourceId` 一次写全 |
 | 脚本令牌没签 | `ctx.save` 报「需要登录：请在 cloud-client 的登录面板输入密码」—— 连像素运算都跑通了，只挂在保存 | 脚本子进程没有登录 cookie，**必须**由宿主签 `x-task-token`（绑定画布+节点）并传给 `runScript` |
 | 依赖声明没并进同一次写盘 | 界面照写、返回值正常，但**声明空着**（之后一点就 403） | 声明必须与 `uiHtml` **同一次写盘**交上去 |
 | 页面全屏时把 iframe 复制一份 | 复制等于重启活文档：正在输的内容丢、脚本重跑 | 把**原元素搬进** Teleport 浮层，并优先用 `moveBefore`（iframe 不重载）；没有这个 API 才退回 `appendChild`（2026-11-27，`nodeUiFullscreen.ts`） |

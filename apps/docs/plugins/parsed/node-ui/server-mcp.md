@@ -220,7 +220,7 @@
 
 几个要点：
 
-- `canvas_get` / `resource_list` 的输出**保持原样**，不多塞字段：节点里存的地址形态本来就各不相同（`imageUrl` / `uiOutputUrl` / 只有 `resourceId`），统一补一个路径反而容易给错。要路径就问上面这两个工具。
+- `canvas_get` / `resource_list` 的输出**保持原样**，不多塞字段：节点里存的地址形态本来就各不相同（有 `url` / 只有 `resourceId` / 只有 `text`），统一补一个路径反而容易给错。要路径就问上面这两个工具。
 - 路径由服务端现算，只认白名单资源名（内容哈希 / `slot-`），`../` 拼不出画布外。
 - `canvas_resource_fetch` 会把字节另存一份到 `<数据根>/canvases/<画布>/agent/workspace/_resources/`，
   因为 Agent 的文件类工具**受工作目录限制**，读不到兄弟目录 `resources/`。

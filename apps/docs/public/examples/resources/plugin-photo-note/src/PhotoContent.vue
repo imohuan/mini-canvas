@@ -15,8 +15,8 @@ const { ctx } = useCanvasRender()
 const busy = ref(false)
 const error = ref('')
 
-/** 节点里存的显示地址（临时地址，刷新后由宿主用 resourceId 重建） */
-const imageUrl = computed(() => (typeof props.data.imageUrl === 'string' ? props.data.imageUrl : ''))
+/** 节点里存的显示地址（统一字段 `url`，临时地址，刷新后由宿主用 resourceId 重建） */
+const imageUrl = computed(() => (typeof props.data.url === 'string' ? props.data.url : ''))
 /** 节点里存的持久引用（跨刷新活下来的那个） */
 const resourceId = computed(() => (typeof props.data.resourceId === 'string' ? props.data.resourceId : ''))
 
@@ -54,7 +54,7 @@ async function replaceImage() {
     const before = resourceId.value
     // ③ 一次写回：引用 + 地址一起落下（走 doc 唯一写入口 → 自动进撤销 + 自动落盘）
     doc.updateNode(props.id, {
-      data: { ...props.data, resourceId: nextRef, imageUrl: nextUrl, imageName: file.name },
+      data: { ...props.data, resourceId: nextRef, url: nextUrl, imageName: file.name },
     })
 
     // ④ 旧引用只在本节点用着，换完就没别人用了 → 顺手回收，别让它一直占内存。
