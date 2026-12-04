@@ -565,11 +565,36 @@ export async function uploadVideo(
    */
   const localUrl = transform.objectUrl(picked)
   if (localUrl) {
+    /*
+     * 关键：**先量本地文件**，让卡片当场就是这条视频的比例（用户 2026-12-04：
+     * 上传期间卡片上下多出黑边，因为拿不到宽高时卡片停在类型默认 480×320 = 3:2，
+     * 而画面是 16:9，contain 只好上下留黑）。
+     *
+     * 读的是本地 blob，几十毫秒；量不到（编码不支持）就退回默认尺寸，与改动前一致。
+     */
+    const localMeta = await transform.readMeta(localUrl).catch(() => null)
+    const localPatch =
+      localMeta && localMeta.width > 0 && localMeta.height > 0
+        ? { videoWidth: localMeta.width, videoHeight: localMeta.height }
+        : {}
+    const localSize =
+      localMeta && localMeta.width > 0 && localMeta.height > 0
+        ? videoCardSizePatch(localMeta.width, localMeta.height, ctx.fitLimits?.())?.size
+        : undefined
     ctx.writeRuntime?.(nodeId, {
       url: localUrl,
       ...(fileName ? { videoName: fileName } : {}),
+      ...localPatch,
       runState: uploadRunState('uploading', fileName),
     })
+    /*
+     * 尺寸走 measured：它是量出来的，不是用户动作（不占撤销栈）。
+     * 必须与上面的运行态分开写 —— 运行态是浅合并进 data，尺寸是 node.size。
+     */
+    if (localSize) {
+      const now = ctx.read(nodeId) ?? {}
+      ctx.writeMeasured?.(nodeId, { ...now, ...localPatch }, localSize)
+    }
   } else {
     ctx.writeRuntime?.(nodeId, { runState: uploadRunState('uploading', fileName) })
   }

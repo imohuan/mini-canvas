@@ -231,6 +231,7 @@ export async function uploadAudio(
    */
   const localUrl = transform.objectUrl(picked)
   if (localUrl) {
+    /* 先把本地地址写进去（当场可播），再量；量不到就照旧 */
     ops.writeRuntime(nodeId, {
       url: localUrl,
       ...(fileName ? { audioName: fileName } : {}),

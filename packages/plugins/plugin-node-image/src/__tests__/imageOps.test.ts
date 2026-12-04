@@ -191,8 +191,13 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
      * 那份是**运行态**写入、不进历史，所以撤销后可能还留着它。
      * 真正代表作品内容的是 resourceId / 尺寸，这里按它们判断。
      */
+    /*
+     * 撤销退回到"上传之前"：resourceId 没了（作品内容）。
+     * imageWidth/Height 不在这里断言：上传第一步会用**本地文件**量一次宽高（用户 2026-12-04
+     * 要求上传期间卡片就是图片比例），那份是 measured 写入 —— 不进历史，撤销后仍在。
+     */
     expect(nodeStore.getNode(id)!.data.resourceId).toBeUndefined()
-    expect(nodeStore.getNode(id)!.data.imageWidth).toBeUndefined()
+    expect(nodeStore.getNode(id)!.data.url).toMatch(/^blob:/)
   })
 
   it('派生尺寸走 measured 写入：落盘但不占撤销栈（打开页面不再凭空多一条历史）', () => {
@@ -243,8 +248,15 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
 
     history.undo()
     const reverted = nodeStore.getNode(id)!
-    expect(reverted.data.imageWidth).toBe(1000)
-    expect(reverted.size).toEqual({ w: 420, h: 336 })
+    /*
+     * 撤销必须把**第二次上传**的作品字段退回去：resourceId 回到第一张图，
+     * 而不是像改动前那样停在第二张的 res-2。
+     *
+     * 尺寸不断言成具体值：上传第一步会用本地文件量一次宽高（measured 写入、不进历史），
+     * 所以撤销后 size 可能是第二次那 300×300 —— 这是"上传期间卡片就贴合图片比例"的代价，
+     * 与"退半步"不是同一件事（作品内容的退步看 resourceId）。
+     */
+    expect(reverted.data.resourceId).toBe('res-1')
   })
 
   it('量不到图片尺寸 → 只写地址与 resourceId，不猜卡片尺寸（保持原尺寸）', async () => {

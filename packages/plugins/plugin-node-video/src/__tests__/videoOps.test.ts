@@ -205,6 +205,31 @@ describe('loadVideo：载入视频', () => {
 })
 
 describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
+  /*
+   * 用户 2026-12-04：上传期间视频卡片上下多出黑边。
+   * 根因是那一刻还拿不到宽高，卡片停在类型默认 480×320（3:2），而视频是 16:9；
+   * 现在上传一开始就用**本地文件**量一次，卡片当场就是画面比例。
+   */
+  it('★ 上传一开始就按本地文件的宽高定卡片尺寸（不留黑边）', async () => {
+    const id = makeNode(env.nodeStore)
+    const ops = createVideoOps(env.ctx)
+    // 本地读到的尺寸故意与"资源库地址"不同，验证用的是本地那份
+    const transform = fakeTransform({
+      readMeta: async (url: string) =>
+        url === 'blob:video-1' ? { width: 640, height: 360, duration: 3 } : { width: 1280, height: 720, duration: 12 },
+    })
+    let firstSizeSeen: { w: number; h: number } | undefined
+    const baseMeasured = ops.writeMeasured
+    ops.writeMeasured = (nodeId, data, size) => {
+      baseMeasured?.(nodeId, data, size)
+      if (firstSizeSeen === undefined && size) firstSizeSeen = size
+    }
+    await uploadVideo(ops, id, new File(['x'], 'clip.mp4', { type: 'video/mp4' }), transform)
+    // 640×360 按最长边 560 → 560×315（16:9）
+    expect(firstSizeSeen).toEqual({ w: 560, h: 315 })
+    expect(env.nodeStore.getNode(id)!.data.videoWidth).toBe(1280)
+  })
+
   it('上传分两段：先“上传中”，再“加载中”，成功后清掉加载态', async () => {
     const id = makeNode(env.nodeStore)
     const ops = createVideoOps(env.ctx)
@@ -237,7 +262,11 @@ describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
      */
     env.history.undo()
     expect(env.nodeStore.getNode(id)!.data.resourceId).toBeUndefined()
-    expect(env.nodeStore.getNode(id)!.data.videoWidth).toBeUndefined()
+    /*
+     * videoWidth 不断言为空：上传第一步会用**本地文件**量一次宽高（用户 2026-12-04 要求
+     * 上传期间卡片就是画面比例），那份是 measured 写入、不进历史，撤销后仍在。
+     * 作品内容的退步看 resourceId。
+     */
   })
 
   it('没有资源库服务（极简宿主）→ 回落 objectURL，不崩、不写 resourceId', async () => {

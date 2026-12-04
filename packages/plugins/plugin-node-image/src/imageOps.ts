@@ -24,7 +24,7 @@ import {
 import { loadDrawableSource, paintCanvasBlob, releaseDrawable } from './imageBitmap'
 import { describeImageMeta, downloadFileName } from './imageNodeData'
 import { placeAdjacent, toPixelRect, type Rect } from '@plume-canvas/canvas-render'
-import { cardSizePatch, readImageFitLimits, MIN_CARD_WIDTH, type ImageFitLimits } from './imageFit'
+import { cardSizePatch, measuredCardSizePatch, readImageFitLimits, MIN_CARD_WIDTH, type ImageFitLimits } from './imageFit'
 import { expandImage, isExpandEffective, type ExpandBitmapIO } from './imageExpand'
 import { renderMaskBlob, renderResultBlob, type PaintStroke } from './imagePaint'
 import { uploadRunState, failedRunState } from '@plume-canvas/canvas-data'
@@ -341,6 +341,20 @@ interface ImageData {
 }
 
 /**
+ * 本地图片文件 → 本次会话可用的 objectURL（上传/粘贴的"先显示本地资源"用它）。
+ * 非浏览器 / 环境不支持时返回空串，调用方退回"等资源库"的老路径。
+ */
+function localObjectUrl(file: Blob): string {
+  try {
+    return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
  * 写进节点 data 的图片来源字段（**唯一出口**）。
  *
  * 只写 `resourceId` 与显示地址 `url`（用户 2026-12-02 统一：不再有 imageUrl）。
@@ -414,10 +428,18 @@ export async function uploadImage(
    * 切成右上角小胶囊），上传完成再换成资源库的持久地址 + 真实尺寸。
    * blob: 地址只在本次会话有效，所以它只是**过渡显示**；落盘的主字段仍是 resourceId。
    */
-  const localUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-    ? URL.createObjectURL(file)
-    : ''
+  const localUrl = localObjectUrl(file)
   if (localUrl) {
+    /*
+     * 先量本地文件，让卡片当场就是这张图的比例（用户 2026-12-04：上传期间卡片上下/左右多出黑边，
+     * 根因是还拿不到宽高时卡片停在类型默认比例）。读本地 blob 是毫秒级；量不到就不写，退回老行为。
+     */
+    const localSize = await transform.readImageSize(localUrl).catch(() => null)
+    if (localSize && localSize.width > 0 && localSize.height > 0) {
+      const now = ctx.read(nodeId) ?? {}
+      const measured = measuredCardSizePatch(now, localSize.width, localSize.height, ctx.fitLimits?.(), null)
+      if (measured) ctx.writeMeasured?.(nodeId, { ...now, imageWidth: localSize.width, imageHeight: localSize.height }, measured.size)
+    }
     ctx.writeRuntime?.(nodeId, {
       url: localUrl,
       ...(fileName ? { imageName: fileName } : {}),
