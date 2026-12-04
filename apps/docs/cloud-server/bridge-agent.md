@@ -188,12 +188,31 @@ export class MyAgentApi {
 | `/api/agent/canvases/:id/sessions/…` | 会话：列表/新建/发送（SSE 流式）/队列/目标 |
 | `/api/agent/models`、`/models/default`、`/models/vision`、`/models/bulk` | 模型渠道管理（密钥掩码回显，明文不回传） |
 | `/api/agent/skills/`、`/skills/sources`、`/skills/import` | 技能扫描与导入 |
+| `/api/agent/skills/registry`、`/registry/refresh`、`/skills/install`、`/skills/status`、`/skills/bootstrap` | 技能清单、按 key 安装、启动任务 |
+| `/api/skills/refs` | 模型声明的技能引用（按平台 / 模型分组） |
 | `/api/agent/mcp`、`/mcp/probe` | MCP 服务配置与主动探测（连没连上、拿到哪些工具） |
 | `/api/agent/prompts`、`/system-prompt`、`/title-model` | 提示词与标题模型 |
 | `/api/agent/policy` | 审批规则（哪些工具要问用户） |
 | `/api/agent/config` | 全局配置读写 |
 
 ## Agent 怎么看平台、参数和价格
+
+### 技能怎么按需安装
+
+模型可以声明自己要用哪些技能（Provider 动作上的 `skillRefs`，或在说明里写 `[skill:key]`）。
+Agent 在 `generation_actions` 里看到 `skillRefs` 后：
+
+1. 调 `skill_ensure` 安装（传 key；幂等，装过直接返回目录）；
+2. 读返回目录里的 `SKILL.md`，按里面的说明做事。
+
+用户说「这次不需要技能」时可以跳过，不会强制安装。
+
+设置页的「技能」页能看到四块：技能清单（来源 / 上次检查 / 刷新）、启动任务、
+全部技能状态、模型引用的技能。真实文件只存一份在 `<数据根>/skills/<key>/`，
+挂给某个 Agent 时只写一个指路文件。
+
+内置两条技能（`seedance-2.0`、`awesome-seedance`）首次启动自动安装，之后以清单缓存为准；
+用户删掉启动任务后不会每次回来。
 
 Agent 画布自带三个**只读**的生成工具（走 `/mcp`，不用页面开着）：
 

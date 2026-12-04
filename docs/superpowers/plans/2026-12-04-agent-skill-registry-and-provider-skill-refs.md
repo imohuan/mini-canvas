@@ -1,6 +1,6 @@
 # Agent 技能库与 Provider 技能引用（实施计划）
 
-> 状态：**未实现**（2026-12-04 核对）。本文件保存原对话里的完整计划，代码进展以文末「当前实现对照」为准。
+> 状态：**已实现**（2026-12-04）。实现对照见文末，验证记录与遗留项也写在那里。
 > 原对话：Codex 任务 `01a23ed1-4a50-72e1-8193-6729422f7967`（「你的 Agent 插件里面它支持一些技能……」）。
 > 同类计划写法参照 [2026-11-20-npm-publish-and-auto-update.md](2026-11-20-npm-publish-and-auto-update.md)。
 
@@ -208,22 +208,37 @@ type SkillRef =
 - `local` 相对路径不作为 v1 的 Provider 引用方式；本地技能继续走现有“按目录导入”界面。
 - `npx skills` 固定在 `1.10.0`；Node 低于 22.20 或 npx 失败时自动使用内置下载器。
 
-## 当前实现对照（2026-12-04）
+## 当前实现对照（2026-12-04，已完成）
 
 | 计划项 | 现状 | 证据 |
 | --- | --- | --- |
-| 作者技能清单 schema / 示例 JSON | 未做 | 仓库里没有 `skills-registry*.json` |
-| 远程清单拉取、缓存、刷新 | 未做 | 没有 registry 相关代码或接口 |
+| 作者技能清单 schema / 示例 JSON | 已完成 | [skills-registry.schema.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.schema.json)、[skills-registry.example.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.example.json) |
+| 远程清单拉取、缓存、刷新 | 已完成 | [registry.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/registry.ts)：失败回退缓存，离线可用 |
 | 共享技能库 `.plume/skills/<key>/` | **部分做了**：目录存在，技能页能列出、挂载、删除 | [agentPaths.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/agentPaths.ts:127)、[configShared.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/configShared.ts:630) |
-| 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 未做 | 没有安装代码；`.plume/skills` 目前是空目录 |
-| 内置播种 seedance-2.0 / awesome-seedance | 未做 | 没有种子逻辑，磁盘上也没有这两个技能 |
-| `ctx.agent.skillBootstrap(task, opts)` | 未做 | 全仓库搜不到该名字；[agentPlugin.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/plugin/agentPlugin.ts:53) 只注册了 `ctx.inject('agent', service)` |
-| `agent-skill-bootstrap` 等 KV | 未做 | 没有对应 key |
-| `Provider.skillRefs` / `ActionDef.skillRefs` | 未做 | [types.ts](D:/Code/Git/mini-canvas/apps/server/src/providers/types.ts:127) 和 :300 都没有这个字段 |
-| `[skill:key]` 标记与 `skillHint` | 未做 | `generation_actions` 没有技能字段 |
-| MCP `skill_status` / `skill_ensure` | 未做 | [server.ts](D:/Code/Git/mini-canvas/apps/server/src/mcp/server.ts:207) 的工具表里没有 |
-| 设置页：清单状态 / 启动任务 / Provider 引用 | 未做 | [SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue:100) 只有共享库、候选导入、按目录导入 |
-| 新增接口 `/skills/registry`、`/skills/install`、`/skills/refs` | 未做 | [agent.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/routes/agent.ts:214) 现有路由里没有 |
+| 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 已完成 | [installer.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/installer.ts)：三种布局、大小/文件数限制、失败保留旧版本 |
+| 内置播种 seedance-2.0 / awesome-seedance | 已完成 | 真实启动实测：seedance 343 个文件、awesome-seedance 40 个文件 |
+| `ctx.agent.skillBootstrap(task, opts)` | 已完成 | [agentSkillBootstrap.ts](D:/Code/Git/mini-canvas/packages/engine/canvas-data/src/canvas/agentSkillBootstrap.ts)，随插件卸载按 owner 清理 |
+| `agent-skill-bootstrap` 等 KV | 已完成 | [bootstrap.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/bootstrap.ts) |
+| `Provider.skillRefs` / `ActionDef.skillRefs` | 已完成 | [types.ts](D:/Code/Git/mini-canvas/apps/server/src/providers/types.ts:141) 和 :321 |
+| `[skill:key]` 标记与 `skillHint` | 已完成 | [refs.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/refs.ts)，优先级与去重有单测 |
+| MCP `skill_status` / `skill_ensure` | 已完成 | [server.ts](D:/Code/Git/mini-canvas/apps/server/src/mcp/server.ts:827) |
+| 设置页：清单状态 / 启动任务 / Provider 引用 | 已完成 | [SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue)，Chrome 实测通过 |
+| 新增接口 `/skills/registry`、`/skills/install`、`/skills/refs` | 已完成 | [host.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/host.ts) |
+
+### 验证记录
+
+- 单测：`skills.test.ts` 18 个 + `skillsHost.test.ts` 5 个，全绿。
+- 真实服务：`pnpm -C apps/server dev` 启动后，两个内置技能从 GitHub 实际安装成功；
+  `/api/agent/skills/status`、`/api/agent/skills/bootstrap`、`/api/skills/refs` 返回正确。
+- Chrome：设置 → 智能助手 → 技能，看到技能清单（2 条）、两条启动任务、两条已装技能；
+  点「刷新」后清单检查时间更新。
+
+### 遗留
+
+- 远程作者清单仓库还没建，默认 URL 为空，目前只用内置两条。
+- `npx` 形式的技能引用暂未实现（会明确报错），GitHub 与 key 两种可用。
+- `apps/server` 完整测试套件里有几个与本功能无关的老失败（`agentChatTask` 等），
+  已用 `git stash` 对照确认改动前同样失败。
 
 已做的“共享技能库”与计划有一处差别：计划是整包复制进每个 Agent 的 `agent_state/skills/<key>/`；现在的实现是共享库只存一份，Agent 目录里放一个 `SKILL.md` 指路文件加 `link.json`，用 `read_file` 读真实内容。这是后续多 Agent 配置时改的口径。
 
