@@ -564,19 +564,28 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   /**
    * 共享技能库（用户口径 2026-12-04）：清单 + 安装器 + 启动任务。
    *
-   * 为什么建在 Agent 开关之前：Agent 插件启动时就要拿它的「安装 / 读 / 列」能力；
-   * 建得晚于 agentPorts，插件就只能看到一个未赋值的闭包。
-   * 技能是跨 Agent 的磁盘资产，归宿主；插件经端口 `skillLibrary` 使用。
+   * 延迟创建：Agent 插件在 host.start() 之后才装配，这里先用闭包占位；
+   * 真正建实例放在 Agent 端口装配前（同一段代码里顺序执行），
+   * 保证插件拿到的端口是已建好的对象，不会出现「用 before assign」。
    */
-  const skillsHost = createSkillsHost({
-    dataDir,
-    kv: kvStore,
-    providers: () => registry.listProviders(),
-    // 单测会反复建服务：联网拉清单 / 装种子会把用例拖超时（实测 5s 超时）。
-    // 生产启动才后台联网；测试里要验安装就走 install 接口显式触发。
-    ...(process.env.VITEST ? { offline: true } : {}),
-    log: (message, extra) => console.log('[skills] ' + message, extra ?? ''),
-  })
+  let skillsHost: ReturnType<typeof createSkillsHost> | undefined
+  const skillHostOf = (): ReturnType<typeof createSkillsHost> => {
+    if (!skillsHost) {
+      skillsHost = createSkillsHost({
+        dataDir,
+        kv: kvStore,
+        providers: () => registry.listProviders(),
+        // 单测会反复建服务：联网拉清单 / 装种子会把用例拖超时（实测 5s 超时）。
+        // 生产启动才后台联网；测试里要验安装就走 install 接口显式触发。
+        ...(process.env.VITEST ? { offline: true } : {}),
+        log: (message, extra) => console.log('[skills] ' + message, extra ?? ''),
+      })
+    }
+    return skillsHost
+  }
+  // 建实例并上架端口 / 路由（在 agentPorts 之前）
+  const skillsHostReady = skillHostOf()
+  host.ctx.inject('skillLibrary', skillsHostReady.port)
   /**
    * Agent 关闭时**一个对象都不建**。
    *
@@ -596,8 +605,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       runMiddleware: (turn: unknown) => runAgentMiddleware(host.ctx, turn as never),
       skillSources: opts.agentSkillSources,
       // 共享技能库（清单 / 安装 / 真实目录）与启动任务种子端口
-      skillLibrary: skillsHost.port,
-      skillBootstrap: skillsHost.bootstrapPort,
+      skillLibrary: skillsHostReady.port,
+      skillBootstrap: skillsHostReady.bootstrapPort,
       agentId: agentProfiles.activeId,
       agentProfiles: {
         list: () => agentProfiles.list(),
@@ -652,6 +661,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   // 服务组由插件装配（`host.start()` 之后才就绪），所以这里只登记**读口子**，
   // 真正绑定的时刻在下面的 ⑥ 段 —— 这里提前调用会撞「Agent 还没装配」。
   const app = host.app
+
+  // 技能库的路由（挂在 agentPorts 之前，顺序不影响 Hono 的匹配；必须在 start() 之前）
+  app.route('/', skillsHostReady.routes)
 
   // ---- 装配阶段（顺序即匹配优先级；全部必须在 start() 之前完成，Hono 首次 fetch 后冻结）----
   // ① 跨域：**必须最先**（实测：cors 后注册对已注册路由不生效）。
@@ -1045,13 +1057,6 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   host.ctx.inject('providerCalls', providerCalls)
 
   /**
-   * 共享技能库（用户口径 2026-12-04）：
-   * 清单 + 安装器 + 启动任务。技能是跨 Agent 的磁盘资产，所以归宿主；
-   * Agent 插件经端口 `skillLibrary` 使用，保持单文件产物不拖下载器。
-   */
-  host.ctx.inject('skillLibrary', skillsHost.port)
-  app.route('/', skillsHost.routes)
-  /**
    * 插件注册「启动后要装的技能」的端口（ctx.agent.skillBootstrap 的落点）。
    *
    * 复用同一份 KV 与任务类型；插件卸载时由画布能力层按 owner 清掉自己的条目。
@@ -1061,8 +1066,6 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     upsert: (task: AgentSkillBootstrapTask) => upsertBootstrapTask(kvStore, task),
     remove: (owner: string, id?: string) => removeBootstrapTasks(kvStore, owner, id),
   })
-  // 启动后后台跑一次：读缓存 → 拉清单 → 装启动任务。永不阻塞、永不抛。
-  void skillsHost.bootstrap().catch((err) => console.warn('[skills] 启动失败（不影响服务）', err))
   /**
    * 素材探测：token 计价的 provider 要量输入素材。只读本服务自己的字节（SSRF 边界不变）。
    * 在 TaskManager 之后注入：fetchSelfBytes 是闭包，真实端口在 listen 时才定。
@@ -1370,9 +1373,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         async (): Promise<ProviderReadonlyView[]> => buildProviderReadonlyView(),
         // 技能库：Agent 用 skill_status / skill_ensure 按需安装（用户口径 2026-12-04）
         {
-          list: () => skillsHost.port.list(),
-          read: (key: string) => skillsHost.port.read(key),
-          ensure: (ref: unknown) => skillsHost.port.ensure(ref as never),
+          list: () => skillsHostReady.port.list(),
+          read: (key: string) => skillsHostReady.port.read(key),
+          ensure: (ref: unknown) => skillsHostReady.port.ensure(ref as never),
         },
       ),
     )
@@ -1398,6 +1401,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       ),
     )
   })
+
 
   let server: ServerType | undefined
   const hostname = opts.hostname ?? '127.0.0.1'
@@ -1518,6 +1522,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         console.warn('[cloud-server] Agent 后台装配失败：' + (err instanceof Error ? err.message : String(err)))
       }
     }
+    // 插件装配完成后再启动技能库：这时插件注册的启动任务已经写进 KV，
+    // 内置种子也能按「第一次」口径落盘（用户删掉后不会每次回来）。
+    void skillsHostReady.bootstrap().catch((err) => console.warn('[skills] 启动失败（不影响服务）', err))
     if (agentServicesRef) {
       // 设置页要列「后台自动附加了哪些内容」——把注册场的读口子交给 config
       agentServices().config.setPromptSectionViews(() => listAgentPromptSections(host.ctx))

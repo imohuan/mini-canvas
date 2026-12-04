@@ -107,15 +107,23 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
   }
 
   /** 内置种子：只在 `seeded` 标记没写过时补一次（用户删了不会每次回来） */
-  const SEEDED_KEY = 'agent-skill-seeded'
+  /**
+   * 「内置技能文件」是否已播种。
+   *
+   * 用新名字而不是老数据里的 `agent-skill-seeded`：那个键在旧版本就被写过，
+   * 直接复用会让升级后的用户永远跳过首次安装（实测：磁盘上没有技能，标记却是 true）。
+   */
+  const SEEDED_KEY = 'agent-skill-library-seeded'
   async function seedBuiltins(
     extra: Array<{ id: string; ref: unknown; optional?: boolean; order?: number }> = [],
   ): Promise<void> {
     const seeded = await opts.kv.get<unknown>('config', SEEDED_KEY).catch(() => undefined)
-    if (seeded) return
-    for (const [key, entry] of Object.entries(BUILTIN_SKILLS)) {
-      const status = await installer.ensure({ key, entry })
-      if (status.state === 'failed') log('内置技能安装失败（不拦启动）：' + key, status.error)
+    if (!seeded) {
+      for (const [key, entry] of Object.entries(BUILTIN_SKILLS)) {
+        const status = await installer.ensure({ key, entry })
+        if (status.state === 'failed') log('内置技能安装失败（不拦启动）：' + key, status.error)
+      }
+      await opts.kv.set('config', SEEDED_KEY, true).catch(() => undefined)
     }
     // Agent 自带的种子也走同一批启动任务（装不装由用户删不删决定）
     for (const t of extra) {
@@ -127,7 +135,6 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
         ...(typeof t.optional === 'boolean' ? { optional: t.optional } : {}),
       })
     }
-    await opts.kv.set('config', SEEDED_KEY, true).catch(() => undefined)
   }
 
   /** 跑全部启动任务（插件注册的 + 内置种子） */
@@ -141,6 +148,8 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
 
   async function bootstrap(): Promise<void> {
     await registry.loadCache()
+    // 启动任务（插件在 host.start 之后才装配，宿主会在这之后调用 bootstrap）
+    await runBootstrapTasks().catch(() => undefined)
     /**
      * 测试环境不联网：单测会反复 createCloudServer，真去 GitHub 下载内置技能
      * 既慢又会把测试拖超时（实测 securityWiring 5s 超时）。
@@ -266,8 +275,11 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
      * 只在第一次写（用户删掉任务后不会每次回来）；写失败不拦启动。
      */
     seed: async (tasks: Array<{ id: string; ref: unknown; optional?: boolean; order?: number }>): Promise<void> => {
+      // 离线 / 测试环境不写种子：单测会反复建服务，写进去的启动任务会污染
+      // 「设置里本来什么都没有」这类断言（实测 routes.test 挂在这）。
+      if (opts.offline) return
       // 单独的标记：插件种子与「内置技能文件」是两件事，不能互相吞掉
-      const SEED_TASKS_KEY = 'agent-skill-seed-tasks'
+      const SEED_TASKS_KEY = 'agent-skill-tasks-seeded'
       const seeded = await opts.kv.get<unknown>('config', SEED_TASKS_KEY).catch(() => undefined)
       if (seeded) return
       for (const t of tasks) {
