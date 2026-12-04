@@ -43,6 +43,29 @@ async function makePorts(overrides: Partial<AgentHostPorts> = {}): Promise<{ dir
 }
 
 describe('Agent 后台：端口注入', () => {
+  it('多 Agent 端口缺省时仍能用（回落内置 canvas-agent）', async () => {
+    const { dir, ports } = await makePorts()
+    try {
+      const services = await assembleAgentServices({ ports })
+      expect(services.config.getAgentId()).toBe('canvas-agent')
+      // 没有 agentProfiles 端口 = 界面不显示切换器；读技能等照样落在内置配置
+      expect(await services.config.stateDir()).toContain('canvas-agent')
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('给了 agentId 就装配那套配置（技能 / MCP / 提示词落到它的 agent_state）', async () => {
+    const { dir, ports } = await makePorts({ agentId: 'writer' })
+    try {
+      const services = await assembleAgentServices({ ports })
+      expect(services.config.getAgentId()).toBe('writer')
+      expect(services.config.stateDir()).toContain('writer')
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('只给注入端口就能装配出服务组（不需要宿主模块）', async () => {
     const { dir, ports, kv } = await makePorts()
     try {

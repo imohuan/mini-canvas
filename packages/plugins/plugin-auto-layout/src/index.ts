@@ -1,4 +1,12 @@
-export { autoLayoutPlugin, name, Config, GROUP_NODE_TYPE } from './autoLayoutPlugin'
+export {
+  autoLayoutPlugin,
+  name,
+  Config,
+  GROUP_NODE_TYPE,
+  FOCUS_CONTENT_PADDING,
+  focusContentFitOptions,
+  resolveFocusContentTarget,
+} from './autoLayoutPlugin'
 export type { AutoLayoutConfigFromSchema } from './autoLayoutPlugin'
 export { runAutoLayout, buildClusters, layoutClusterRecursive, layoutGlobalClusters } from './layoutEngine'
 export type { RunLayoutInput, RunLayoutResult, ClusterResult } from './layoutEngine'

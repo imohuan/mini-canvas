@@ -18,8 +18,54 @@ import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentStateDir, canvasWorkspaceDi
 import type { AgentTurn } from './sessionStore.js'
 
 /** SDK Trace 目录（与 penguin-core 的 tracesDir 同形） */
-export function tracesDirOf(root: string): string {
-  return path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents', AGENT_ID, 'traces')
+export function tracesDirOf(root: string, agentId: string = AGENT_ID): string {
+  return path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents', agentId, 'traces')
+}
+
+/** 在多个 Agent 的 traces 目录里找该会话的 Trace（老/新配置切换后也要找得到） */
+export async function findTraceAcrossAgents(root: string, agentIds: string[], sessionId: string): Promise<string | null> {
+  for (const id of agentIds) {
+    const hit = await findTraceIn(tracesDirOf(root, id), sessionId)
+    if (hit) return hit
+  }
+  return null
+}
+
+/** 列出 Project 下已有的 Agent 目录（找会话 Trace / 目标状态时用） */
+export async function listAgentIds(root: string): Promise<string[]> {
+  const dir = path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents')
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true })
+    return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name)
+  } catch {
+    return []
+  }
+}
+
+/** 单目录版：日期子目录里取序号最大的那个 */
+async function findTraceIn(tracesDir: string, sessionId: string): Promise<string | null> {
+  let days: string[]
+  try {
+    days = await fs.readdir(tracesDir)
+  } catch {
+    return null
+  }
+  let best: { file: string; index: number } | null = null
+  for (const day of days) {
+    const dir = path.join(tracesDir, day)
+    let files: string[]
+    try {
+      files = await fs.readdir(dir)
+    } catch {
+      continue
+    }
+    for (const f of files) {
+      if (!f.startsWith(sessionId + '_') || !f.endsWith('.jsonl')) continue
+      const idx = Number(/_([0-9]+)\.jsonl$/.exec(f)?.[1] ?? 0)
+      if (!best || idx > best.index) best = { file: path.join(dir, f), index: idx }
+    }
+  }
+  return best?.file ?? null
 }
 
 /** 由会话 id 推日期子目录（session-2026-10-06-… / session-2026-10-06T… 两种格式都认） */
@@ -135,6 +181,8 @@ export interface ForkTraceSeed {
   /** 新会话的基本信息（父 Trace 缺失时现算 meta 用） */
   provider?: string
   modelId?: string
+  /** 这个会话属于哪个 Agent（trace 必须写在同一个 agent 目录下） */
+  agentId?: string
   log?: (message: string, extra?: unknown) => void
 }
 
@@ -143,7 +191,8 @@ export interface ForkTraceSeed {
  * 抛错 = 写盘真的失败，调用方决定是否回滚；父 Trace 缺失走降级，不抛。
  */
 export async function seedForkTrace(root: string, seed: ForkTraceSeed): Promise<string> {
-  const tracesDir = tracesDirOf(root)
+  const agentId = seed.agentId ?? AGENT_ID
+  const tracesDir = tracesDirOf(root, agentId)
   const parent = await readParentMeta(tracesDir, seed.parentSessionId)
   let meta: MetaPayload
   if (parent) {
@@ -167,7 +216,7 @@ export async function seedForkTrace(root: string, seed: ForkTraceSeed): Promise<
       session_id: seed.forkSessionId,
       ...(seed.provider ? { provider: seed.provider } : {}),
       ...(seed.modelId ? { model_id: seed.modelId } : {}),
-      agent_state: agentStateDir(root),
+      agent_state: agentStateDir(root, agentId),
       workspace: canvasWorkspaceDir(root, seed.canvasId),
     }
   }

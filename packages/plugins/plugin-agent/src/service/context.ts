@@ -43,6 +43,7 @@ export interface AgentServiceDeps {
   ensurePromptFresh(): Promise<void>
   setActivePrompt(id: string): Promise<void>
   loadPrompts(): Promise<void>
+  loadProfiles(): Promise<void>
   cancelAllEdits(sessionId: string): Promise<void>
   retireSendingItemOnUserMessage(text: string, images?: string[]): void
 }

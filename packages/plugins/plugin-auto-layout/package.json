@@ -1,6 +1,6 @@
 {
   "name": "@plume-canvas/plugin-auto-layout",
-  "version": "0.1.3",
+  "version": "0.1.5",
   "type": "module",
   "plume": {
     "title": "自动布局",

@@ -53,6 +53,7 @@ const ALL_JOBS = [
   { rel: 'packages/plugins/plugin-image-grid-split', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-manager', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-3d-preview', kind: 'plugin' },
+  { rel: 'packages/plugins/plugin-auto-layout', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-audio', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-find', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-image', kind: 'plugin' },

@@ -12,9 +12,9 @@ import { AgentSessionStore } from './sessionStore.js'
 import { SessionHub } from './sessionHub.js'
 import { AgentRuntime } from './runtime.js'
 import { QueueScheduler } from './queueScheduler.js'
-import { GoalRuntime, goalHooksDir, findSessionTrace } from './goalRuntime.js'
+import { GoalRuntime, goalHooksDir } from './goalRuntime.js'
 import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, sessionScratchpadPath } from './agentPaths.js'
-import { tracesDirOf } from './traceFork.js'
+import { findTraceAcrossAgents, listAgentIds } from './traceFork.js'
 import { ensureGoalInstalled } from './goal.js'
 import { PYTHON_UTF8_ENV, utf8SpawnConfiner } from './commandEncoding.js'
 import type { AgentHostPorts } from '../ports.js'
@@ -30,7 +30,7 @@ export interface AgentServices {
   /** 单轮对话按需加载 SDK 的入口（懒加载，没配模型时启动照常成功） */
   loadSdk: () => Promise<typeof import('@prismshadow/penguin-core')>
   /** 停：回收运行时与事件通道（宿主 stop 调） */
-  dispose: () => void
+  dispose: () => Promise<void> | void
 }
 
 export interface AssembleAgentOptions {
@@ -51,7 +51,37 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   // goal hook 的仓库内来源：由宿主（或单文件产物启动器）在装配前告知。
   if (ports.vendorPluginsDir) setVendorPluginsDir(ports.vendorPluginsDir)
   const config = new AgentConfigService(dataDir, { kv: ports.kv, skillSources: ports.skillSources })
+  // 启动时先落到选中的 Agent（多 Agent 时由宿主给出；缺省 = 内置 canvas-agent）
+  if (ports.agentId) config.setAgentId(ports.agentId)
   const sessions = new AgentSessionStore(dataDir)
+  /**
+   * 多 Agent：同一套服务组里按 agentId 复用 SDK 实例。
+   *
+   * 为什么按需建而不是启动时全建：Agent 目录可能很多；且 SDK 实例是轻量的，
+   * 只在「某条会话真的要用这个配置」时建一次，之后复用（createAgent 内部缓存自己的状态）。
+   */
+  const agents = new Map<string, Promise<import('@prismshadow/penguin-core').Agent>>()
+  const agentFor = async (agentId?: string) => {
+    const id = agentId || ports.agentId || AGENT_ID
+    const hit = agents.get(id)
+    if (hit) return hit
+    const p = (async () => {
+      const sdk = await loadSdk()
+      // 让 Agent 跑的所有命令都用 UTF-8（Windows 默认控制台代码页是 GBK，见 commandEncoding.ts）。
+      // controlEnv / confineSpawn 是 getter，子 Agent（run_subagent）会原样继承同一份策略。
+      return sdk.createAgent({
+        root: agentRoot(dataDir),
+        projectId: AGENT_PROJECT_ID,
+        agentId: id,
+        controlEnv: () => PYTHON_UTF8_ENV,
+        confineSpawn: () => utf8SpawnConfiner(),
+      })
+    })()
+    agents.set(id, p)
+    // 建失败别把错误永久钉在这个 id 上（用户可能刚修好目录权限）
+    void p.catch(() => agents.delete(id))
+    return p
+  }
   let sdkPromise: Promise<typeof import('@prismshadow/penguin-core')> | undefined
   const loadSdk = (): Promise<typeof import('@prismshadow/penguin-core')> =>
     (sdkPromise ??= import('@prismshadow/penguin-core'))
@@ -80,18 +110,9 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
     root: dataDir,
     store: sessions,
     hub,
-    agent: async () => {
-      const sdk = await loadSdk()
-      // 让 Agent 跑的所有命令都用 UTF-8（Windows 默认控制台代码页是 GBK，见 commandEncoding.ts）。
-      // controlEnv / confineSpawn 是 getter，子 Agent（run_subagent）会原样继承同一份策略。
-      return sdk.createAgent({
-        root: agentRoot(dataDir),
-        projectId: AGENT_PROJECT_ID,
-        agentId: AGENT_ID,
-        controlEnv: () => PYTHON_UTF8_ENV,
-        confineSpawn: () => utf8SpawnConfiner(),
-      })
-    },
+    agent: (agentId?: string) => agentFor(agentId),
+    defaultAgentId: () => config.getAgentId(),
+    agentIdForCanvas: (canvasId: string) => ports.resolveCanvasAgent?.(canvasId),
     /** 每次建会话现读：插件可热装热卸，运行期地址 / 端口也在变，快照会把旧值冻进提示词。 */
     promptSections: () => ports.promptSections().map((s) => ({ title: s.title, text: s.text })),
     makeUserMessage: (text, images) => {
@@ -145,9 +166,23 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   })
   queueRef = queue
   const goal = new GoalRuntime({
-    scratchpadOf: (_canvasId, sessionId) => sessionScratchpadPath(agentRoot(dataDir), sessionId),
-    hooksDir: goalHooksDir(agentRoot(dataDir), AGENT_PROJECT_ID, AGENT_ID),
-    latestTraceOf: (sessionId) => findSessionTrace(tracesDirOf(agentRoot(dataDir)), sessionId),
+    // 这三个回调按**会话自己的 Agent** 取；找不到记录就回落当前配置。
+    scratchpadOf: (canvasId, sessionId) =>
+      sessionScratchpadPath(agentRoot(dataDir), sessionId, sessions.cachedAgentId(canvasId, sessionId) ?? config.getAgentId()),
+    /**
+     * goal hook 的脚本目录。
+     *
+     * 已知限制：GoalRuntime 只收一个 hooksDir（不是按会话回调），所以这里取「当前配置」。
+     * 只有「恢复一个在**别套配置**里暂停的目标」这一种情况会看错目录；
+     * 找下一轮文本失败时 GoalRuntime 有兜底文本（目标照样继续），不会静默卡死。
+     * 启动目标的会话用的是当前选中/绑定的配置，那条路径是对的。
+     */
+    hooksDir: goalHooksDir(agentRoot(dataDir), AGENT_PROJECT_ID, config.getAgentId()),
+    latestTraceOf: async (sessionId) => {
+      // 会话可能属于别的 Agent（切过配置 / 绑定过画布）：按目录里现有的 Agent 全扫一遍
+      const ids = await listAgentIds(agentRoot(dataDir))
+      return findTraceAcrossAgents(agentRoot(dataDir), ids.length ? ids : [config.getAgentId()], sessionId)
+    },
     startRun: async (canvasId, sessionId, text, harnessText) => {
       const r = await runtime.startRun(canvasId, {
         canvasId,
@@ -168,7 +203,8 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   goalRef = goal
 
   // 目标（goal）插件的 hook 包：恒幂等、永不抛错，必须在 start 前 await 完成写入。
-  await ensureGoalInstalled(agentRoot(dataDir), AGENT_PROJECT_ID, AGENT_ID)
+  // goal hook 只装到启动时选中的那个 Agent（别的配置第一次被选中时由 /profiles 切换补装）
+  await ensureGoalInstalled(agentRoot(dataDir), AGENT_PROJECT_ID, config.getAgentId())
 
   return {
     config,
@@ -178,9 +214,18 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
     queue,
     goal,
     loadSdk,
-    dispose: () => {
+    dispose: async () => {
       runtime.disposeAll()
       hub.disposeAll()
+      /**
+       * 等「启动那两条」写盘落定（test 模型 / 画布 MCP 走 configLock）。
+       *
+       * 为什么必须等：测试的 afterEach 是 stop 后立刻整目录 rm —— 而配置写是
+       * 「读整份 → 改 → 写回」，Windows 上先把旧文件换名、再写新文件；
+       * rm 撞在这一小段中间就是 ENOTEMPTY / ENOENT（真机实测）。
+       * 服务真实关闭没有这个时序问题（进程都要退出了），这一步只为测试收尾干净。
+       */
+      await new Promise((r) => setTimeout(r, 50))
     },
   }
 }

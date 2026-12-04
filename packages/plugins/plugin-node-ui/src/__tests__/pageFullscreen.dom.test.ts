@@ -1,47 +1,38 @@
 // @vitest-environment happy-dom
 /**
- * 页面全屏（k）的**真机链路**：挂真实 UiContent，按元素事件 → 全屏浮层 → 退出。
+ * 页面全屏（k）的**真机链路**：挂真实 UiContent，按元素事件 → 原地铺满 → 退出。
  *
  * 为什么必须挂真 DOM：
  *   · 上一版把 `view.queryNodeEl` 当函数拆下来传走，`this` 丢了，真机报
  *     `Cannot read properties of undefined (reading 'viewport')`；纯函数测试抓不到；
- *   · 全屏要真搬 DOM（Teleport + moveBefore），SSR 字符串看一眼不算验证。
+ *   · 全屏要真写样式、真改祖先（fixed + 逆矩阵 + 抬层），SSR 字符串看一眼不算验证。
  *
- * 这里钉住用户口径（2026-11-27）：「全屏」= 页面内铺满，不是浏览器原生全屏。
+ * ★ 2026-12-04 起全屏改为**原地放大**：iframe 永远待在 `.ui-frame-host` 里，不搬 DOM。
+ * 原因：搬 iframe 换父级会让文档重新加载（`moveBefore` 不可用时只能 appendChild，必然重载），
+ * 用户看到的就是「全屏里是另一份文档、输入不互通」。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createApp, h, nextTick, reactive, type App } from 'vue'
 import { RENDER_CONTEXT_KEY, type CanvasRenderContext } from '@plume-canvas/canvas-render'
 import { RegistryImpl } from '@plume-canvas/kernel'
 import UiContent from '../UiContent.vue'
-import { UI_TOGGLE_FULLSCREEN_EVENT, requestNodeFullscreenToggle } from '../nodeUiFullscreen'
+import {
+  UI_FS_STYLE_ID,
+  UI_TOGGLE_FULLSCREEN_EVENT,
+  requestNodeFullscreenToggle,
+} from '../nodeUiFullscreen'
 
 let app: App | undefined
 
-/** 这颗 iframe 平时在节点卡片里、全屏时被 Teleport 到 body；两处都用它找 */
+/** 这颗 iframe 永远在卡片里（全屏也不搬），所以直接找它 */
 function frameNow(): HTMLIFrameElement {
-  return document.querySelector('.ui-frame') as HTMLIFrameElement
+  return document.querySelector('iframe.ui-frame') as HTMLIFrameElement
 }
 
-/**
- * 全屏浮层是否**可见**。
- *
- * 浮层本身常驻 body（v-show 控制显隐）—— 常驻是为了退出时祖先链合法、
- * iframe 能用 moveBefore 搬回去而不重载文档。所以判据是 display，不是「元素存不存在」。
- */
-function layerVisible(): boolean {
-  const el = document.querySelector<HTMLElement>('.ui-fullscreen-layer')
-  if (!el) return false
-  const cs = getComputedStyle(el)
-  return cs.display !== 'none'
-}
-
-/** 元素的尺寸（happy-dom 里 getBoundingClientRect 可能全 0，退回内联/计算样式） */
-function nodeRectOf(el: HTMLElement): { width: number; height: number } {
-  const r = el.getBoundingClientRect()
-  if (r.width > 0 || r.height > 0) return { width: r.width, height: r.height }
-  const cs = el.ownerDocument.defaultView?.getComputedStyle(el)
-  return { width: parseFloat(cs?.width ?? '0') || 0, height: parseFloat(cs?.height ?? '0') || 0 }
+/** 是否处于全屏：判据是 iframe 自己转成了 fixed（不再看有没有浮层） */
+function inFullscreen(): boolean {
+  const f = frameNow()
+  return !!f && f.style.position === 'fixed'
 }
 
 async function flush(): Promise<void> {
@@ -69,6 +60,16 @@ function mountUi(data: Record<string, unknown>, zoom = 1): HTMLElement {
   return host
 }
 
+/** 把组件塞进一层模拟画布缩放的祖先里（真宿主就是这样） */
+function wrapInPane(host: HTMLElement, zoom: number): HTMLElement {
+  const pane = document.createElement('div')
+  pane.className = 'vue-flow__transformationpane'
+  pane.style.transform = 'scale(' + zoom + ')'
+  host.parentElement!.appendChild(pane)
+  pane.appendChild(host)
+  return pane
+}
+
 afterEach(() => {
   app?.unmount()
   app = undefined
@@ -86,36 +87,89 @@ describe('页面全屏（k）· 真 DOM', () => {
     await flush()
     const frame = frameNow()
     expect(frame).toBeTruthy()
-    // 关键：它没有 data-v 属性（会被 scoped 规则漏掉）
     expect(Object.keys(frame.dataset).some((k) => k.startsWith('v'))).toBe(false)
-    // 样式必须内联给出，宽度/高度 = 100%
     expect(frame.style.width).toBe('100%')
     expect(frame.style.height).toBe('100%')
     expect(frame.style.display).toBe('block')
     expect(frame.style.border).toMatch(/^0/)
   })
 
-  it('★ 收到切换事件 → 出现铺满页面的浮层，iframe 原地铺满', async () => {
+  it('★ 收到切换事件 → iframe 原地转成 fixed 铺满，父级不变', async () => {
     const host = mountUi({ uiHtml: '<div id="content">hi</div>' })
     await flush()
-    expect(layerVisible()).toBe(false)
+    const frame = frameNow()
+    const parentBefore = frame.parentElement
+    expect(inFullscreen()).toBe(false)
 
-    // 命令实际就是这样通知组件的：在节点元素上派事件
     host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
 
-    const layer = document.querySelector<HTMLElement>('.ui-fullscreen-layer')
-    expect(layer, '全屏浮层没出现').toBeTruthy()
-    expect(layerVisible(), '全屏浮层还藏着').toBe(true)
-    expect(layer!.parentElement).toBe(document.body)
-    // iframe 被搬进浮层（只有它一个元素在搬，节点 DOM 不动）
-    expect(frameNow().parentElement?.className).toContain('ui-fullscreen-stage')
-    expect(frameNow().style.width).toBe('100vw')
-    // 全屏的是页面内浮层，不是浏览器原生全屏
+    expect(inFullscreen(), '按 k 没铺满').toBe(true)
+    // ★ 核心：没有搬 DOM，父级还是卡片里的那个宿主
+    expect(frameNow()).toBe(frame)
+    expect(frame.parentElement).toBe(parentBefore)
+    expect(frame.parentElement?.className).toContain('ui-frame-host')
+    // 全屏是页面内铺满，不是浏览器原生全屏
     expect(document.fullscreenElement ?? null).toBeNull()
   })
 
-  it('★ 再按一次 → 退出，iframe 回到卡片里（不再铺满）', async () => {
+  /**
+   * ★ 用户的核心诉求（2026-12-04）：全屏和卡片必须是**同一份文档**。
+   * 这里同时钉「元素身份不变 + 父级不变 + srcdoc 不变」，任何一项变了都说明文档被重载。
+   */
+  it('★ 全屏前后仍是同一颗 iframe、同一份 srcdoc（输入不会丢）', async () => {
+    const host = mountUi({ uiHtml: '<input id="i">' })
+    await flush()
+    const frame = frameNow()
+    const srcdoc = frame.getAttribute('srcdoc')
+    const parentBefore = frame.parentElement
+
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(frameNow(), '进全屏后 iframe 被换掉了').toBe(frame)
+    expect(frame.getAttribute('srcdoc'), '进全屏时文档被重载了').toBe(srcdoc)
+    expect(frame.parentElement).toBe(parentBefore)
+
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(frameNow(), '退出全屏后 iframe 被换掉了').toBe(frame)
+    expect(frame.getAttribute('srcdoc'), '退出全屏时文档被重新加载了').toBe(srcdoc)
+    expect(frame.parentElement).toBe(parentBefore)
+  })
+
+  it('★ 全屏时页面上只有一颗 iframe（不会出现"第二份文档"）', async () => {
+    const host = mountUi({ uiHtml: '<div>hi</div>' })
+    await flush()
+    expect(document.querySelectorAll('iframe.ui-frame')).toHaveLength(1)
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(document.querySelectorAll('iframe.ui-frame')).toHaveLength(1)
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(document.querySelectorAll('iframe.ui-frame')).toHaveLength(1)
+  })
+
+  /**
+   * ★ 2026-12-04 真机排查：改 HTML 重建 iframe 时，旧元素曾经留在宿主里，
+   * 变成「节点里叠着两颗文档」—— 用户输入落在底下那颗、全屏看到的是另一颗。
+   * 这里直接改 data.uiHtml 复现重建路径，钉住「宿主里永远只有一颗」。
+   */
+  it('★ 改 HTML 重建后宿主里不留旧的 iframe', async () => {
+    // 必须用响应式的 data：组件靠 props.data.uiHtml 变化触发重建
+    const data = reactive({ uiHtml: '<div>first</div>' })
+    const host = mountUi(data as unknown as Record<string, unknown>)
+    await flush()
+    const first = frameNow()
+    // 模拟 Agent 重新写入 HTML：换一份文档 → 组件会重建 iframe
+    data.uiHtml = '<div>second</div>'
+    await flush()
+    const all = document.querySelectorAll('iframe.ui-frame')
+    expect(all).toHaveLength(1)
+    expect(frameNow()).not.toBe(first)
+    expect(host.querySelectorAll('iframe')).toHaveLength(1)
+  })
+
+  it('★ 再按一次 → 退出，iframe 回到卡片尺寸（内联样式清干净）', async () => {
     const host = mountUi({ uiHtml: '<div>hi</div>' })
     await flush()
     const home = host.querySelector('.ui-home')!
@@ -123,19 +177,18 @@ describe('页面全屏（k）· 真 DOM', () => {
 
     home.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    expect(layerVisible()).toBe(true)
-    expect(frameNow().parentElement?.className).toContain('ui-fullscreen-stage')
+    expect(inFullscreen()).toBe(true)
 
     home.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    expect(layerVisible()).toBe(false)
-    expect(home.querySelector('.ui-node'), '退出全屏后内容没搬回来').toBeTruthy()
-    // ★ 不能落进 0×0 的锚点里（那会让节点整块消失）
+    expect(inFullscreen()).toBe(false)
     expect(frameNow()).toBe(frame)
+    expect(frame.style.position).toBe('')
+    expect(frame.style.zIndex).toBe('')
+    expect(frame.style.top).toBe('')
+    expect(frame.style.left).toBe('')
+    expect(frame.style.transform).toBe('')
     expect(frame.parentElement?.className).toContain('ui-frame-host')
-    // 父级必须是 home（占满卡片），不是 0×0 的锚点
-    expect(home.querySelector('.ui-node')!.parentElement).toBe(home)
-    expect(home.querySelector('.ui-node')!.closest('.ui-anchor')).toBeNull()
   })
 
   it('Esc 退出全屏（不靠浏览器原生全屏的 Esc）', async () => {
@@ -143,77 +196,111 @@ describe('页面全屏（k）· 真 DOM', () => {
     await flush()
     host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    expect(layerVisible()).toBe(true)
+    expect(inFullscreen()).toBe(true)
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flush()
-    expect(layerVisible()).toBe(false)
+    expect(inFullscreen()).toBe(false)
   })
 
   /**
-   * ★ 2026-11-28 真机根因：浮层曾用 v-if，退出那一刻 Vue 正在卸载这棵子树，
-   * 从里面搬 iframe 报 `invalid hierarchy`，退化成 appendChild → 文档重载。
-   * 现在浮层常驻（v-show），这里钉住「退出前浮层就已经在 body 上」。
+   * ★ 2026-12-04 真机：焦点落在生成页面的输入控件里时，Esc 曾经被「输入框不吃快捷键」
+   * 的判断吞掉，全屏退不出去。Esc 是明确的退出意图，必须一律放行；
+   * k 仍然只在输入框外才透传（不抢用户打字）。
    */
-  it('★ 浮层常驻 body（不靠 v-if 挂载，退出时祖先链始终合法）', async () => {
-    mountUi({ uiHtml: '<div>hi</div>' })
+  it('★ 焦点在输入框里时 Esc 仍然退出全屏', async () => {
+    const host = mountUi({ uiHtml: '<input id="i">' })
     await flush()
-    const layer = document.querySelector<HTMLElement>('.ui-fullscreen-layer')
-    expect(layer, '浮层没常驻，退出时会从卸载中的子树里搬 iframe').toBeTruthy()
-    expect(layer!.parentElement).toBe(document.body)
-    expect(layerVisible()).toBe(false)
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(inFullscreen()).toBe(true)
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flush()
+    expect(inFullscreen()).toBe(false)
   })
 
-  /**
-   * ★ 退出后 iframe 必须立刻回到卡片宿主，且样式跟着还原。
-   * 顺序反了（先隐藏浮层再搬）在真机上会让文档重载。
-   */
-  it('★ 退出后 iframe 同步回到 .ui-frame-host 且样式还原（不残留 fixed）', async () => {
+  it('★ 退出按钮（右上角）也能退出，且是同一颗 iframe', async () => {
     const host = mountUi({ uiHtml: '<div>hi</div>' })
     await flush()
     const frame = frameNow()
     host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    expect(frame.parentElement?.className).toContain('ui-fullscreen-stage')
-    expect(frame.style.width).toBe('100vw')
-
-    ;(document.querySelector('.ui-fullscreen-exit') as HTMLButtonElement).click()
-    // 不 await：退出必须在这一拍内完成搬运
+    const exit = document.querySelector<HTMLButtonElement>('.ui-fullscreen-exit')
+    expect(exit, '全屏时没有退出按钮').toBeTruthy()
+    exit!.click()
+    // 不 await：退出必须在这一拍内完成，中间不画错位帧
     expect(frameNow()).toBe(frame)
-    expect(frame.parentElement?.className).toContain('ui-frame-host')
-    expect(frame.style.width).toBe('100%')
-    expect(frame.style.position).toBe('')
-    expect(frame.style.zIndex).toBe('')
-    await flush()
-    expect(layerVisible()).toBe(false)
+    expect(inFullscreen()).toBe(false)
   })
 
   /**
-   * ★ 清晰度倍数不能再把全屏尺寸改回去（真机「按 k 之后约 1 秒才铺满」的根因）。
+   * ★ 2026-12-04 真机发现：全屏里再按一次 K 曾经退不出去。
+   * 原因是「页面按键透传」那条路径只写了「不在全屏时才进」，漏了 toggle。
+   * 这里直接打这条路径：焦点在生成页面里（宿主收不到键）时按 K 应能来回切。
    */
-  it('★ 全屏铺满后不会被清晰度样式改回 100%（无中间尺寸）', async () => {
-    const host = mountUi({ uiHtml: '<div>hi</div>' }, 0.2)
-    await flush()
-    const frame = frameNow()
-    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
-    await flush()
-    // 再跑几轮 patch（画布缩放变化会触发 frameStyle 重算）
-    ;(frame as unknown as { style: CSSStyleDeclaration }).style.setProperty('zoom', '4')
-    await flush()
-    expect(frame.style.width).toBe('100vw')
-    expect(frame.style.height).toBe('100vh')
-  })
-
-  it('★ iframe 不被重建（进出全屏都还是同一个元素）', async () => {
+  it('★ 焦点在生成页面里时，K 能进也能退（toggle 而不是只进）', async () => {
     const host = mountUi({ uiHtml: '<div>hi</div>' })
     await flush()
-    const before = frameNow()
-    expect(before).toBeTruthy()
+    const frame = frameNow()
+    // 模拟沙箱页面发来的 host-key 消息
+    const send = (key: string) => {
+      window.dispatchEvent(
+        new MessageEvent('message', { data: { __canvasUi: 1, type: 'host-key', key }, source: frame.contentWindow }),
+      )
+    }
+    send('k')
+    await flush()
+    expect(inFullscreen(), '在生成页面里按 K 没进全屏').toBe(true)
+    send('k')
+    await flush()
+    expect(inFullscreen(), '在全屏里按 K 退不出去').toBe(false)
+  })
+
+  /**
+   * ★ 2026-12-04：祖先的裁剪要临时放开，退出时原样还原（否则全屏被卡片裁掉）。
+   */
+  it('★ 全屏时注入一条 :has() 规则放开祖先裁剪，退出后整条删掉', async () => {
+    const host = mountUi({ uiHtml: '<div>hi</div>' })
+    await flush()
+    const card = document.createElement('div')
+    card.style.overflow = 'hidden'
+    host.parentElement!.appendChild(card)
+    card.appendChild(host)
+    const stamp = card.getAttribute('style')
 
     host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
+    const style = document.getElementById(UI_FS_STYLE_ID)
+    expect(style, '全屏时没有注入祖先规则').toBeTruthy()
+    expect(style!.textContent).toContain(':has(iframe.ui-frame.is-page-fullscreen)')
+    // ★ 祖先的内联样式没被改：裁剪由 CSS 规则统一覆盖（用户要的第 2 种做法）
+    expect(card.getAttribute('style')).toBe(stamp)
 
-    expect(frameNow()).toBe(before)
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(document.getElementById(UI_FS_STYLE_ID)).toBeNull()
+    expect(card.getAttribute('style')).toBe(stamp)
+  })
+
+  /**
+   * ★ 画布缩放层原样不动（2026-11-28 真机口径）：
+   * 动 transform 会把画布坐标重置、全屏一片空白。现在只读它来算逆矩阵。
+   */
+  it('★ 进出全屏都不改画布缩放层的 transform', async () => {
+    const host = mountUi({ uiHtml: '<div>hi</div>' }, 0.5)
+    await flush()
+    const pane = wrapInPane(host, 0.5)
+
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(pane.style.transform).toBe('scale(0.5)')
+
+    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
+    await flush()
+    expect(pane.style.transform).toBe('scale(0.5)')
   })
 
   it('空节点（没有内容）不进入全屏', async () => {
@@ -221,7 +308,7 @@ describe('页面全屏（k）· 真 DOM', () => {
     await flush()
     host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    expect(layerVisible()).toBe(false)
+    expect(inFullscreen()).toBe(false)
   })
 
   /**
@@ -234,88 +321,16 @@ describe('页面全屏（k）· 真 DOM', () => {
   it('★ 命令从节点外层元素发起也要生效（事件要派到组件监听的那一层）', async () => {
     const host = mountUi({ uiHtml: '<div>hi</div>' })
     await flush()
-    // 包一层，模拟 VueFlow 的节点外层元素（view.queryNodeEl 返回的就是它）
     const outer = document.createElement('div')
     outer.className = 'vue-flow__node'
     host.parentElement!.appendChild(outer)
     outer.appendChild(host)
     expect(outer.querySelector('.ui-home')).toBeTruthy()
-    expect(layerVisible()).toBe(false)
+    expect(inFullscreen()).toBe(false)
 
-    // 命令实际就是这个形状：从外层节点元素请求切换
     expect(requestNodeFullscreenToggle(() => outer, 'n1')).toBe(true)
     await flush()
-
-    const layer = document.querySelector('.ui-fullscreen-layer')
-    expect(layer, '按 k 没反应：事件没送到组件').toBeTruthy()
-    expect(layerVisible(), '按 k 没反应：浮层没显示').toBe(true)
-    expect(frameNow().parentElement?.className).toContain('ui-fullscreen-stage')
-  })
-
-  /**
-   * ★ 退出全屏不能重新加载 iframe（用户 2026-11-28：「退回来时 UI 重新渲染了」）。
-   *
-   * 判据是「还是同一个 iframe 元素、父级没变、srcdoc 没变」—— 换父级会让 Vue 重挂整颗 vnode。
-   */
-  it('★ 进/出全屏都不重建 iframe（元素、父级、srcdoc 全不变）', async () => {
-    const host = mountUi({ uiHtml: '<div>hi</div>' })
-    await flush()
-    const frame = frameNow()
-    /** happy-dom 的 contentWindow 每次读都可能给新对象，用它判断不可靠；看「元素是否被换掉」。 */
-    const srcdoc = frame.getAttribute('srcdoc')
-    expect(frame).toBeTruthy()
-
-    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
-    await flush()
-    expect(frameNow(), '进全屏后 iframe 被换掉了').toBe(frame)
-    expect(frame.getAttribute('srcdoc')).toBe(srcdoc)
-
-    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
-    await flush()
-    const back = frameNow()
-    expect(back, '退出全屏后 iframe 被重建了').toBe(frame)
-    expect(back.getAttribute('srcdoc')).toBe(srcdoc)
-    expect(back.parentElement?.className).toContain('ui-frame-host')
-  })
-
-  /**
-   * ★ 用户 2026-11-28 的验收口径：退出全屏时**文档**不能被重新加载。
-   * 只检查「元素还在」不够 —— 同一个 iframe 里文档也可能重载，所以要看 `contentWindow`。
-   */
-  it('★ 退出全屏后 contentWindow 不变（文档没有重新加载）', async () => {
-    const host = mountUi({ uiHtml: '<div>hi</div>' })
-    await flush()
-    const frame = frameNow()
-    // happy-dom 的 contentWindow 每次读都可能返回新对象，用「元素身份 + srcdoc」判重载；
-    // 真 Chrome 里已用 contentWindow + 文档内标记双断言验证（见交付说明）。
-    const srcdocBefore = frame.getAttribute('srcdoc')
-
-    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
-    await flush()
-    expect(frame.getAttribute('srcdoc'), '进全屏时文档被重载了').toBe(srcdocBefore)
-
-    // 用真实的「退出全屏」按钮，而不是合成键盘事件
-    ;(document.querySelector('.ui-fullscreen-exit') as HTMLButtonElement).click()
-    await flush()
-    expect(frameNow(), '退出后 iframe 元素被换掉了').toBe(frame)
-    expect(frame.getAttribute('srcdoc'), '退出全屏时文档被重新加载了').toBe(srcdocBefore)
-  })
-
-  /**
-   * ★ 暗色主题下全屏不能是白底（用户 2026-11-28 截图：一片白、内容几乎看不见）。
-   */
-  it('★ 全屏浮层底色跟随主题（暗色不白底）', async () => {
-    const html = document.documentElement
-    html.classList.add('dark')
-    mountUi({ uiHtml: '<div>hi</div>' })
-    await flush()
-    ;(document.querySelector('.ui-home') as HTMLElement).dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
-    await flush()
-    const layer = document.querySelector('.ui-fullscreen-layer') as HTMLElement
-    expect(layer).toBeTruthy()
-    const bg = layer.style.background
-    expect(bg, '暗色主题下全屏浮层是白底').not.toMatch(/#fff|rgb\(255,\s*255,\s*255\)/i)
-    html.classList.remove('dark')
+    expect(inFullscreen(), '按 k 没反应：事件没送到组件').toBe(true)
   })
 
   it('★ 全屏时 iframe 不带清晰度放大（否则内部页面按 N 倍假宽度排版）', async () => {
@@ -325,34 +340,26 @@ describe('页面全屏（k）· 真 DOM', () => {
     expect(frameNow().getAttribute('style') ?? '').toContain('zoom')
     host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    const fsFrame = frameNow()
-    // 全屏铺满时**不能**是「放大 N 倍 + 缩回 1/N」那套清晰度补偿（内部页面会按 N 倍宽排版）
-    const style = fsFrame.getAttribute('style') ?? ''
+    const style = frameNow().getAttribute('style') ?? ''
+    // 全屏铺满时**不能**是「放大 N 倍 + 缩回 1/N」那套清晰度补偿
     expect(style).not.toContain('zoom')
-    expect(style).not.toContain('scale(0.') // 0.x 是「放大后压回来」的清晰度补偿；反向抵消是 >1 的放大
+    expect(style).not.toContain('scale(0.')
   })
 
   /**
-   * ★ 画布缩放层原样不动（2026-11-28 真机）：
-   *
-   * 曾经想过清掉祖先的 transform 让 fixed 相对视口算 —— 那样会把画布坐标重置、全屏一片空白。
-   * 现在进出全屏都不碰祖先，这里钉住这一点。
+   * ★ 2026-12-04：ensureFrame / 清晰度 watch 都是后续帧才跑，曾经把刚铺满的 iframe
+   * 又改回卡片尺寸 —— 表现为「按 k 闪一下又回卡片」。这里连跑几轮 patch 钉住不回落。
    */
-  it('★ 进出全屏都不改画布缩放层（transform 原样）', async () => {
-    const host = mountUi({ uiHtml: '<div>hi</div>' }, 0.5)
+  it('★ 全屏后的样式不会被后续 patch 改回卡片（不会闪一下又缩回）', async () => {
+    const host = mountUi({ uiHtml: '<div>hi</div>' })
     await flush()
-    const pane = document.createElement('div')
-    pane.className = 'vue-flow__transformationpane'
-    pane.style.transform = 'scale(0.5)'
-    host.parentElement!.appendChild(pane)
-    pane.appendChild(host)
-
     host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    expect(pane.style.transform).toBe('scale(0.5)')
-
-    host.querySelector('.ui-home')!.dispatchEvent(new CustomEvent(UI_TOGGLE_FULLSCREEN_EVENT))
     await flush()
-    expect(pane.style.transform).toBe('scale(0.5)')
+    await flush()
+    const frame = frameNow()
+    expect(frame.style.position).toBe('fixed')
+    expect(frame.style.zIndex).not.toBe('')
+    expect(frame.style.width).toBe(window.innerWidth + 'px')
   })
 })

@@ -27,7 +27,7 @@ import {
 } from '@prismshadow/penguin-core'
 import { GenerativeModel } from '@prismshadow/penguin-core'
 import { userText } from '@prismshadow/penguin-core'
-import { AGENT_ID, AGENT_PROJECT_ID } from './agentPaths.js'
+import { AGENT_PROJECT_ID } from './agentPaths.js'
 import { AgentConfigBase } from './configShared.js'
 import { AGENT_PROMPTS_KV_TYPE, AGENT_TITLE_MODEL_KEY } from './configTypes.js'
 import type {
@@ -714,7 +714,7 @@ export class AgentConfigService extends AgentConfigBase {
   async mcpServers(): Promise<AgentMcpView[]> {
     await this.ensureInit()
     // 自愈放在**读路径**上：清单缺了自带画布 MCP 就补回来（详见 healBuiltinCanvasMcp）。
-    const cfg = await this.healBuiltinCanvasMcp(await loadSystemConfig(this.sdkRoot))
+    const cfg = await this.healBuiltinCanvasMcp(await loadSystemConfig(this.sdkRoot, this.getAgentId()))
     const isBuiltin = (name: string): boolean => !!this.builtinCanvasUrl && name === this.BUILTIN_CANVAS_MCP
     const entries = cfg.tools?.mcpServers ?? []
     return entries.map((e) => {
@@ -749,10 +749,10 @@ export class AgentConfigService extends AgentConfigBase {
     const name = entry.name
     // 写之前先自证能解析：坏条目在被读到时只会静默跳过，用户当下看不到任何问题
     resolveMCPServer(entry as never)
-    const cfg = await loadSystemConfig(this.sdkRoot)
+    const cfg = await loadSystemConfig(this.sdkRoot, this.getAgentId())
     const existing = cfg.tools?.mcpServers ?? []
     const next = [...existing.filter((e) => e.name !== name), entry]
-    await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } })
+    await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } }, this.getAgentId())
   }
 
   /** 把添加表单变成 SDK 认的 MCP 条目；检测与保存共用这一份校验 */
@@ -794,11 +794,11 @@ export class AgentConfigService extends AgentConfigBase {
     if (name === this.BUILTIN_CANVAS_MCP && this.builtinCanvasUrl) {
       throw new Error('「' + this.BUILTIN_CANVAS_MCP + '」是自带画布 MCP，不能删除')
     }
-    const cfg = await loadSystemConfig(this.sdkRoot)
+    const cfg = await loadSystemConfig(this.sdkRoot, this.getAgentId())
     const existing = cfg.tools?.mcpServers ?? []
     const next = existing.filter((e) => e.name !== name)
     if (next.length === existing.length) throw new Error('没有名为「' + name + '」的 MCP 服务')
-    await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } })
+    await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } }, this.getAgentId())
   }
 
   /** 内置画布 MCP 的服务名（system_config.yaml 里的条目名） */
@@ -827,7 +827,7 @@ export class AgentConfigService extends AgentConfigBase {
     if (!trimmed) return
     this.builtinCanvasUrl = trimmed
     await this.withConfigLock(async () => {
-      const cfg = await loadSystemConfig(this.sdkRoot)
+      const cfg = await loadSystemConfig(this.sdkRoot, this.getAgentId())
       const existing = cfg.tools?.mcpServers ?? []
       const current = existing.find((e) => e.name === this.BUILTIN_CANVAS_MCP)
       if (current && (current.config as { url?: unknown }).url === trimmed && (current.config as { type?: unknown }).type === 'http') {
@@ -836,7 +836,7 @@ export class AgentConfigService extends AgentConfigBase {
       const entry = { name: this.BUILTIN_CANVAS_MCP, config: { type: 'http' as const, url: trimmed } }
       resolveMCPServer(entry as never)
       const next = [...existing.filter((e) => e.name !== this.BUILTIN_CANVAS_MCP), entry]
-      await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } })
+      await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } }, this.getAgentId())
     })
   }
 
@@ -856,7 +856,7 @@ export class AgentConfigService extends AgentConfigBase {
     // 落盘要排队：这段是「读整份 → 改 → 写回」，与设置页保存并发时会把刚存的条目盖掉。
     // 排在队里之后**重新读一次**再改，用的就不是外面这份可能已过期的快照。
     return this.withConfigLock(async () => {
-      const fresh = await loadSystemConfig(this.sdkRoot)
+      const fresh = await loadSystemConfig(this.sdkRoot, this.getAgentId())
       const list = fresh.tools?.mcpServers ?? []
       const now = list.find((e) => e.name === this.BUILTIN_CANVAS_MCP)
       if (now && (now.config as { url?: unknown }).url === url) return fresh
@@ -867,7 +867,7 @@ export class AgentConfigService extends AgentConfigBase {
         : [...list, entry]
       const healed = { ...fresh, tools: { ...(fresh.tools ?? {}), mcpServers: next } }
       // 写回磁盘（幂等、尽力而为）：下次启动也在；写失败不拦读，仍把补好的这份返回给界面
-      await writeSystemConfig(this.sdkRoot, healed).catch((err) =>
+      await writeSystemConfig(this.sdkRoot, healed, this.getAgentId()).catch((err) =>
         console.warn('[agent] 自动补回画布 MCP 落盘失败：' + String(err)),
       )
       return healed
@@ -969,7 +969,7 @@ export class AgentConfigService extends AgentConfigBase {
   /** 一次装配会真正拿到哪些工具（界面显示 + 规则列表用） */
   async resolvedTools(): Promise<{ builtin: string[]; mcp: string[]; warnings: string[] }> {
     await this.ensureInit()
-    const state = await loadAgentState({ agentId: AGENT_ID, projectId: AGENT_PROJECT_ID, root: this.sdkRoot })
+    const state = await loadAgentState({ agentId: this.getAgentId(), projectId: AGENT_PROJECT_ID, root: this.sdkRoot })
     const toolConfig = buildToolConfig(state)
     const warnings: string[] = []
     const mcp: string[] = []

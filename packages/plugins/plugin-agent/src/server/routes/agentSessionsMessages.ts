@@ -162,7 +162,9 @@ export function registerMessageRoute(app: Hono, deps: MessageRouteDeps): void {
          * （切一下会话才会显示，因为 openSession 会拉 full.goal）。
          * 读一次刚落盘的 GOAL.json 推给界面即可（beginGoal 里已写好）。
          */
-        void readGoalState(sessionScratchpadPath(agentRoot(config.dataDir), p.sessionId!))
+        // 目标文件在**这条会话自己的** Agent 配置里（切过配置 / 画布换过绑定）
+        const goalAgentId = deps.store.cachedAgentId(p.canvasId, p.sessionId!)
+        void readGoalState(sessionScratchpadPath(agentRoot(config.dataDir), p.sessionId!, goalAgentId))
           .then((g) => {
             if (g) hub?.append(p.canvasId, p.sessionId!, { type: 'goal_state', goal: g })
           })

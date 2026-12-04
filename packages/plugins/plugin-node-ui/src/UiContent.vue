@@ -47,7 +47,15 @@ import { useUiBridge } from './ui-content/useUiBridge'
 import { useUiDebugWindow } from './ui-content/useUiDebugWindow'
 import UiDebugPrompt from './ui-content/UiDebugPrompt.vue'
 import UiInteractionGate from './ui-content/UiInteractionGate.vue'
-import { UI_TOGGLE_FULLSCREEN_EVENT, applyFrameStyle, createUiFrame, moveNodeInto } from './nodeUiFullscreen'
+import {
+  FULLSCREEN_Z_INDEX,
+  UI_TOGGLE_FULLSCREEN_EVENT,
+  applyFrameStyle,
+  computeFullscreenLayout,
+  createUiFrame,
+  ensureFullscreenStyle,
+  type FullscreenLayoutHooks,
+} from './nodeUiFullscreen'
 
 const props = defineProps<{ id: string; data: Record<string, unknown> }>()
 
@@ -300,6 +308,30 @@ const { frameSeed, themeSeed, paletteSeed, pushDataToFrame, onBridgeMessage } = 
       updateNodeRuntime(id: string, patch: { data: Record<string, unknown> }): void
     }>('doc'),
   handleProxyRequest: (win, reqId, m) => void handleProxyRequest(win, reqId, m),
+  // 鼠标点进生成页面后，按键落在 iframe 里（宿主收不到）：页面只报「非输入态」的 k / g
+  // 与任何情况下的 Esc，这里按当前状态决定切全屏 / 退全屏 / 转交画布，
+  // 其余情况不处理（不抢生成页面自己的按键）。
+  onHostKey: (key) => {
+    if (key === 'Escape') {
+      if (inPageFullscreen.value) togglePageFullscreen()
+      else if (interactive.value) exitInteractive()
+      return
+    }
+    // ★ 全屏里也要能按 k 退出（toggle，不是只在非全屏时才进）
+    if (key === 'k') {
+      // 生成页面自己占用了 k 的组合键（如 ctrl+k）不算：页面桥接传的是裸键
+      if (!hasHtml.value) return
+      togglePageFullscreen()
+      return
+    }
+    /*
+     * G 是画布级的聚焦快捷键，注册在 auto-layout 里。焦点在生成页面里时宿主收不到键，
+     * 这里把 g 转成同一次按键派到 window 上，交给画布现有的键盘分发（不重复实现取景）。
+     */
+    if (key === 'g') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true }))
+    }
+  },
 })
 
 /**
@@ -479,16 +511,19 @@ const rootEl = ref<HTMLElement | null>(null)
 /**
  * 页面全屏（k 键，用户 2026-11-27 明确口径）。
  *
- * 「全屏」= **铺满这个网页窗口**，不是浏览器的原生全屏。做法是把节点内容（.ui-node）
- * 用 Teleport 搬到 body 上的浮层里，盖住整页；Esc 由我们自己退出。
- * 想连浏览器外壳（地址栏）一起去掉，再按 F11 就行 —— 两件事互不干扰。
+ * 「全屏」= **铺满这个网页窗口**，不是浏览器的原生全屏。
+ * Esc 由我们自己退出；想连浏览器外壳（地址栏）一起去掉，再按 F11 就行。
  *
- * 为什么搬 DOM 而不是复制：iframe 是活文档（输入、播放、轮询都在里面），复制一份等于重启它。
- * 搬运用 `moveBefore`（见 nodeUiFullscreen.ts），iframe 不会被重新加载。
+ * ★ 2026-12-04 改为**原地放大**：iframe 永远待在卡片里的 `.ui-frame-host` 内，
+ * 进入全屏只改它自己的内联样式（fixed + 祖先变换的逆矩阵），
+ * 祖先的裁剪与层叠由一条 `:has()` 规则统一覆盖。
+ * 不搬 DOM —— 搬 iframe 换父级会让文档重新加载（兜底 appendChild 必然重载），
+ * 用户看到的就是「全屏里是另一份文档、输入不互通」。原地放大从根上杜绝这件事。
  */
-const stageEl = ref<HTMLElement | null>(null)
-/** 节点内 iframe 的常驻容器（搬运锚点） */
+/** 节点内 iframe 的常驻容器（iframe 永远待在这里，全屏也不动它） */
 const frameHostEl = ref<HTMLElement | null>(null)
+/** 全屏时改过的祖先样式；退出时用它还原（非全屏态是空操作） */
+let fullscreenLayout: FullscreenLayoutHooks = { style: {}, restore: () => {} }
 
 /**
  * iframe 的默认样式（内联写，**不能靠 scoped**）。
@@ -544,15 +579,27 @@ function togglePageFullscreen(): void {
   setPageFullscreen(!inPageFullscreen.value)
 }
 
+/** 全屏时写给 iframe 的样式（进入 / 全屏中换文档时共用，避免两处各写一份） */
+function fullscreenFrameStyle(): Record<string, string> {
+  // 祖先的裁剪/层叠由一条 `:has()` 规则统一处理（只注入一次），这里只负责 iframe 自己
+  ensureFullscreenStyle(document)
+  fullscreenLayout = computeFullscreenLayout(iframeEl.value)
+  return {
+    ...BASE_FRAME_STYLE,
+    ...fullscreenLayout.style,
+    // 压在顶栏/底栏之上；祖先也一起抬（见 computeFullscreenLayout）
+    zIndex: String(FULLSCREEN_Z_INDEX),
+    background: fullscreenSurface.value,
+  }
+}
+
 /**
  * 进/出页面全屏。
  *
- * ★ 浮层**常驻**（见模板里的 v-show），这里只搬 iframe 一个元素。
- *
- * 早先浮层是 v-if：退出时 Vue 正在卸载那棵子树，从里面搬 iframe 会报
- * `State-preserving atomic move ... invalid hierarchy`，退化成 appendChild →
- * 文档重载（用户 2026-11-28：「退回来的时候 UI 重新渲染了」）。
- * 常驻之后祖先链任何时候都是一棵合法的树，moveBefore 不会再抛错。
+ * ★ 只改样式，不搬 DOM（见文件头 nodeUiFullscreen 的说明）：
+ * 进入时把 iframe 写成 fixed 铺满视口（带祖先变换的逆矩阵），再注入一条 `:has()` 规则
+ * 统一放开沿途祖先的裁剪、把它们抬到顶栏之上；退出时清掉 iframe 的内联样式 + 删掉那条规则。
+ * 全程 iframe 文档不重载，输入/播放/滚动位置都原样保留。
  */
 function setPageFullscreen(on: boolean): void {
   if (on === inPageFullscreen.value) return
@@ -563,29 +610,17 @@ function setPageFullscreen(on: boolean): void {
     interactive.value = true
     inPageFullscreen.value = true
     f.className = 'ui-frame is-page-fullscreen'
-    applyFrameStyle(f, {
-      ...BASE_FRAME_STYLE,
-      position: 'fixed',
-      inset: '0',
-      width: '100vw',
-      height: '100vh',
-      'max-width': 'none',
-      'max-height': 'none',
-      border: '0',
-      margin: '0',
-      zIndex: '100001',
-      background: fullscreenSurface.value,
-    })
-    // 舞台一直挂在 body 上，不用等 nextTick —— 所以进入是即时的（此前有一秒左右中间态）
-    moveNodeInto(f, stageEl.value)
+    // 按祖先变换算铺满样式（并注入那条祖先规则）
+    applyFrameStyle(f, fullscreenFrameStyle())
     return
   }
   inPageFullscreen.value = false
   if (!f) return
-  // 先按卡片尺寸还原样式，再搬回常驻宿主；整个动作同步完成，中间不会画出一帧错位
+  // 先删掉祖先规则，再按卡片尺寸还原 iframe；整个动作同步完成，中间不会画出一帧错位
   f.className = 'ui-frame'
+  fullscreenLayout.restore()
+  fullscreenLayout = { style: {}, restore: () => {} }
   applyFrameStyle(f, frameStyle.value)
-  moveNodeInto(f, frameHostEl.value)
 }
 
 /** 命令在节点元素上派的事件（不经过模块级状态，热重载后仍然收得到） */
@@ -594,31 +629,28 @@ function onToggleFullscreenEvent(): void {
 }
 
 /**
- * 节点内**常驻**的归位容器（全屏时 .ui-node 会被搬走，这里必须留在原地，否则退不回来）
+ * 归位容器：命令派发的「切换全屏」事件落在它上面。
+ *
+ * 全屏改成原地放大之后这里不再搬任何东西，只保留事件锚点 —— 命令沿节点外层向下找到
+ * `.ui-home` 再派事件，这一层始终在节点内，热重载换实例后也照样收得到。
  */
 const homeEl = ref<HTMLElement | null>(null)
 
 
-/** 事件真实落点：全屏时内容被搬走，事件只能落在 homeEl（它一直留在节点内） */
+/** 事件真实落点：homeEl 一直留在节点内（点画布外面时用它判断"点在组件内"） */
 function eventHost(): HTMLElement | null {
   return homeEl.value ?? rootEl.value
 }
 
 /**
- * 进/出页面全屏：**只搬 iframe 这一个元素**。
- *
- * ★ 不再搬 .ui-node（Vue 渲染的节点）：搬它会被下一次 patch 撤销，连带重挂 iframe、
- * 文档整个重载（用户 2026-11-28：「全屏切换的时候节点会重新刷新」）。
- * iframe 是我们自己创建的原生元素，用 moveBefore 搬来搬去，文档不会重载。
- */
-/**
- * 从全屏里被别的原因收掉时（节点被删 / 热重载重建组件）也要把内容搬回去，
- * 否则 body 上会留一个没人管的 iframe。
+ * 节点被卸载 / 热重载重建组件时，若正处在全屏，要先把祖先样式还原。
+ * 不还原的话 body 上会留下被抬高的祖先和放开的裁剪，影响下一次挂载。
  */
 onBeforeUnmount(() => {
-  // 浮层常驻在 body 上：组件先走的话，里面那颗 iframe 会变成孤儿
-  moveNodeInto(iframeEl.value, frameHostEl.value)
-  // 内容搬回原位后，节点已经不在全屏浮层里了：把状态复位，避免下次挂载沿用旧值
+  // iframe 从来没有离开过 .ui-frame-host，这里只需要把祖先样式放回去
+  fullscreenLayout.restore()
+  fullscreenLayout = { style: {}, restore: () => {} }
+  // 状态复位，避免下次挂载沿用「全屏」旧值
   inPageFullscreen.value = false
 })
 
@@ -626,8 +658,7 @@ onBeforeUnmount(() => {
 function bindFullscreenEvent(): void {
   rootEl.value?.removeEventListener(UI_TOGGLE_FULLSCREEN_EVENT, onToggleFullscreenEvent)
   homeEl.value?.removeEventListener(UI_TOGGLE_FULLSCREEN_EVENT, onToggleFullscreenEvent)
-  // 两处都挂：命令可能派给节点外层元素（rootEl），也可能派给它的父级 homeEl。
-  // 全屏时 .ui-node 被搬走，homeEl 一直留在节点里；两处都监听才不会漏。
+  // 两处都挂：命令可能派给节点外层元素（rootEl），也可能派给它的父级 homeEl
   rootEl.value?.addEventListener(UI_TOGGLE_FULLSCREEN_EVENT, onToggleFullscreenEvent)
   homeEl.value?.addEventListener(UI_TOGGLE_FULLSCREEN_EVENT, onToggleFullscreenEvent)
 }
@@ -643,7 +674,7 @@ function onFullscreenEscape(e: KeyboardEvent): void {
 
 /** ① 全局 pointerdown：点在组件之外就退出 */
 function onGlobalPointerDown(e: PointerEvent): void {
-  // 页面全屏时不自动退出交互态：此时内容已经搬出画布，点「外面」多半是点在浮层上
+  // 页面全屏时不自动退出交互态：此刻全屏内容就是用户要操作的东西
   if (inPageFullscreen.value) return
   if (!interactive.value) return
   const el = eventHost()
@@ -674,6 +705,10 @@ function syncSelected(): void {
   // 页面全屏时不动它：全屏本身就是为了操作内容，选中的是别的节点也不该把画面收掉
   if (isSelected.value && !now && !inPageFullscreen.value) exitInteractive()
   isSelected.value = now
+  // ★ 全屏借用了选中态这条通道自动退出：全屏时用户点选别的节点 / 点空白，
+  // 说明他不想再看这个节点的内容了 —— 让 iframe 留在屏幕上会挡住整张画布。
+  // 用「恰好选中这一个」判定：多选或选择变化都退出（与 Esc 同一个出口）。
+  if (inPageFullscreen.value && !(ids.length === 1 && now)) setPageFullscreen(false)
 }
 syncSelected()
 let selectionOff: (() => void) | null = null
@@ -685,11 +720,6 @@ onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeyDown, true)
     window.removeEventListener('keydown', onFullscreenEscape, true)
     window.removeEventListener('message', onBridgeMessage)
-  }
-  // 节点卸载时把内容搬回原位再销毁，避免浮层里留一个孤儿 iframe
-  if (inPageFullscreen.value) {
-    moveNodeInto(iframeEl.value, frameHostEl.value)
-    inPageFullscreen.value = false
   }
   homeEl.value?.removeEventListener(UI_TOGGLE_FULLSCREEN_EVENT, onToggleFullscreenEvent)
   selectionOff?.()
@@ -727,6 +757,12 @@ function ensureFrame(): void {
     iframeEl.value = null
     return
   }
+  /*
+   * ★ 宿主里只允许有一颗 iframe（2026-12-04 排查发现）。
+   * 重建走的是「新建元素 → 换引用」，旧元素必须显式摘掉：否则它还留在 .ui-frame-host 里，
+   * 和新文档上下叠着 —— 肉眼看就像「节点里有另一份文档」，输入的东西也永远在另一颗上。
+   */
+  removeStaleFrames(iframeEl.value)
   if (!iframeEl.value) iframeEl.value = createUiFrame(document)
   const frame = iframeEl.value
   if (!frame) return
@@ -734,12 +770,22 @@ function ensureFrame(): void {
   frame.title = '可视化节点 ' + props.id
   // 只在文档文本真的变了才重写 srcdoc：写同一个值也会让浏览器重新加载（真机踩到）
   if (frame.getAttribute('srcdoc') !== frameDoc.value) frame.setAttribute('srcdoc', frameDoc.value)
-  // 新挂上的 iframe 立刻应用尺寸样式：它没有 data-v 标记，scoped 规则对它无效，
-  // 只能靠内联（2026-11-28：真机上它只剩浏览器默认的 300×150）。
-  applyFrameStyle(frame, frameStyle.value)
+  // ★ 全屏时不能被这里改回卡片样式：ensureFrame 会在挂载 / 重建 / 热更新后跑，
+  // 一旦它写入 frameStyle 就会把刚铺满的 iframe 缩回卡片大小（真机表现：全屏闪一下就没了）。
+  // 全屏样式由 fullscreenFrameStyle 独占。
+  if (!inPageFullscreen.value) applyFrameStyle(frame, frameStyle.value)
 }
 
 onMounted(ensureFrame)
+
+/** 把宿主里除 keep 之外的 iframe 全部摘掉（重建时的旧元素、热重载残留） */
+function removeStaleFrames(keep: HTMLIFrameElement | null): void {
+  const host = frameHostEl.value
+  if (!host) return
+  for (const child of Array.from(host.children)) {
+    if (child !== keep && child.tagName === 'IFRAME') child.remove()
+  }
+}
 
 /** 只有「换一份文档」才重建：界面 HTML 改了 / 调试态切换 */
 watch(
@@ -753,8 +799,15 @@ watch(
     frame.title = '可视化节点 ' + props.id
     frame.addEventListener('load', onFrameLoad)
     frame.setAttribute('srcdoc', frameDoc.value)
+    /*
+     * ★ 换新元素前先把旧的那颗从 DOM 里摘掉：只换引用会让两颗 iframe 叠在同一个宿主里。
+     * 摘掉引用后立刻 remove，别等到 ensureFrame —— 否则这一拍里两颗文档会同时活着。
+     */
+    const stale = iframeEl.value
+    if (stale && stale !== frame) stale.remove()
     iframeEl.value = frame
-    applyFrameStyle(frame, frameStyle.value)
+    // 重建是「换一份文档」：新元素先按当前模式上样式（ensureFrame 只在非全屏时写卡片样式）
+    applyFrameStyle(frame, inPageFullscreen.value ? fullscreenFrameStyle() : frameStyle.value)
     ensureFrame()
   },
   { flush: 'post' },
@@ -765,7 +818,7 @@ watch(
   frameStyle,
   (style) => {
     // ★ 全屏时不能写：这条 watch 是 post flush，会在我们铺满之后再把 100vw 改回 100%
-    // （真机表现就是「按 k 之后先看到卡片大小、约 1 秒才铺满」）。全屏样式由 setPageFullscreen 独占。
+    // （真机表现就是「按 k 之后先看到卡片大小、约 1 秒才铺满」）。全屏样式由 fullscreenFrameStyle 独占。
     if (inPageFullscreen.value) return
     applyFrameStyle(iframeEl.value, style)
   },
@@ -775,26 +828,22 @@ watch(
 
 <template>
   <!--
-    归位容器：全屏时 iframe 被搬到浮层里，这一层留在节点内当"锚点"。
-    它和里面的 .ui-frame-host 都**常驻** —— Vue 只管它们，不跟着全屏状态增删。
+    事件锚点：命令沿节点外层找到 .ui-home 再派「切换全屏」事件。
+    iframe 永远待在里面那个 .ui-frame-host 里，全屏只改它自己的样式，不搬 DOM。
   -->
   <div ref="homeEl" class="ui-home">
-  <!-- 归位锚点：全屏退出时 .ui-node 回到这里（纯空位，Vue 不往里渲染任何东西） -->
   <div ref="rootEl" class="ui-node" :class="{ 'is-interactive': interactive, 'is-page-fullscreen': inPageFullscreen }">
     <!--
-      iframe 的**固定父级**：进/出页面全屏只给它换样式（fixed 铺满），永不搬动、永不被 Vue 重挂。
-      用户 2026-11-28「退回来 UI 重新渲染」的根因就是：搬 iframe 换父级会让 Vue 在下次 patch 时
-      按模板位置重新挂载这颗 vnode（新容器插一个全新的 iframe），文档整个重载。
+      iframe 的**固定父级**：进/出页面全屏只给 iframe 自己换样式，永不搬动、永不被 Vue 重挂。
+      不搬 DOM 是「全屏和卡片共用同一份文档」的根：任何搬动都可能让文档重新加载。
     -->
     <!--
       iframe 由脚本创建（见 useUiFrame）、由本容器装着它。
-      ★ 不能写成模板里的 <iframe>：模板节点由 Vue 管，搬走再搬回会被它重挂，
-        整个文档重载（用户 2026-11-28：全屏切换后节点重新刷新）。
+      ★ 不能写成模板里的 <iframe>：模板节点由 Vue 管，重建时会换掉整颗元素、文档重载。
     -->
 <!--
-  ★ 帧宿主**常驻**（不能写成 v-if="hasHtml"）：退出全屏时要往它里面搬 iframe，
-  它若在同一帧被 v-if 拿掉，`moveBefore` 会抛错并退化成 appendChild → 文档重载
-  （2026-11-28 真机：退出全屏后 iframe 重新加载）。空节点时它不影响布局（0 高度）。
+  ★ 帧宿主**常驻**（不能写成 v-if="hasHtml"）：全屏时 iframe 就靠父级样式铺满，
+  父级若被同一帧拿掉，iframe 会跟着重挂、文档重载。空节点时它不影响布局（0 高度）。
 -->
 <div class="ui-frame-host" ref="frameHostEl" />
     <template v-if="hasHtml">
@@ -830,20 +879,18 @@ watch(
   </div>
   </div>
   <!--
-    页面全屏浮层（用户 2026-11-27）：铺满网页窗口，不是浏览器原生全屏。
-
-    ★ 必须**常驻**，只用 v-show 控制显隐。写成 v-if 时，退出那一刻 Vue 正在卸载
-    这棵子树，从里面搬 iframe 会报 `invalid hierarchy`、退化成 appendChild，
-    文档就重新加载了（用户 2026-11-28：全屏切回来节点重新刷新）。
-    常驻后祖先链始终合法，moveBefore 全程可用，网页里也少一次挂载/卸载的卡顿。
+    退出全屏（右上角小按钮）。
+    ★ 必须挂在 body 上（Teleport）：卡片本身带画布变换，挂在卡片里会被缩放/平移带走，
+      出现在屏幕中间而不是右上角（2026-12-04 真机）。
   -->
   <Teleport to="body">
-    <div v-show="inPageFullscreen" class="ui-fullscreen-layer" :style="{ background: fullscreenSurface }">
-      <div ref="stageEl" class="ui-fullscreen-stage" />
-      <button type="button" class="ui-fullscreen-exit" @click.stop="togglePageFullscreen">退出全屏（Esc）</button>
-    </div>
+    <button
+      v-if="inPageFullscreen"
+      type="button"
+      class="ui-fullscreen-exit"
+      @click.stop="togglePageFullscreen"
+    >退出全屏（Esc）</button>
   </Teleport>
-
 </template>
 
 <style scoped>
@@ -877,22 +924,13 @@ watch(
   width: 100%;
   height: 100%;
 }
-/*
- * 归位锚点：**零尺寸**的位置标记。
- * 它只是“退出全屏时把 .ui-node 放回哪里”的坐标，绝不占布局空间 ——
- * 写成 width/height:100% 会把 .ui-node 挤到看不见（2026-11-28 真机：可视化节点全空白）。
- */
-.ui-anchor {
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
+/* 归位容器里只剩事件锚点，节点永远待在里面；全屏只改 iframe 的样式 */
 /* iframe 的固定父级：铺满卡片，本身不画东西（iframe 永远在这里，全屏也不搬走） */
 .ui-frame-host {
   width: 100%;
   height: 100%;
 }
-/* 页面全屏时内容在浮层里：铺满浮层、去掉卡片圆角 */
+/* 页面全屏时卡片本身不参与绘制：内容由 iframe 自己 fixed 铺满 */
 .ui-node.is-page-fullscreen {
   width: 100%;
   height: 100%;
@@ -900,44 +938,18 @@ watch(
 }
 
 /*
- * 页面全屏浮层（k 键，用户 2026-11-27）：铺满网页窗口，压在普通浮层之上。
- * z-index 走画布层叠带变量（--layer-modal），与 3D 预览的全屏层同一档。
- */
-.ui-fullscreen-layer {
-  position: fixed;
-  inset: 0;
-  z-index: var(--layer-modal, 100000);
-  /* 底色由内联 style 给（fullscreenSurface）：`--card-content-surface` 在宿主常是空串，
-     只写 var() 会在暗色主题下变成一片白（2026-11-28 用户截图）。这里只留兜底。 */
-  background: var(--canvas-node-panel-surface, #1f1f1f);
-}
-.ui-fullscreen-stage {
-  position: absolute;
-  inset: 0;
-}
-/* iframe 在全屏里的落点：铺满舞台（否则 iframe 只有卡片那么高） */
-.ui-fullscreen-slot {
-  position: absolute;
-  inset: 0;
-}
-/*
- * 全屏时 iframe 自己铺满窗口（Teleport disabled=false 时它挂在 body 上，
- * 但那只是“浮到外层”，父级语义仍由 Vue 维持，不会重建文档）。
- */
-/*
  * 全屏 iframe 的定位/尺寸**全部由内联样式给**（见 setPageFullscreen）。
  * 这里刻意不写规则：iframe 是 createElement 创建的，没有 data-v 标记，
- * scoped 选择器对它一律失效（此前 `.ui-frame.is-page-fullscreen` 从来没命中过，
- * 真机上退出前它仍是 static、300×150）。
+ * scoped 选择器对它一律失效。
  */
 
 /* 退出按钮：右上角小按钮（Esc 同样能退），样式对齐 ui-style-guide 的浮层件 */
 .ui-fullscreen-exit {
-  position: absolute;
+  position: fixed;
   top: 12px;
   right: 12px;
-  /* 必须压在 iframe 之上：退出按钮在浮层里，iframe 铺满窗口且 z-index 更高 */
-  z-index: calc(var(--layer-modal, 100000) + 2);
+  /* 必须压在 iframe 之上（iframe 全屏时 z-index 100001） */
+  z-index: 100010;
   padding: 4px 12px;
   border-radius: 999px;
   border: 0;

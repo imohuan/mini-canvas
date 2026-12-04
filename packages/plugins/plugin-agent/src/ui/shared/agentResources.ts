@@ -236,7 +236,7 @@ export function skillResources(skills: SkillRow[]): ResourceItem[] {
     id: 'skill:' + sk.name,
     name: sk.name,
     category: '技能',
-    value: sk.description,
+    value: (sk.sharedDir ? '共享库 · ' : '') + sk.description,
     // 引用标记：带**说明书路径**（skill.dir 是后端给的技能目录，不是文件）。
     // 后端据它写一句「说明书在 <路径>，需要时自己读」，不再贴正文（用户口径）。
     ref: { kind: 'skill', name: sk.name, value: skillDirOf(sk) },
@@ -292,7 +292,12 @@ export function mcpToolResource(server: string, toolName: string, description: s
 function skillDirOf(sk: SkillRow & { dir?: string; path?: string }): string {
   const base = sk.dir ?? sk.path
   if (!base) return ''
-  return base.replace(/[\\/]+$/, '') + '/SKILL.md'
+  /*
+   * 共享库技能：本目录只有一份指路文件，真说明书在 sharedDir。
+   * 引用标记必须指**真说明书**，否则模型读到的是一句「去别处读」的壳。
+   */
+  const target = sk.sharedDir && sk.sharedDir.trim() ? sk.sharedDir : base
+  return target.replace(/[\\/]+$/, '') + '/SKILL.md'
 }
 
 /** 画布节点的最小形状（左抽屉 / @ 菜单都用它；不 import 数据层类型） */

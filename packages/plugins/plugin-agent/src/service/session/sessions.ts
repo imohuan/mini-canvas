@@ -222,6 +222,8 @@ export function createSessionDomain(ctx: AgentServiceContext, deps: AgentService
   async function refresh(): Promise<void> {
     try {
       const cfg = await api.config()
+      // 「看哪一套配置」也随这次刷新一起拉：设置页顶部下拉、各子页读到的数据才同源
+      await deps.loadProfiles()
       state.models = (Array.isArray(cfg.models) ? cfg.models : []) as ModelRow[]
       state.providers = (Array.isArray(cfg.providers) ? cfg.providers : []) as ProviderRow[]
       state.skills = (Array.isArray(cfg.skills) ? cfg.skills : []) as SkillRow[]

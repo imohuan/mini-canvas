@@ -117,6 +117,7 @@ describe('运行环境上下文', () => {
       '后台功能脚本',
       'Agent 状态',
       '技能',
+      '共享技能库',
       '会话草稿',
     ])
     expect(info.placeholders.length).toBeGreaterThan(10)

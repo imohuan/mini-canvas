@@ -38,12 +38,16 @@
 | 手写 `url` 却没写 `outputType`，或用旧字段 `imageUrl` / `uiOutputUrl` | 文件在、右边没端口、下游读不到；旧字段也不会被读取 | 让产物走一次 `save`（界面 `CanvasUI.save` / 脚本 `ctx.save`），它会把槽位 + `url` / `outputType` / `resourceId` 一次写全 |
 | 脚本令牌没签 | `ctx.save` 报「需要登录：请在 cloud-client 的登录面板输入密码」—— 连像素运算都跑通了，只挂在保存 | 脚本子进程没有登录 cookie，**必须**由宿主签 `x-task-token`（绑定画布+节点）并传给 `runScript` |
 | 依赖声明没并进同一次写盘 | 界面照写、返回值正常，但**声明空着**（之后一点就 403） | 声明必须与 `uiHtml` **同一次写盘**交上去 |
-| 页面全屏时把 iframe 复制一份 | 复制等于重启活文档：正在输的内容丢、脚本重跑 | 把**原元素搬进** Teleport 浮层，并优先用 `moveBefore`（iframe 不重载）；没有这个 API 才退回 `appendChild`（2026-11-27，`nodeUiFullscreen.ts`） |
+| 页面全屏时把 iframe 复制一份，或者搬进浮层 | 复制等于重启活文档：正在输的内容丢、脚本重跑。搬父级更隐蔽：`moveBefore` 不可用时只能 `appendChild`，而**这一步必然重载文档** —— 用户看到的是「全屏里是另一份文档、输入不互通」 | **原地放大**：iframe 永远待在 `.ui-frame-host` 里，只改它自己的内联样式（`fixed` + 祖先变换的逆矩阵）。一笔 DOM 都不搬（2026-12-04，`nodeUiFullscreen.ts`） |
 | 缩小画布后节点里的界面整体偏到右下角 | 卡片框还在原处，内容只露出四分之一：画布缩到 32%（清晰度补偿 2 倍）时，iframe 的绘制起点跑到了宿主中心 | 内联样式表用的键是驼峰的 `transformOrigin`，而 `style.setProperty('transformOrigin', …)` **不报错也不生效**（浏览器退回默认的 `50% 50%`）。写样式前必须把驼峰键转成真正的 CSS 属性名（`transform-origin`）；`applyFrameStyle` 已修（2026-11-28） |
-| 把「全屏」做成浏览器原生全屏 | 浏览器全屏会连地址栏一起藏掉；用户要的是页面内铺满，而且 `requestFullscreen` 还会和 F11 打架 | 页面全屏 = Teleport 浮层 + 自己监听 `Esc`；想连浏览器外壳一起去掉再按 F11（2026-11-27 用户口径） |
+| 把「全屏」做成浏览器原生全屏 | 浏览器全屏会连地址栏一起藏掉；用户要的是页面内铺满，而且 `requestFullscreen` 还会和 F11 打架 | 页面全屏 = iframe 原地铺满 + 自己监听 `Esc`；想连浏览器外壳一起去掉再按 F11（2026-11-27 用户口径，2026-12-04 改实现） |
 | 命令靠模块级状态通知组件 | 插件热重载换了模块实例，画布上已挂载的组件还在听旧实例 → 命令静默失效（`j` 有用、`k` 没用） | 命令在节点元素上派自定义事件（`view.queryNodeEl` + `plume-ui:toggle-fullscreen`，见 `nodeUiFullscreen.ts`）；跨模块的「信号 → watcher」在热重载下不可靠 |
-| 退出全屏把内容搬进「归位锚点」 | 锚点若带 `width/height:100%` 会挤掉节点；若是 0×0（`overflow:hidden`）又会把节点压成 0 —— 表现都是「可视化节点全空白」 | 退出时插回 `.ui-home` 里、紧跟锚点之后（`home.insertBefore(node, anchor.nextSibling)`），锚点只记位置、**永不承载内容**；`pageFullscreen.dom.test.ts` 盯着这条 |
-| 用 `position: fixed` 让 iframe 在画布里铺满 | VueFlow 的缩放/平移在祖先 `transform` 上，fixed 会以它为包含块：尺寸被夹小（1584→644）、起点偏移，叠上 `overflow:hidden` 直接空白 | 全屏时把内容搬进 `Teleport` 到 body 的浮层（脱离画布子树）；不要清祖先 transform（会把画布坐标重置，全屏一片白） |
+| 全屏时逐个祖先写内联 `overflow` / `z-index` | 祖先多、层数深，一旦中途有动画或动画帧写样式就会打架；退出时还要精确回滚（回滚写错就把别处的样式抹掉） | **只注入一条规则**：`:where(:has(iframe.ui-frame.is-page-fullscreen):not(html):not(body))` 一次性覆盖 `overflow` 与 `z-index`，退出时删掉整条规则，一个祖先元素都不碰（2026-12-04 用户指出的第 2 种做法） |
+| 用 `position: fixed` 让 iframe 在画布里铺满，却不抵消祖先变换 | VueFlow 的缩放/平移在祖先 `transform` 上，fixed 会以它为包含块：尺寸被夹小、起点偏移，叠上 `overflow:hidden` 直接空白 | 给 iframe 一个**祖先链连乘的逆矩阵**（外层在左、内层在右，并把各层 `transform-origin` 归一到左上）；`fixed` + 视口像素尺寸，再临时放开沿途 `overflow`、抬高祖先 `z-index`。**不要**清祖先 transform（会重置画布坐标） |
+| 直接拿 `computed transform` 乘起来用，不管 `transform-origin` | 卡片是 `transform-origin: center`，缩放围绕中心做；只算 M 会漏掉原点偏移，全屏后内容整体缩小并向上跳（实测卡片缩到 62%） | 用 `normalizeTransformOrigin` 把每层换成「围绕左上角」的等价矩阵：`T(-origin) × M × T(+origin)`（2026-12-04） |
+| 重建 iframe 只换引用、不摘旧元素 | 旧 iframe 还留在 `.ui-frame-host` 里，和新文档上下叠着 —— 看起来像「节点里有另一份文档」，输入也落在被盖住的那颗上 | 重建前 `stale.remove()`，并让 `ensureFrame` 清理宿主里所有不等于当前引用的 iframe；`pageFullscreen.dom.test.ts` 盯着「始终只有一颗」 |
+| 焦点在生成页面里时按 k / Esc / g 没反应 | 按键落在 iframe 文档里，宿主窗口收不到（DOM 事件不跨文档冒泡） | 沙箱桥接把**裸键** `k` / `g`（非输入态）与**任何情况下的** `Esc` 用 `host-key` 消息报给宿主；宿主再按当前状态切全屏 / 退全屏 / 转交画布。带 Ctrl/Cmd/Alt 的组合键不透传，不抢生成页面自己的 Ctrl+K（2026-12-04） |
+| 全屏里再按 K 退不出去 | 页面按键透传那条路径只写了「不在全屏时才进」，漏了「全屏时要退」 | 两条入口（宿主键盘 / 沙箱桥接）都必须走 **toggle**，不能写 `if (!fullscreen) enter()`；`pageFullscreen.dom.test.ts` 有一条专打这条路径 |
 | 改完代码、刷新页面还是旧行为 | 后台 `/plugins/<id>/<entry>` 发的是**数据根里的安装副本**（`<数据根>/plugins/...`），不是仓库 `dist`；watch 只上报地址，不替换那份副本，刷新多少次都是旧字节 | 先确认 `GET /plugins/<id>/<entry>` 里有没有新代码（如 `rg` 搜新标识符）；没有就把仓库 `dist` 覆盖进安装副本（`plugin-node-ui.js` 与 `web.js` 两份都要），再刷新 |
 | 事件派在 `view.queryNodeEl` 返回的元素上，组件却收不到 | 它给的是 **VueFlow 节点外层元素**，组件监听的是内部的 `.ui-home`；DOM 事件只向上冒泡、不会往下传 → 「按 k 一点反应都没有」 | 命令里先 `host.querySelector('.ui-home')` 再派事件（`nodeUiFullscreen.ts`）。测试要**从外层节点元素**发起，不能直接派给 `.ui-home`，否则会假绿 |
 | 把 `view.queryNodeEl` 当函数拆下来传走 | 它是 `ViewService` 的实例方法（内部用 `this.viewport`），脱开对象后 `this` 是 undefined → `Cannot read properties of undefined (reading 'viewport')` | 用 `(id) => view.queryNodeEl?.(id) ?? null` 包一层再传；`nodeUiFullscreen.test.ts` 与字段级源码断言都盯着这条 |

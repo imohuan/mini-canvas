@@ -43,6 +43,16 @@ export interface SkillRow {
   fileCount?: number
   /** 技能目录的绝对路径（后端给；前端拼 SKILL.md 写进引用标记） */
   dir?: string
+  /** 真实内容在共享库时的目录（空 = 本目录就是真身） */
+  sharedDir?: string
+}
+
+/** 一个 Agent 配置档（设置页顶部切换用） */
+export interface AgentProfileRow {
+  id: string
+  name: string
+  initialized: boolean
+  builtin: boolean
 }
 
 export interface ModelRow {
@@ -189,6 +199,13 @@ export interface AgentServiceState {
   goalPaused: boolean
   /** 可导入的技能候选（扫来源目录；技能页用） */
   skillCandidates: Array<{ name: string; description: string; dir: string; installed: boolean }>
+  /** 共享技能库（可供当前 Agent 挂载） */
+  sharedSkills: Array<{ name: string; description: string; dir: string }>
+  /** 多 Agent 配置：可选清单 / 当前全局默认 / 当前画布绑定（空串 = 跟随默认） */
+  profiles: AgentProfileRow[]
+  activeProfileId: string
+  canvasProfileId: string
+  canvasIdForProfiles: string
   /** 上游可用模型 id（问 GET {baseUrl}/models 拿到的；模型页下拉用） */
   upstreamModels: string[]
   /** SDK 支持的客户端协议清单（从后台读，不在界面里写死） */
@@ -391,7 +408,18 @@ export interface AgentService {
   restorePolicy(): Promise<void>
   /** 设置页用的动作 */
   importSkill(dir: string): Promise<void>
+  /** 共享技能库清单（技能页「挂给当前 Agent」用） */
+  loadSharedSkills(): Promise<void>
+  /** 把一个共享技能挂到当前 Agent（只写指路文件） */
+  linkSkill(name: string): Promise<void>
+  /** 删除共享库技能（各 Agent 的指路引用一并清理） */
+  removeSharedSkill(name: string): Promise<void>
   removeSkill(name: string): Promise<void>
+  /** 多 Agent 配置：清单 / 切换 / 新建 / 画布绑定 */
+  loadProfiles(): Promise<void>
+  openProfile(agentId: string): Promise<void>
+  createProfile(agentId: string): Promise<void>
+  bindCanvasProfile(agentId: string): Promise<void>
   addMcp(body: Record<string, unknown>): Promise<void>
   removeMcp(name: string): Promise<void>
   /** 主动连一次 MCP 并列出可用工具（「检查连接」按钮） */

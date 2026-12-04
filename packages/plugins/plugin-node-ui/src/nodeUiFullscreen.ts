@@ -4,8 +4,20 @@
  * 用户口径（2026-11-27）：「这里的全屏指的是**页面全屏**，而不是浏览器的那个全屏；
  * 浏览器的全屏可以配合页面全屏 + F11 实现」。
  *
- * 所以这里不做 `requestFullscreen`，而是把节点内容搬进一个 Teleport 到 body 的浮层，
- * 盖住整个页面；`Esc` 由我们自己退出，用户想连浏览器外壳一起全屏就再按 F11。
+ * 所以这里不做 `requestFullscreen`，而是**原地**把 iframe 铺满整个页面；
+ * `Esc` 由我们自己退出，用户想连浏览器外壳一起全屏就再按 F11。
+ *
+ * ## 为什么不搬 DOM（2026-12-04 改成原地放大）
+ *
+ * 之前是把 iframe 搬进一个 Teleport 浮层，靠 `moveBefore` 保证文档不重载。
+ * 但 `moveBefore` 不可用时只能退回 `removeChild + appendChild`，而**这一步会把 iframe
+ * 重新加载一遍**（实测：输入内容全丢、页面脚本从头再跑）。
+ * 用户看到的就是「全屏里是一份新文档，和卡片里的数据不互通」。
+ *
+ * 现在改成：iframe 永远待在卡片里的宿主容器内，只改它**自己的内联样式**
+ * （fixed + 祖先变换的逆矩阵），祖先的裁剪与层叠由一条 `:has()` 规则统一覆盖。
+ * 完全不搬节点，任何浏览器都不会重载文档，
+ * 输入、播放、滚动位置在进/出全屏时都原样保留。
  *
  * ## 为什么命令用「元素上的自定义事件」通知组件
  *
@@ -19,24 +31,11 @@
 /** 命令 → 组件：请求切换页面全屏（在节点元素上派发） */
 export const UI_TOGGLE_FULLSCREEN_EVENT = 'plume-ui:toggle-fullscreen'
 
-/** iframe 在全屏时的样式（内联，优先级高于页面样式） */
-export const FULLSCREEN_FRAME_STYLE = [
-  'position:fixed',
-  'inset:0',
-  'width:100vw',
-  'height:100vh',
-  'max-width:none',
-  'max-height:none',
-  'border:0',
-  'margin:0',
-  'z-index:100001',
-].join(';')
-
 /**
  * 建一颗沙箱 iframe（**不由 Vue 渲染**）。
  *
  * 为什么自己建：模板里的节点由 Vue 管，搬走再搬回会被它重挂，整个文档重载。
- * 自己建的 DOM 只有我们在动，`moveBefore` 搬来搬去文档都不重载（用户 2026-11-28 的诉求）。
+ * 自己建的 DOM 只有我们在动，全屏时改样式不会碰它的文档（用户 2026-11-28 的诉求）。
  */
 export function createUiFrame(doc: Document = document): HTMLIFrameElement {
   const frame = doc.createElement('iframe')
@@ -69,41 +68,8 @@ export function applyFrameStyle(frame: HTMLIFrameElement | null, style: Record<s
   for (const [k, v] of Object.entries(style)) frame.style.setProperty(toCssProperty(k), v)
 }
 
-/** 组件里的常驻锚点（全屏搬运时它留在节点内） */
+/** 组件里的归位容器（命令派发的事件落在这上面，全屏时它一直在节点内） */
 export const UI_HOME_SELECTOR = '.ui-home'
-
-/**
- * 把一个元素搬到新父级。
- *
- * **能用 `moveBefore` 就一定用它**：`appendChild` 搬 iframe 会让它重新加载文档
- * （正在输入/播放的东西全丢）；`moveBefore` 是「保持状态的原子移动」，iframe 原地活着。
- * 老浏览器没有这个 API 时才退回 `appendChild` —— 节点数据仍在，桥接会在页面 ready 时把
- * 参数与上游重新推一遍，界面能自己恢复。
- */
-export function moveNodeInto(node: HTMLElement | null, target: HTMLElement | null): void {
-  if (!node || !target || node.parentElement === target) return
-  // 用运行时探测而不是扩展 HTMLElement：老 TS lib 里没有 moveBefore，扩展会打架
-  const movable = target as unknown as { moveBefore?: (n: Node, before: Node | null) => void }
-  if (typeof movable.moveBefore === 'function') {
-    try {
-      movable.moveBefore.call(target, node, null)
-      // moveBefore 失败时**不一定抛错**，也可能只是没动：确认真的搬过去了再返回，
-      // 否则全屏会"什么都没发生"（2026-11-27 排查时最容易漏的一种失败）
-      if (node.parentElement === target) return
-    } catch {
-      // 走到下面的兜底：这次搬不动，宁可让全屏只是「内容放大」也不要重载文档
-    }
-  }
-  /*
-   * 走到这里说明 moveBefore 不可用 / 没搬成。
-   *
-   * `removeChild + appendChild` 会让 iframe **重新加载文档**（实测 contentWindow 变了）。
-   * 所以退而求其次：**保留文档**优先 —— 这种老浏览器上宁可让全屏只是“内容放大”，
-   * 也不要把用户正在输入/播放的东西清空。
-   */
-  node.parentElement?.removeChild(node)
-  target.appendChild(node)
-}
 
 
 /**
@@ -132,8 +98,58 @@ export function requestNodeFullscreenToggle(
   return true
 }
 
-/** 全屏时临时清掉祖先裁剪的标记类（只动 overflow，绝不动 transform） */
-export const UI_FS_UNCLIP_CLASS = 'plume-ui-fs-unclip'
+/**
+ * 全屏时 iframe 与沿途祖先的层级。
+ *
+ * 必须高过外壳顶栏/底栏（--layer-app-chrome = 700）—— 全屏就是要盖住它们，
+ * 只写 `var(--layer-modal)` 不够：祖先若处在更低层叠上下文里，子元素的 z-index 再大也压不上去，
+ * 所以祖先也要一起抬。
+ */
+export const FULLSCREEN_Z_INDEX = 100001
+
+/** 全屏时注入的那条样式规则的 id（只注入一次，退出时整条删掉） */
+export const UI_FS_STYLE_ID = 'plume-ui-page-fullscreen-style'
+
+/**
+ * 全屏时注入的**唯一一条**样式规则。
+ *
+ * 为什么用 `:has()`：全屏要同时处理两件事 —— 放开沿途 `overflow: hidden`（否则被卡片裁掉），
+ * 以及把祖先抬到外壳顶栏/底栏（--layer-app-chrome=700）之上。逐个祖先写内联样式既啰嗦，
+ * 又要在退出时精确回滚（全屏期间别处可能也在写同一层的 style）。
+ *
+ * 这条规则等价于「给祖先链统一加一层临时样式」：`:has(iframe.ui-frame.is-page-fullscreen)`
+ * 自动命中所有包含全屏 iframe 的元素，一次性覆盖；退出时删掉这条规则，一切原样。
+ * `z-index` 写在 `position: static` 的祖先上本来就被忽略，所以不需要判断定位方式，
+ * 也不需要改 `position`（改它会把画布坐标重置）。
+ *
+ * ⚠️ 语义是「祖先链 + **后代里也有全屏 iframe 的所有元素**」：规则会命中全屏 iframe 的
+ * 兄弟分支（例如画布上其它节点）。后果可接受（它们本来就被全屏层盖住，overflow 放开/抬层
+ * 不影响可见结果），但不要把它当成「只影响祖先」。
+ */
+export function fullscreenAncestorCss(): string {
+  return [
+    // 不含 html / body：给它们放开 overflow 会改掉整页滚动行为（虽然退出会还原，但没必要）
+    ':where(:has(iframe.ui-frame.is-page-fullscreen):not(html):not(body)) {',
+    '  overflow: visible !important;',
+    '  z-index: ' + FULLSCREEN_Z_INDEX + ' !important;',
+    '}',
+  ].join('\n')
+}
+
+/** 注入全屏祖先样式（幂等：已存在就不重复插） */
+export function ensureFullscreenStyle(doc: Document = document): void {
+  if (!doc || !doc.head || doc.getElementById(UI_FS_STYLE_ID)) return
+  const el = doc.createElement('style')
+  el.id = UI_FS_STYLE_ID
+  el.textContent = fullscreenAncestorCss()
+  doc.head.appendChild(el)
+}
+
+/** 移除全屏祖先样式（退出时调用；不存在就什么也不做） */
+export function removeFullscreenStyle(doc: Document = document): void {
+  if (!doc) return
+  doc.getElementById(UI_FS_STYLE_ID)?.remove()
+}
 
 /** 把 computed transform 字符串解析成 6 元组；解析不了返回 null */
 export function parseMatrix(transform: string): [number, number, number, number, number, number] | null {
@@ -166,6 +182,86 @@ export interface FullscreenLayoutHooks {
 }
 
 /**
+ * 把沿途祖先的变换矩阵连乘，算出 iframe 该用的反向矩阵。
+ *
+ * 抽成纯函数是为了能单测：DOM 测试环境里 `getComputedStyle` 往往拿不到 transform
+ * （happy-dom 返回 'none'），只有直接喂矩阵才能验「连乘 + 求逆」对不对。
+ *
+ * @returns 反向矩阵；矩阵退化（不可逆）时返回 null
+ */
+export function inverseOfChain(
+  matrices: ReadonlyArray<[number, number, number, number, number, number]>,
+): [number, number, number, number, number, number] | null {
+  let combined: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0]
+  for (const m of matrices) {
+    const [a0, a1, a2, a3, a4, a5] = combined
+    const [b0, b1, b2, b3, b4, b5] = m
+    combined = [
+      a0 * b0 + a2 * b1,
+      a1 * b0 + a3 * b1,
+      a0 * b2 + a2 * b3,
+      a1 * b2 + a3 * b3,
+      a0 * b4 + a2 * b5 + a4,
+      a1 * b4 + a3 * b5 + a5,
+    ]
+  }
+  return invertMatrix(combined)
+}
+
+/**
+ * 把「围绕任意原点的变换」换成「围绕左上角 (0,0) 的等价变换」。
+ *
+ * CSS 的 `transform` 默认围绕 `transform-origin` 做：等价于
+ *   translate(origin) · M · translate(-origin)
+ * 祖先里既有 `transform-origin: 0 0`（画布缩放层、节点位移层），
+ * 也有 `transform-origin: center`（卡片）。只算 M 会漏掉后者的原点偏移，
+ * 全屏后内容就整体缩小并偏到左上 —— 2026-12-04 真机现象。
+ *
+ * @param m          该层 computed transform 的矩阵
+ * @param origin     computed transform-origin（形如 `150px 90px`）
+ * @param width/height 该层盒子尺寸（原点用百分比时换算用）
+ */
+export function normalizeTransformOrigin(
+  m: [number, number, number, number, number, number],
+  origin: string,
+  width: number,
+  height: number,
+): [number, number, number, number, number, number] {
+  const [ox, oy] = parseOrigin(origin, width, height)
+  if (ox === 0 && oy === 0) return m
+  /*
+   * 结果 = T(origin) · M · T(-origin)
+   * 展开后平移分量变成：M 的平移 + (origin - M·origin)
+   */
+  const [a, b, c, d, e, f] = m
+  return [a, b, c, d, e + ox - (a * ox + c * oy), f + oy - (b * ox + d * oy)]
+}
+
+/** 解析 computed transform-origin：支持 px / % / 关键字（center / left / top …） */
+function parseOrigin(origin: string, width: number, height: number): [number, number] {
+  const parts = origin.trim().split(/\s+/)
+  const x = parseOriginComponent(parts[0] ?? '0', width, 'x')
+  const y = parseOriginComponent(parts[1] ?? '0', height, 'y')
+  return [x, y]
+}
+
+function parseOriginComponent(token: string, size: number, axis: 'x' | 'y'): number {
+  if (token.endsWith('%')) {
+    const n = Number(token.slice(0, -1))
+    return Number.isFinite(n) ? (size * n) / 100 : 0
+  }
+  if (token.endsWith('px')) {
+    const n = Number(token.slice(0, -2))
+    return Number.isFinite(n) ? n : 0
+  }
+  if (token === 'center') return size / 2
+  if (token === 'left' || token === 'top') return 0
+  if (token === 'right' || token === 'bottom') return size
+  const n = Number(token)
+  return Number.isFinite(n) ? n : 0
+}
+
+/**
  * 计算「让 iframe 真正铺满视口」的样式与需要的祖先松绑。
  *
  * 为什么不能只写 `position: fixed; inset: 0`（2026-11-28 真机）：
@@ -181,15 +277,34 @@ export function computeFullscreenLayout(iframe: HTMLElement | null): FullscreenL
   const empty: FullscreenLayoutHooks = { style: {}, restore: () => {} }
   if (!iframe || typeof window === 'undefined') return empty
 
-  // 最近的、真的带 transform 的祖先（就是画布缩放层）
-  let pane: HTMLElement | null = iframe.parentElement
-  let matrix: [number, number, number, number, number, number] | null = null
-  while (pane && pane !== document.body) {
-    matrix = parseMatrix(window.getComputedStyle(pane).transform)
-    if (matrix) break
-    pane = pane.parentElement
+  /*
+   * ★ 2026-12-04：矩阵要**连乘整条祖先链**（画布缩放层 + 分组层 + 节点位移层可能各有一段），
+   * 只取最近一段会算偏。连乘到 body（不含 body 自己）。
+   *
+   * ★ 顺序必须是「外层在左、内层在右」：CSS 里祖先的变换先作用于后代，
+   * 即 M_总 = M_外 × M_内。这里从 iframe 往上收集，所以最后要**反转**再乘；
+   * 反过来乘会让偏移量算错（真机表现：全屏只铺满左半边且有明显错位）。
+   *
+   * ★ 还要把每层的 `transform-origin` 归一到左上（0,0）：祖先的缩放/平移都围绕它自己的原点做，
+   * 例如卡片是 `transform-origin: center`。直接乘原始矩阵会漏掉这段「原点偏移」，
+   * 全屏后内容会整体缩小并向上跳（2026-12-04 真机：卡片缩到 62%）。
+   * 归一化公式：T(-origin) × M × T(+origin)。
+   */
+  const chain: Array<[number, number, number, number, number, number]> = []
+  let node: HTMLElement | null = iframe.parentElement
+  while (node && node !== document.body) {
+    const cs = window.getComputedStyle(node)
+    const m = parseMatrix(cs.transform)
+    if (m) chain.push(normalizeTransformOrigin(m, cs.transformOrigin, node.clientWidth, node.clientHeight))
+    node = node.parentElement
   }
-  const inverse = matrix ? invertMatrix(matrix) : null
+  const inverse = inverseOfChain(chain.reverse())
+  /*
+   * 取不到逆矩阵（老浏览器 / 祖先变换不可解析）时不能用「视口像素 + 无缩放」——
+   * 那会在缩小的画布上画出一块比视口更大的内容、还偏在左上角。
+   * 这种情况退化成 100vw×100vh + inset:0，至少尺寸和位置是对的。
+   */
+  const fallbackToViewportUnits = !inverse
 
   /*
    * 尺寸不能用 100vw/100vh：vw 会被算进「画布坐标空间」，100vw 在 0.4067 缩放下只有 644px（实测）。
@@ -201,8 +316,8 @@ export function computeFullscreenLayout(iframe: HTMLElement | null): FullscreenL
     top: '0',
     left: '0',
     margin: '0',
-    width: window.innerWidth + 'px',
-    height: window.innerHeight + 'px',
+    width: fallbackToViewportUnits ? '100vw' : window.innerWidth + 'px',
+    height: fallbackToViewportUnits ? '100vh' : window.innerHeight + 'px',
     'max-width': 'none',
     'max-height': 'none',
     'transform-origin': '0 0',
@@ -213,27 +328,13 @@ export function computeFullscreenLayout(iframe: HTMLElement | null): FullscreenL
       'matrix(' + inverse.map((v) => Number(v.toFixed(6))).join(',') + ')'
   }
 
-  // 清掉沿途裁剪（只动 overflow；transform 一律不碰）
-  const saved: Array<{ el: HTMLElement; prev: string }> = []
-  let node: HTMLElement | null = iframe.parentElement
-  while (node && node !== document.body) {
-    const cs = window.getComputedStyle(node)
-    if (cs.overflow !== 'visible' || cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
-      saved.push({ el: node, prev: node.getAttribute('style') ?? '' })
-      node.classList.add(UI_FS_UNCLIP_CLASS)
-      node.style.setProperty('overflow', 'visible', 'important')
-    }
-    node = node.parentElement
-  }
-
   return {
     style,
-    restore: () => {
-      for (const { el, prev } of saved) {
-        el.classList.remove(UI_FS_UNCLIP_CLASS)
-        if (prev) el.setAttribute('style', prev)
-        else el.removeAttribute('style')
-      }
-    },
+    /*
+     * ★ 祖先的裁剪与层叠**不写内联样式**：由注入的一条 `:has()` 规则统一覆盖
+     * （见 fullscreenAncestorCss）。退出时只要删掉那条规则就够了 ——
+     * 一个祖先元素都不碰，所以也不会有「回滚时把别处写的样式抹掉」的问题。
+     */
+    restore: () => removeFullscreenStyle(document),
   }
 }

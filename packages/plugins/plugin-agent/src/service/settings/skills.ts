@@ -47,11 +47,38 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     await loadSkillCandidates()
   }
 
+  /** 共享技能库清单（技能页「挂给当前 Agent」用） */
+  async function loadSharedSkills(): Promise<void> {
+    try {
+      const r = await api.sharedSkills()
+      state.sharedSkills = (Array.isArray(r.skills) ? r.skills : []) as AgentServiceState['sharedSkills']
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** 把一个共享技能挂到当前 Agent（后端只写指路文件） */
+  async function linkSkill(name: string): Promise<void> {
+    const r = await api.linkSkill(name)
+    state.skills = (Array.isArray(r.skills) ? r.skills : []) as AgentServiceState['skills']
+    await loadSharedSkills()
+  }
+
+  /** 删除共享库技能（所有 Agent 的指路引用会被后端一并清掉） */
+  async function removeSharedSkill(name: string): Promise<void> {
+    await api.removeSharedSkill(name)
+    await deps.refresh()
+    await loadSharedSkills()
+  }
+
   return {
     importSkill,
     loadSkillCandidates,
     loadUpstreamModels,
     removeSkill,
+    loadSharedSkills,
+    linkSkill,
+    removeSharedSkill,
   }
 }
 

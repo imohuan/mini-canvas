@@ -116,6 +116,16 @@ export interface AgentSkillView {
   fileCount: number
   /** 技能目录的绝对路径（前端拿它拼 SKILL.md 路径，写进引用标记） */
   dir: string
+  /** 真实内容在共享库时的路径；空串 = 本目录就是真身（老数据 / 用户手动导入） */
+  sharedDir?: string
+}
+
+/** 一个 Agent 配置档（设置页顶部切换用） */
+export interface AgentProfileView {
+  id: string
+  name: string
+  initialized: boolean
+  builtin: boolean
 }
 
 export interface AgentSkillCandidate {

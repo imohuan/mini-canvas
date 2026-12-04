@@ -37,6 +37,35 @@ export const GROUP_NODE_TYPE = 'group'
 export const name = 'auto-layout'
 export const inject = ['doc', 'selection', 'view'] as string[]
 
+/** G 聚焦的留白：四周各 50 屏幕像素（与用户确认过的取景一致） */
+export const FOCUS_CONTENT_PADDING = 50
+
+/**
+ * G 聚焦的取景参数。
+ *
+ * 刻意**不避界面条**（includeBars: 'none'）、**不算节点标题条**（includeNodeTopBar: false）——
+ * 用户要的是「只聚焦节点内容，不包含上下控制栏」；不给 heightRatio 时按可用区域适配算缩放，
+ * 内容会被放到最大且四周各留 50px。**不读**「自动布局聚焦」那组设置（那是 F 的口径）。
+ */
+export function focusContentFitOptions(): {
+  padding: number
+  includeBars: 'none'
+  includeNodeTopBar: false
+} {
+  return { padding: FOCUS_CONTENT_PADDING, includeBars: 'none', includeNodeTopBar: false }
+}
+
+/**
+ * 决定 G 该作用在哪个节点上。
+ *
+ * 只有「**恰好**选中一个」时才返回 id；没选 / 多选返回空串（= 不适用），
+ * 让位给其它绑定。**不看类型** —— G 是全局快捷键，选中的是谁就框谁。
+ */
+export function resolveFocusContentTarget(selectedIds: readonly string[]): string {
+  if (selectedIds.length !== 1) return ''
+  return selectedIds[0]
+}
+
 /**
  * Config schema（标量字段登记 settings 面板；apply 收到的 config 已校验 + 补默认）。
  *
@@ -277,6 +306,20 @@ export function apply(ctx: Context, rawConfig?: AutoLayoutConfigFromSchema) {
     return true
   }
 
+/**
+ * G 聚焦：对**所有节点类型**生效（用户 2026-12-04 明确：它是全局快捷键，挑中的是谁就框谁），
+ * 取景参数固定（不读面板设置）。
+ *
+ * 与 F 的唯一区别就是参数固定：F 读「自动布局聚焦」那组设置（高度占比 / 留白 / 避界面条），
+ * G 永远是「四周 50px、不避界面条、不含节点上下控制栏」，把节点内容框到最大。
+ */
+  function focusContent(): boolean {
+    const target = resolveFocusContentTarget(selection.ids ? [...selection.ids] : [])
+    if (!target) return false
+    view.fitTo([target], focusContentFitOptions())
+    return true
+  }
+
 /** 执行自动布局（一次原子历史）。
  *  组语义（用户拍板）：主节点（组）在其所在层作为一个节点参与布局；组内部是"子画布"独立布局。
  *  平铺 → 树（支持组嵌套组）→ 从最深层组开始布局 → 布局完重算组 rect → 组作为占位参与上层 → 逐层向上。 */
@@ -379,6 +422,23 @@ export function apply(ctx: Context, rawConfig?: AutoLayoutConfigFromSchema) {
     group: 'auto-layout',
     order: 30,
     run: () => view.fitView(),
+  })
+
+  /*
+   * G：聚焦选中节点的内容（用户 2026-12-04：和 F 放在一起，**对所有节点**生效）。
+   *
+   * 为什么不放在 plugin-node-ui：快捷键是"画布级"的动作，放在布局插件里才能和 F / R
+   * 排在同一组、进同一个快捷键面板。G 与 F 是同一类动作（"框住选中的东西"），
+   * 差别只在参数固定、不看"自动布局聚焦"那组设置。
+   */
+  ctx.commands.register({
+    id: 'auto-layout:focus-content',
+    title: '聚焦节点内容',
+    keys: ['g'],
+    group: 'auto-layout',
+    order: 25,
+    when: () => resolveFocusContentTarget(selection.ids ? [...selection.ids] : []) !== '',
+    run: () => focusContent(),
   })
 
   /**

@@ -619,6 +619,28 @@ export function buildUiBridge(): string {
     '      else p.resolve(m); }',
     '  }',
     '  function ready(){ post({ __canvasUi: 1, type: ' + S + 'ready' + S + ' }); }',
+  /*
+   * 快捷键透传（2026-12-04 用户口径）：鼠标点进生成页面后，按键落在 iframe 文档里，
+   * 宿主收不到 k / g / Esc（DOM 事件不跨文档冒泡）。这里只做**一件事**：把裸键报给宿主，
+   * 宿主再决定切全屏 / 退出全屏 / 转交画布。
+   *
+   * 输入框里按 k / g 必须保持原样（那是用户在打字），所以先判 target；Esc 除外。
+   */
+  '  window.addEventListener(' + S + 'keydown' + S + ', function(e){',
+  /*
+   * Esc 一律透传：它是「退出全屏 / 退出交互」的明确意图，焦点在哪个输入控件里都一样。
+   * k / g 只在**裸键**且非输入态时透传：
+   *   · 裸键 —— Ctrl+K / Cmd+G 这类组合是生成页面自己的快捷键，抢了会改变它的行为；
+   *   · 非输入态 —— 输入框里那一个字母是用户在打字，不能抢走。
+   */
+  '    if (e.key !== ' + S + 'Escape' + S + ' && e.key !== ' + S + 'k' + S + ' && e.key !== ' + S + 'g' + S + ') return;',
+  '    if (e.key !== ' + S + 'Escape' + S + ') {',
+  '      if (e.ctrlKey || e.metaKey || e.altKey) return;',
+  '      var t = e.target;',
+  '      if (t && (t.tagName === ' + S + 'INPUT' + S + ' || t.tagName === ' + S + 'TEXTAREA' + S + ' || t.isContentEditable)) return;',
+  '    }',
+  '    post({ __canvasUi: 1, type: ' + S + 'host-key' + S + ', key: e.key });',
+  '  }, true);',
     '  window.addEventListener(' + S + 'message' + S + ', function(e){',
     '    if(e.source !== parent) return;',
     '    var d = e.data; if(!d) return;',

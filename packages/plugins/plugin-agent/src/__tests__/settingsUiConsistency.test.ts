@@ -79,14 +79,21 @@ describe('MCP 页', () => {
 })
 
 describe('Agent 设置页签', () => {
-  it('页签条自动撑高，不再用 overflow 滚动', () => {
+  it('页签改为 chips（2026-12-05 重构）：不再用 overflow 滚动，且区分全局 / 当前配置两组', () => {
     const src = read('../ui/settings/AgentSettingsPage.vue')
-    const rule = /\.asp-tab-list\s*\{([^}]*)\}/.exec(src)?.[1] ?? ''
-    expect(rule).toContain('height: auto')
-    expect(rule).toMatch(/overflow:\s*visible/)
-    expect(rule).not.toMatch(/overflow-x:\s*auto/)
-    const tab = /\.asp-tab\s*\{([^}]*)\}/.exec(src)?.[1] ?? ''
-    expect(tab).toContain('height: auto')
+    // 配置切换必须是 chips（点击明确动作），不再是 Select 下拉（用户实测：下拉无法切换）
+    expect(src).toContain('asp-chip-row')
+    expect(src).toContain('pickProfile(p.id)')
+    expect(src).not.toContain('SelectTrigger')
+    // 全局（项目共享）与当前配置两组页签分开，标签写清楚归属
+    expect(src).toContain('全局 · 项目共享')
+    expect(src).toContain('当前配置 ·')
+    expect(src).toContain("GLOBAL_TABS")
+    expect(src).toContain("SCOPED_TABS")
+    // 模型接入 / 标题模型必须在全局组；技能等必须在配置组
+    expect(src).toContain("{ key: 'models', label: '模型接入'")
+    expect(src).toContain("{ key: 'title', label: '标题模型'")
+    expect(src).toContain("{ key: 'skills', label: '技能'")
   })
 })
 

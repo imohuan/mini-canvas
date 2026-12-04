@@ -15,10 +15,34 @@ import { isSecretMask } from '../agent/config.js'
 import type { AgentRuntime } from '../agent/runtime.js'
 import { DEFAULT_POLICY } from '../agent/approval.js'
 import { iconRoutes } from './icons.js'
-import { agentRoot } from '../agent/agentPaths.js'
+import type { AgentProfilePort } from '../agent/profiles.js'
+import { AGENT_PROJECT_ID, agentRoot } from '../agent/agentPaths.js'
 
-export function agentRoutes(config: AgentConfigService, runtime: AgentRuntime): Hono {
+export function agentRoutes(
+  config: AgentConfigService,
+  runtime: AgentRuntime,
+  /** 多 Agent 配置（宿主注入；不注入 = 只有一个配置） */
+  agentProfiles?: AgentProfilePort,
+  /** 画布换绑后的回调（宿主刷新运行环境目录情报用） */
+  onCanvasAgentChange?: (canvasId: string) => void,
+): Hono {
   const app = new Hono()
+
+  /**
+   * 给某一套 Agent 补装 goal hook（幂等）。
+   *
+   * 为什么每次切配置都要调：hook 是**目录级**的（agent_state/hooks/goal），
+   * 新建的配置里没有它 —— 不补的话那套配置完全不能用目标模式，而不报错。
+   * 失败只记一笔：这是锦上添花，不该让「切配置」本身失败。
+   */
+  async function installGoalHookFor(agentId: string): Promise<void> {
+    try {
+      const { ensureGoalInstalled } = await import('../agent/goal.js')
+      await ensureGoalInstalled(agentRoot(config.dataDir), AGENT_PROJECT_ID, agentId)
+    } catch (err) {
+      console.warn('[agent] 目标 hook 安装失败：' + String(err))
+    }
+  }
 
   /**
    * 工具卡片里的图片取字节（用户口径 2026-12-01）。
@@ -188,6 +212,137 @@ export function agentRoutes(config: AgentConfigService, runtime: AgentRuntime): 
   modelRefRoute('vision', (p, m) => config.setVisionModel(p, m))
 
   app.get('/api/agent/skills', async (c) => c.json({ ok: true, skills: await config.skills() }))
+
+  /** 共享技能库里有哪些（给「挂给当前 Agent」下拉用） */
+  app.get('/api/agent/skills/shared', async (c) => {
+    const r = await guard(() => config.sharedSkills())
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, skills: r.value })
+  })
+
+  /** 当前选中的 Agent 配置（设置页顶部「配置」下拉 / 画布绑定都用它） */
+  app.get('/api/agent/profiles', async (c) => {
+    const r = await guard(async () => {
+      const port = agentProfiles
+      if (!port) {
+        return {
+          profiles: [{ id: config.getAgentId(), name: config.getAgentId(), initialized: true, builtin: true }],
+          activeId: config.getAgentId(),
+          canvasId: '',
+          canvasBinding: '',
+        }
+      }
+      const canvasId = String(c.req.query('canvasId') ?? '')
+      return {
+        profiles: await port.list(),
+        // activeId = **当前编辑面**（config 切到谁就是谁）。
+        // 为什么不用 port.activeId()：那是持久化的「全局默认」，open 切换不写盘 ——
+        // 如果这里返回 KV 默认，前端 refresh() 一拉就会把用户刚点的配置盖回去
+        //（用户实测：点 writer 后立刻弹回 canvas-agent）。
+        activeId: config.getAgentId(),
+        canvasId,
+        canvasBinding: canvasId ? await port.bindingOf(canvasId) : '',
+      }
+    })
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, ...r.value })
+  })
+
+  /** 新建一个 Agent 配置（目录 + 最小 agent_state） */
+  app.post('/api/agent/profiles', async (c) => {
+    const body = await safeJson(c)
+    if (!body || typeof body.agentId !== 'string' || !body.agentId.trim()) {
+      return c.json({ ok: false, error: '需要 agentId' }, 400)
+    }
+    const agentId = body.agentId.trim()
+    const r = await guard(async () => {
+      if (!agentProfiles) throw new Error('这台服务只支持一个 Agent 配置')
+      const created = await agentProfiles.create(agentId)
+      await installGoalHookFor(agentId)
+      return { profiles: await agentProfiles.list(), created }
+    })
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, ...r.value })
+  })
+
+  /** 切到某一套配置（全局默认；设置页顶部下拉用） */
+  app.put('/api/agent/profiles/active', async (c) => {
+    const body = await safeJson(c)
+    if (!body || typeof body.agentId !== 'string' || !body.agentId.trim()) {
+      return c.json({ ok: false, error: '需要 agentId' }, 400)
+    }
+    const agentId = body.agentId.trim()
+    const r = await guard(async () => {
+      if (!agentProfiles) throw new Error('这台服务只支持一个 Agent 配置')
+      await agentProfiles.setActive(agentId)
+      // 服务组跟着切：全局默认 + 当前配置面都指到它
+      config.setAgentId(agentId)
+      await installGoalHookFor(agentId)
+      return { activeId: config.getAgentId() }
+    })
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, ...r.value })
+  })
+
+  /**
+   * 兼容入口：与 /active 同语义（历史调用方可能还在用它）。真正的切换就是写盘，
+   * 否则 refresh() 一拉就把选择盖回去 —— 用户实测过这条（点 writer 弹回 canvas-agent）。
+   */
+  app.put('/api/agent/profiles/open', async (c) => {
+    const body = await safeJson(c)
+    if (!body || typeof body.agentId !== 'string' || !body.agentId.trim()) {
+      return c.json({ ok: false, error: '需要 agentId' }, 400)
+    }
+    const agentId = body.agentId.trim()
+    const r = await guard(async () => {
+      if (!agentProfiles) throw new Error('这台服务只支持一个 Agent 配置')
+      await agentProfiles.setActive(agentId)
+      config.setAgentId(agentId)
+      await installGoalHookFor(agentId)
+      return { activeId: config.getAgentId() }
+    })
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, ...r.value })
+  })
+
+  /** 画布绑定（agentId 为空 = 跟随全局默认） */
+  app.put('/api/agent/profiles/canvas', async (c) => {
+    const body = await safeJson(c)
+    if (!body || typeof body.canvasId !== 'string' || !body.canvasId.trim()) {
+      return c.json({ ok: false, error: '需要 canvasId' }, 400)
+    }
+    const canvasId = body.canvasId.trim()
+    const agentId = typeof body.agentId === 'string' && body.agentId.trim() ? body.agentId.trim() : null
+    const r = await guard(async () => {
+      if (!agentProfiles) throw new Error('这台服务只支持一个 Agent 配置')
+      await agentProfiles.bindCanvas(canvasId, agentId)
+      if (agentId) await installGoalHookFor(agentId)
+      onCanvasAgentChange?.(canvasId)
+      return { canvasId, canvasBinding: await agentProfiles.bindingOf(canvasId) }
+    })
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, ...r.value })
+  })
+
+  /** 把「一个 Agent 配置里的技能」挂给当前配置（不复制真实文件，只写指路文件） */
+  app.post('/api/agent/skills/link', async (c) => {
+    const body = await safeJson(c)
+    if (!body || typeof body.name !== 'string' || !body.name.trim()) {
+      return c.json({ ok: false, error: '需要 name（共享库里的技能名）' }, 400)
+    }
+    const name = body.name.trim()
+    const r = await guard(() => config.linkSharedSkill(name))
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, skills: r.value })
+  })
+
+  /** 删除共享库里的一个技能（顺手摘掉所有 Agent 的指路引用） */
+  app.delete('/api/agent/skills/shared/:name', async (c) => {
+    const name = decodeURIComponent(c.req.param('name'))
+    const r = await guard(() => config.removeSharedSkill(name))
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, removed: name })
+  })
   app.get('/api/agent/skills/sources', async (c) =>
     c.json({ ok: true, candidates: await config.skillCandidates() }),
   )

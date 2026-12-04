@@ -12,4 +12,12 @@ export { assembleAgentServices, type AgentServices, type AssembleAgentOptions } 
 export type { AgentHostPorts, AgentKvPort, AgentPromptSectionView, AgentTurnEnvelope, AgentTurnOutcome } from './ports.js'
 export { agentPlugins, createAgentSessionPlugin, AGENT_SERVICES } from './routes/plugin.js'
 export { canvasDir, isSafeCanvasId, agentRoot, agentDirPath, sessionScratchpadPath, AGENT_ID, AGENT_PROJECT_ID } from './agent/agentPaths.js'
+export {
+  AgentProfileSelection,
+  AGENT_ACTIVE_KEY,
+  AGENT_CANVAS_BINDINGS_KEY,
+  isSafeAgentId,
+  type AgentProfilePort,
+  type AgentProfileView,
+} from './agent/profiles.js'
 export { setVendorPluginsDir, vendorPluginsDir } from './agent/vendorPlugins.js'

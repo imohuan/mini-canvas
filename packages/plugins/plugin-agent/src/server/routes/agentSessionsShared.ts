@@ -79,6 +79,9 @@ export async function readPrefs(
     if (typeof body.modelId === 'string' && body.modelId) prefs.modelId = body.modelId
     if (Array.isArray(body.mcpServers)) prefs.mcpServers = body.mcpServers.map(String)
     if (Array.isArray(body.skills)) prefs.skills = body.skills.map(String)
+    // 这条会话用哪套 Agent 配置：界面从「画布绑定 / 全局默认」里取，随消息带过来。
+    // 不带也可以（旧客户端）：运行时会按画布绑定再解析一次。
+    if (typeof body.agentId === 'string' && body.agentId.trim()) prefs.agentId = body.agentId.trim()
     // 模式系统提示词（全能创作 / 剧本创编各一套）：随这一轮传给运行时，
     // 它在建会话时临时替换 AGENTS.md（见 AgentRuntime.ensureSession）。
     if (typeof body.systemPrompt === 'string' && body.systemPrompt.trim()) prefs.systemPrompt = body.systemPrompt

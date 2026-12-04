@@ -60,6 +60,14 @@ export interface AgentHostPorts {
   runMiddleware: (turn: AgentTurnEnvelope) => Promise<AgentTurnOutcome>
   /** 一键导入技能的候选目录（缺省用宿主默认） */
   skillSources?: string[]
+  /** 启动时选中的 Agent 配置 id（缺省 = 内置 canvas-agent） */
+  agentId?: string
+  /** 列出 / 新建 / 切换 Agent 配置（宿主注入；不注入 = 只有一个配置，界面不显示切换器） */
+  agentProfiles?: import('./agent/profiles.js').AgentProfilePort
+  /** 某张画布实际绑定哪个 Agent（缺省 = 全局默认） */
+  resolveCanvasAgent?: (canvasId: string) => string
+  /** 画布的 Agent 绑定变了（宿主据此刷新运行环境目录情报） */
+  onCanvasAgentChange?: (canvasId: string) => void
   /** vendor 资产目录（goal hook 的仓库内来源）；不给就回落到 SDK 那份 */
   vendorPluginsDir?: string
   /** 诊断日志 */

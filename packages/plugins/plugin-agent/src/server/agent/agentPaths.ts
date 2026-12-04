@@ -44,14 +44,14 @@ export function agentRoot(root: string): string {
   return path.join(root, 'agent')
 }
 
-/** <agentRoot>/<projectId>/agents/<agentId> */
-export function agentDirPath(root: string): string {
-  return path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents', AGENT_ID)
+/** <agentRoot>/<projectId>/agents/<agentId>（不给 id = 内置默认那个） */
+export function agentDirPath(root: string, agentId: string = AGENT_ID): string {
+  return path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents', agentId)
 }
 
 /** <agentDir>/agent_state（与 SDK 的 agentStateDir 同形） */
-export function agentStateDir(root: string): string {
-  return path.join(agentDirPath(root), 'agent_state')
+export function agentStateDir(root: string, agentId: string = AGENT_ID): string {
+  return path.join(agentDirPath(root, agentId), 'agent_state')
 }
 
 /**
@@ -101,7 +101,7 @@ export function canvasWorkspaceDir(root: string, canvasId: string): string {
  * （否则我们读一份、SDK 与插件写另一份）：`<root>/<projectId>/agents/<agentId>/scratchpad/<sessionId>`。
  * 目标的 GOAL.json 就落在这里（插件约定）。
  */
-export function sessionScratchpadPath(root: string, sessionId: string): string {
+export function sessionScratchpadPath(root: string, sessionId: string, agentId: string = AGENT_ID): string {
   if (!isSafeSessionId(sessionId)) throw new Error('[agentPaths] 非法会话 id: ' + sessionId)
   /**
    * 与 SDK 的 `sessionScratchpadDir(root, projectId, agentId, sessionId)` **逐字同形**：
@@ -115,5 +115,15 @@ export function sessionScratchpadPath(root: string, sessionId: string): string {
    * 插件在真目录里读不到 ⇒ 目标永远不结束、界面也永远看不到目标状态。
    * 所以这里**不复用**任何别的路径函数，按 SDK 的公式逐段拼，一眼能对上。
    */
-  return path.join(root, AGENT_PROJECT_ID, 'agents', AGENT_ID, 'scratchpad', sessionId)
+  return path.join(root, AGENT_PROJECT_ID, 'agents', agentId, 'scratchpad', sessionId)
+}
+
+/**
+ * **共享技能库**（真实文件只存这一份）。
+ *
+ * 为什么和 agent_state/skills 分开：技能内容与 Agent 无关；每个 Agent 只需要一个
+ * 指路文件。共享库挂在数据根下 `skills/`，方便用户自己备份 / 手动放技能包。
+ */
+export function sharedSkillsDir(dataRoot: string): string {
+  return path.join(dataRoot, 'skills')
 }

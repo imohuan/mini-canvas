@@ -70,16 +70,16 @@ export interface SystemConfigLike {
 }
 
 /** 读 Agent 的 system_config.yaml（未初始化时带 init 建一份，避免首次进设置页就报错） */
-export async function loadSystemConfig(root: string): Promise<SystemConfigLike> {
+export async function loadSystemConfig(root: string, agentId: string = AGENT_ID): Promise<SystemConfigLike> {
   // 不带 init：初始化由 AgentConfigService.ensureInit 串行负责（并发初始化会撞车）
-  const state = await loadAgentState({ agentId: AGENT_ID, projectId: AGENT_PROJECT_ID, root })
+  const state = await loadAgentState({ agentId, projectId: AGENT_PROJECT_ID, root })
   return state.systemConfig as unknown as SystemConfigLike
 }
 
 /** 写回 system_config.yaml（SDK 无公开写入口，直接写 YAML；形状永远是 SDK 自己加载出来的那份） */
-export async function writeSystemConfig(root: string, cfg: unknown): Promise<void> {
+export async function writeSystemConfig(root: string, cfg: unknown, agentId: string = AGENT_ID): Promise<void> {
   const yaml = await import('yaml')
-  const target = systemConfigPath(root, AGENT_PROJECT_ID, AGENT_ID)
+  const target = systemConfigPath(root, AGENT_PROJECT_ID, agentId)
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.writeFile(target, yaml.stringify(cfg, { lineWidth: 0 }), 'utf8')
 }

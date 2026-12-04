@@ -73,6 +73,8 @@ export interface AgentRuntimeContext {
   skillsDir: string
   /** 会话草稿父目录（每个会话一个子目录） */
   scratchpadRoot: string
+  /** 当前跑这个 Agent 的配置 id（多 Agent 时每个不同） */
+  agentId?: string
 }
 
 /**
@@ -81,10 +83,11 @@ export interface AgentRuntimeContext {
  * 每一段都与 SDK 自己算的路径**逐字同形**（见 agentPaths.ts 的说明）——
  * 这里写错一段，模型就会照着一个不存在的目录去找东西。
  */
-export function buildRuntimeContext(deps: { baseUrl: string; dataRoot: string }): AgentRuntimeContext {
+export function buildRuntimeContext(deps: { baseUrl: string; dataRoot: string; agentId?: string }): AgentRuntimeContext {
   const dataRoot = deps.dataRoot
   const root = agentRoot(dataRoot)
-  const stateDir = path.join(root, AGENT_PROJECT_ID, 'agents', AGENT_ID, 'agent_state')
+  const agentId = deps.agentId ?? AGENT_ID
+  const stateDir = path.join(root, AGENT_PROJECT_ID, 'agents', agentId, 'agent_state')
   return {
     baseUrl: (deps.baseUrl ?? '').replace(/\/+$/, ''),
     dataRoot,
@@ -93,7 +96,8 @@ export function buildRuntimeContext(deps: { baseUrl: string; dataRoot: string })
     taskScriptsDir: path.join(dataRoot, 'task-scripts'),
     agentStateDir: stateDir,
     skillsDir: path.join(stateDir, 'skills'),
-    scratchpadRoot: path.join(root, AGENT_PROJECT_ID, 'agents', AGENT_ID, 'scratchpad'),
+    scratchpadRoot: path.join(root, AGENT_PROJECT_ID, 'agents', agentId, 'scratchpad'),
+    agentId,
   }
 }
 
@@ -148,7 +152,7 @@ export function agentContextPlaceholders(ctx: AgentRuntimeContext): AgentContext
     { token: '{{CWD}}', value: '', description: '本会话的工作目录（每个画布一个）', source: 'harness' },
     { token: '{{SESSION_ID}}', value: '', description: '本会话的 id', source: 'harness' },
     { token: '{{PROJECT_DIR}}', value: '', description: 'App Data Dir（即数据根）', source: 'harness' },
-    { token: '{{AGENT_ID}}', value: AGENT_ID, description: 'Agent id', source: 'harness' },
+    { token: '{{AGENT_ID}}', value: ctx.agentId ?? AGENT_ID, description: 'Agent id', source: 'harness' },
     { token: '{{DATE}}', value: today(), description: '今天（本地日期）', source: 'harness' },
     { token: '{{PLATFORM}}', value: process.platform, description: '运行平台', source: 'harness' },
     { token: '{{OS_VERSION}}', value: osVersion(), description: '操作系统版本', source: 'harness' },
@@ -192,6 +196,7 @@ export function agentContextInfo(ctx: AgentRuntimeContext): AgentContextInfo {
       { label: '后台功能脚本', path: slash(ctx.taskScriptsDir) },
       { label: 'Agent 状态', path: slash(ctx.agentStateDir) },
       { label: '技能', path: slash(ctx.skillsDir) },
+    { label: '共享技能库', path: slash(path.join(ctx.dataRoot, 'skills')) },
       { label: '会话草稿', path: slash(ctx.scratchpadRoot) },
     ],
     placeholders: agentContextPlaceholders(ctx),
@@ -228,6 +233,7 @@ export function runtimeContextSection(ctx: AgentRuntimeContext): PromptSection {
     '- 后台功能脚本：' + slash(ctx.taskScriptsDir),
     '- Agent 状态目录：' + slash(ctx.agentStateDir) + '（放 AGENTS.md、skills/、memory/）',
     '- 技能目录：' + slash(ctx.skillsDir),
+    '- 共享技能库：' + slash(path.join(ctx.dataRoot, 'skills')) + '（技能真实文件只存这里一份；技能目录里的同名项可能只是指路文件）',
     '- 会话草稿目录：' + slash(ctx.scratchpadRoot) + '/<会话id>',
     '- 工作目录：每个画布一个，就是 Environment 那行的 CWD；文件类工具出不去它。',
     '',

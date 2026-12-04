@@ -22,6 +22,13 @@ export interface UseUiBridgeOptions {
     updateNodeRuntime(id: string, patch: { data: Record<string, unknown> }): void
   } | undefined
   handleProxyRequest: (win: Window, reqId: string, m: Record<string, unknown>) => void
+  /**
+   * 生成页面把「非输入态」的 k / g 与任何情况下的 Escape 报回来（2026-12-04）。
+   *
+   * 为什么要这条：鼠标点进生成页面后，按键落在 iframe 文档里，宿主窗口收不到
+   * （DOM 事件不跨文档冒泡）。页面侧只做「判断不是输入框就上报」，怎么响应由宿主决定。
+   */
+  onHostKey?: (key: string) => void
 }
 
 interface CanvasUiMessage extends Record<string, unknown> {
@@ -33,6 +40,7 @@ interface CanvasUiMessage extends Record<string, unknown> {
   reqId?: unknown
   payload?: unknown
   name?: unknown
+  key?: unknown
   runId?: unknown
   args?: unknown
   wait?: unknown
@@ -132,6 +140,14 @@ export function useUiBridge(options: UseUiBridgeOptions) {
     // 报到：页面已就绪 → 把存下来的状态送过去（刷新恢复）。同步返回，不走下面的 doc 写入。
     if (m.type === 'ready') {
       pushDataToFrame()
+      return
+    }
+    /*
+     * 快捷键透传（2026-12-04）：鼠标点进生成页面后，按键落在 iframe 文档里，宿主收不到。
+     * 页面报「非输入态」的 k / g 与任何情况下的 Escape，怎么响应交给组件（它知道自己在不在全屏）。
+     */
+    if (m.type === 'host-key' && typeof m.key === 'string' && m.key) {
+      options.onHostKey?.(m.key)
       return
     }
     // 代发：沙箱页不再自己请求后台，全部交给宿主（同源 + 管理令牌）。

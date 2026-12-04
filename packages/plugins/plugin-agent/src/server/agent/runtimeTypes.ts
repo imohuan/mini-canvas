@@ -59,6 +59,8 @@ export interface PendingApproval {
 }
 
 export interface SessionPrefs {
+  /** 这条会话用哪个 Agent 配置（技能 / MCP / 提示词 / system_config 都跟着它）；缺省 = 宿主当前默认 */
+  agentId?: string
   provider?: string
   modelId?: string
   /** 本次要连的 MCP 服务名（不传 = 全部已配置的） */
@@ -82,7 +84,12 @@ export interface SessionPrefs {
 export interface AgentRuntimeDeps {
   root: string
   store: AgentSessionStore
-  agent(): Promise<AgentLike>
+  /** 取某个 Agent 配置的 SDK 实例；缺省参数 = 宿主默认配置 */
+  agent(agentId?: string): Promise<AgentLike>
+  /** 当前宿主默认 Agent 配置（会话没显式指定 agentId 时用它） */
+  defaultAgentId?(): string
+  /** 按画布解析 Agent 配置（画布绑定优先；缺省 = 用当前默认） */
+  agentIdForCanvas?(canvasId: string): string | undefined
   makeUserMessage(text: string, images?: string[]): unknown | unknown[]
   /**
    * 造一条**宿主注入**的用户消息（SDK 的 userText(text, 'harness')）。

@@ -90,6 +90,8 @@ export interface SessionMetaView {
   preview?: string
   provider?: string
   modelId?: string
+  /** 这条会话属于哪套 Agent 配置（老数据没有 = 内置默认） */
+  agentId?: string
 }
 
 export interface TurnView {
@@ -347,6 +349,50 @@ export class AgentApi {
 
   skillSources(): Promise<Record<string, unknown>> {
     return this.json('/api/agent/skills/sources')
+  }
+
+  /** 多 Agent 配置：清单 / 全局默认 / 画布绑定 */
+  profiles(canvasId?: string): Promise<Record<string, unknown>> {
+    const q = canvasId ? '?canvasId=' + encodeURIComponent(canvasId) : ''
+    return this.json('/api/agent/profiles' + q)
+  }
+
+  /** 新建一个 Agent 配置（目录 + 最小 agent_state） */
+  createProfile(agentId: string): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/profiles', { method: 'POST', body: JSON.stringify({ agentId }) })
+  }
+
+  /**
+   * 切到某一套配置（全局默认 + 当前编辑面一起切，写盘）。
+   *
+   * 为什么用 active 而不是只切进程内：切过去之后界面上所有读（技能 / MCP / 提示词）
+   * 都落到它，且 refresh() 再拉 profiles 不会把选择盖回去 —— active 就是持久化的真相。
+   */
+  openProfile(agentId: string): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/profiles/active', { method: 'PUT', body: JSON.stringify({ agentId }) })
+  }
+
+  /** 画布绑定（agentId 为空 = 跟随全局默认） */
+  bindCanvasProfile(canvasId: string, agentId: string | null): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/profiles/canvas', {
+      method: 'PUT',
+      body: JSON.stringify({ canvasId, agentId }),
+    })
+  }
+
+  /** 共享技能库里有哪些 */
+  sharedSkills(): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/shared')
+  }
+
+  /** 把共享技能挂给当前 Agent（只写指路文件，不复制真实内容） */
+  linkSkill(name: string): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/link', { method: 'POST', body: JSON.stringify({ name }) })
+  }
+
+  /** 删除共享库里的一个技能（后端会一并摘掉各 Agent 的指路引用） */
+  removeSharedSkill(name: string): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/shared/' + encodeURIComponent(name), { method: 'DELETE' })
   }
 
   removeSkill(name: string): Promise<Record<string, unknown>> {

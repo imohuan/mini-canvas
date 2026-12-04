@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 /**
- * 页面全屏（用户 2026-11-27 纠正口径）。
+ * 页面全屏（用户 2026-11-27 纠正口径，2026-12-04 改为原地放大）。
  *
  * 用户原话：「这里的全屏指的是**页面全屏**，而不是浏览器那个全屏；
  * 那个全屏可以配合页面全屏 + F11 实现」。
@@ -8,14 +9,34 @@
  *   1. **不用**浏览器原生全屏（不调 requestFullscreen）；
  *   2. 命令通过**节点元素上的事件**通知组件 —— 不经过模块级状态，热重载后 `k` 仍然有效
  *      （上一次 bug 就是「命令改模块变量 → 组件 watch」，热重载换实例后静默失效）；
- *   3. 搬内容优先用 moveBefore（iframe 不重载），没有这个 API 才退回 appendChild。
+ *   3. 全屏**只改样式、不搬 DOM**（搬 iframe 换父级会重载文档 → 输入全丢）。
  */
 import { describe, expect, it, vi } from 'vitest'
 import { Context, NodeFactory, NodeRegistry, ThemeRegistry, NodeStore, EdgeStore, Selection, History, GraphDocument, createDocService } from '@plume-canvas/canvas-data'
 import { CommandRegistry } from '@plume-canvas/kernel'
 import { nodeUiPlugin, UI_NODE_TYPE } from '../nodeUiPlugin'
 import { UI_FULLSCREEN_COMMAND } from '../nodeUiShortcuts'
-import { UI_TOGGLE_FULLSCREEN_EVENT, applyFrameStyle, moveNodeInto, requestNodeFullscreenToggle } from '../nodeUiFullscreen'
+import {
+  FULLSCREEN_Z_INDEX,
+  UI_TOGGLE_FULLSCREEN_EVENT,
+  applyFrameStyle,
+  computeFullscreenLayout,
+  ensureFullscreenStyle,
+  fullscreenAncestorCss,
+  inverseOfChain,
+  normalizeTransformOrigin,
+  parseMatrix,
+  invertMatrix,
+  removeFullscreenStyle,
+  requestNodeFullscreenToggle,
+} from '../nodeUiFullscreen'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+/** 读源码用绝对路径：happy-dom 环境下 import.meta.url 不是 file:，不能拿它拼 URL */
+function readSource(relative: string): string {
+  return readFileSync(resolve(process.cwd(), 'src', relative), 'utf8')
+}
 
 describe('applyFrameStyle：驼峰键必须写成真正的 CSS 属性', () => {
   /**
@@ -74,69 +95,173 @@ describe('页面全屏：命令 → 节点事件 → 组件', () => {
   })
 
   it('★ 不用浏览器原生全屏（用户要的是页面内铺满，F11 才交给浏览器）', async () => {
-    const src = await import('node:fs').then((fs) =>
-      fs.readFileSync(new URL('../nodeUiFullscreen.ts', import.meta.url), 'utf8'),
-    )
+    const src = readSource('nodeUiFullscreen.ts')
     expect(src).not.toContain('requestFullscreen(')
     expect(src).not.toContain('exitFullscreen')
   })
 })
 
-describe('搬运节点内容', () => {
-  function parent(hasMoveBefore: boolean) {
-    const added: Node[] = []
-    const moved: Node[] = []
-    const el = {
-      appendChild: (n: Node) => {
-        added.push(n)
-        return n
-      },
-      ...(hasMoveBefore
-        ? {
-            moveBefore: (n: Node) => {
-              moved.push(n)
-            },
-          }
-        : {}),
-    }
-    return { el: el as unknown as HTMLElement, added, moved }
+describe('★ 全屏不再搬 DOM（搬父级会让 iframe 重载文档）', () => {
+  it('源码里不许出现 moveNodeInto / appendChild 搬运', async () => {
+    const src = readSource('nodeUiFullscreen.ts')
+    expect(src).not.toContain('moveNodeInto')
+    expect(src).not.toMatch(/removeChild((iframe|node))/)
+  })
+})
+
+describe('矩阵工具', () => {
+  it('parseMatrix：解析 matrix(...)；scale(...) 与非法值返回 null', () => {
+    expect(parseMatrix('matrix(0.5, 0, 0, 0.5, 100, 50)')).toEqual([0.5, 0, 0, 0.5, 100, 50])
+    expect(parseMatrix('scale(0.5)')).toBeNull()
+    expect(parseMatrix('matrix(1, 2, 3)')).toBeNull()
+    expect(parseMatrix('none')).toBeNull()
+  })
+
+  it('invertMatrix：与单位矩阵相乘得到单位矩阵；退化矩阵返回 null', () => {
+    const m: [number, number, number, number, number, number] = [0.5, 0, 0, 0.5, 140, 70]
+    const inv = invertMatrix(m)!
+    expect(inv).not.toBeNull()
+    // m × inv ≈ I
+    const [a, b, c, d, e, f] = m
+    const [ia, ib, ic, id, ie, iff] = inv
+    expect(a * ia + c * ib).toBeCloseTo(1, 6)
+    expect(a * ic + c * id).toBeCloseTo(0, 6)
+    expect(b * ia + d * ib).toBeCloseTo(0, 6)
+    expect(b * ic + d * id).toBeCloseTo(1, 6)
+    expect(a * ie + c * iff + e).toBeCloseTo(0, 6)
+    expect(b * ie + d * iff + f).toBeCloseTo(0, 6)
+    expect(invertMatrix([0, 0, 0, 0, 0, 0])).toBeNull()
+  })
+})
+
+describe('computeFullscreenLayout：铺满视口且不搬 DOM', () => {
+  function makeFrame(parent: HTMLElement | null): HTMLIFrameElement {
+    return { parentElement: parent, style: {}, classList: { add() {}, remove() {} }, getAttribute: () => null } as unknown as HTMLIFrameElement
   }
 
-  it('★ 有 moveBefore 时用它（iframe 不重载、内容不丢）', () => {
-    const { el, added, moved } = parent(true)
-    const node: { parentElement: HTMLElement | null } = { parentElement: null }
-    // 真 moveBefore 会把 parentElement 换成新父级：假实现照做，才能验到「搬成了就不 appendChild」
-    ;(el as unknown as { moveBefore: (n: { parentElement: unknown }, b: unknown) => void }).moveBefore = (n) => {
-      moved.push(n as Node)
-      n.parentElement = el
-    }
-    moveNodeInto(node as unknown as HTMLElement, el)
-    expect(moved).toHaveLength(1)
-    expect(added).toHaveLength(0)
+  /*
+   * happy-dom 的 getComputedStyle 读不到 transform（永远返回 'none'），
+   * 所以「连乘 + 求逆」的数值本身用 inverseOfChain 单测钉，DOM 这层只钉结构与副作用。
+   */
+  it('★ 连乘 + 求逆：单层 scale(0.5) → scale(2)', () => {
+    expect(inverseOfChain([[0.5, 0, 0, 0.5, 0, 0]])!.map(Math.abs)).toEqual([2, 0, 0, 2, 0, 0])
   })
 
-  it('没有 moveBefore 时退回 appendChild（老浏览器也要能全屏）', () => {
-    const { el, added } = parent(false)
-    const node = { parentElement: null } as unknown as HTMLElement
-    moveNodeInto(node, el)
-    expect(added).toHaveLength(1)
+  it('★ 连乘 + 求逆：画布层 translate(100,50)scale(.5) × 节点层 translate(20,10)', () => {
+    /*
+     * combined = M_pane × M_node = scale(.5) translate(110, 55)；
+     * 逆 = scale(2) translate(-220, -110)，即把祖先原点精确映回视口 (0,0)。
+     */
+    const inv = inverseOfChain([
+      [0.5, 0, 0, 0.5, 100, 50],
+      [1, 0, 0, 1, 20, 10],
+    ])!
+    expect(inv[0]).toBeCloseTo(2, 6)
+    expect(inv[3]).toBeCloseTo(2, 6)
+    // 逆矩阵把点 (0,0) 映到 (-220, -120) 的相反数位置：验证「祖先原点落在视口原点」
+    expect(inv[4]).toBeCloseTo(-220, 6)
+    expect(inv[5]).toBeCloseTo(-110, 6)
   })
 
-  it('已经在目标里就什么都不做（避免无意义搬运）', () => {
-    const { el, added, moved } = parent(true)
-    const node = { parentElement: el } as unknown as HTMLElement
-    moveNodeInto(node, el)
-    expect(added).toHaveLength(0)
-    expect(moved).toHaveLength(0)
+  it('★ 连乘 + 求逆：恒等链 → 单位矩阵；退化链 → null', () => {
+    expect(inverseOfChain([])!.map(Math.abs)).toEqual([1, 0, 0, 1, 0, 0])
+    expect(inverseOfChain([[0, 0, 0, 0, 0, 0]])).toBeNull()
   })
 
-  it('★ moveBefore 静默没搬成时也要退回 appendChild（否则全屏像没按）', () => {
-    const { el, added, moved } = parent(true)
-    // 假 moveBefore：不报错，也没把节点搬过去（parentElement 仍是 null）
-    const node = { parentElement: null } as unknown as HTMLElement
-    moveNodeInto(node, el)
-    expect(moved).toHaveLength(1)
-    expect(added).toHaveLength(1)
+  /**
+   * ★ 2026-12-04 真机：卡片是 `transform-origin: center`，缩放围绕中心做。
+   * 只乘原始矩阵会漏掉原点偏移，全屏后内容缩小并向上跳。这里钉住归一化公式。
+   */
+  it('★ transform-origin 归一：center 原点要把偏移补进平移分量', () => {
+    // 200×100 的盒子，中心原点 = (100, 50)，缩放 0.5
+    const m: [number, number, number, number, number, number] = [0.5, 0, 0, 0.5, 0, 0]
+    const n = normalizeTransformOrigin(m, '100px 50px', 200, 100)
+    // 新增平移 = origin - M·origin = (100,50) - (50,25) = (50,25)
+    expect(n[0]).toBeCloseTo(0.5, 6)
+    expect(n[3]).toBeCloseTo(0.5, 6)
+    expect(n[4]).toBeCloseTo(50, 6)
+    expect(n[5]).toBeCloseTo(25, 6)
+  })
+
+  it('transform-origin 已经是左上角 → 原样返回（画布缩放层 / 节点位移层都是这种）', () => {
+    const m: [number, number, number, number, number, number] = [0.5, 0, 0, 0.5, 100, 50]
+    expect(normalizeTransformOrigin(m, '0px 0px', 200, 100)).toEqual(m)
+  })
+
+  it('百分比与关键字原点都能解析（50% 50% / center center）', () => {
+    const m: [number, number, number, number, number, number] = [2, 0, 0, 2, 0, 0]
+    const a = normalizeTransformOrigin(m, '50% 50%', 400, 200)
+    expect(a[4]).toBeCloseTo(-200, 6)
+    expect(a[5]).toBeCloseTo(-100, 6)
+    expect(normalizeTransformOrigin(m, 'center center', 400, 200)).toEqual(a)
+  })
+
+  it('★ 视口尺寸按像素给、fixed 定位、transform-origin 在左上', () => {
+    const body = document.body
+    const pane = document.createElement('div')
+    body.appendChild(pane)
+
+    const frame = makeFrame(pane)
+    const hooks = computeFullscreenLayout(frame)
+    expect(hooks.style.position).toBe('fixed')
+    expect(hooks.style.top).toBe('0')
+    expect(hooks.style.left).toBe('0')
+    expect(hooks.style.width).toBe(window.innerWidth + 'px')
+    expect(hooks.style.height).toBe(window.innerHeight + 'px')
+    expect(hooks.style['max-width']).toBe('none')
+    expect(hooks.style['transform-origin']).toBe('0 0')
+    hooks.restore()
+    pane.remove()
+  })
+
+  /**
+   * ★ 2026-12-04 用户指出的第 2 种做法：**只注入一条规则**，用 `:has()` 统一覆盖祖先链，
+   * 不逐个祖先写内联样式 —— 所以退出时也不存在"回滚祖先 style"这回事。
+   */
+  it('★ 祖先的裁剪/层叠靠一条 :has() 规则统一覆盖（不是逐个写内联样式）', () => {
+    const css = fullscreenAncestorCss()
+    expect(css).toContain(':has(iframe.ui-frame.is-page-fullscreen)')
+    expect(css).toContain('overflow: visible !important')
+    expect(css).toContain('z-index: ' + FULLSCREEN_Z_INDEX + ' !important')
+    // 不能连 html / body 一起改：会动整页滚动
+    expect(css).toContain(':not(html)')
+    expect(css).toContain(':not(body)')
+  })
+
+  it('★ 规则只注入一份，退出时整条删除', () => {
+    removeFullscreenStyle(document)
+    ensureFullscreenStyle(document)
+    ensureFullscreenStyle(document)
+    expect(document.querySelectorAll('style#' + 'plume-ui-page-fullscreen-style')).toHaveLength(1)
+    removeFullscreenStyle(document)
+    expect(document.getElementById('plume-ui-page-fullscreen-style')).toBeNull()
+  })
+
+  it('★ 祖先的内联样式一个字节都不改', () => {
+    const body = document.body
+    const card = document.createElement('div')
+    card.style.cssText = 'position:relative;z-index:1;overflow:hidden'
+    const stamp = card.getAttribute('style')
+    body.appendChild(card)
+    const hooks = computeFullscreenLayout(makeFrame(card))
+    expect(card.getAttribute('style')).toBe(stamp)
+    hooks.restore()
+    expect(card.getAttribute('style')).toBe(stamp)
+    card.remove()
+  })
+
+  it('拿不到逆矩阵时退化成 100vw×100vh（仍然 fixed、仍然不搬 DOM）', () => {
+    const body = document.body
+    const pane = document.createElement('div')
+    // 退化矩阵（行列式为 0）：这条链求不出逆矩阵 → 退化成视口单位
+    pane.style.transform = 'matrix(0,0,0,0,0,0)'
+    body.appendChild(pane)
+    const hooks = computeFullscreenLayout(makeFrame(pane))
+    expect(hooks.style.width).toBe('100vw')
+    expect(hooks.style.height).toBe('100vh')
+    expect(hooks.style.transform).toBeUndefined()
+    hooks.restore()
+    pane.remove()
   })
 })
 
@@ -197,9 +322,7 @@ describe('★ k 命令：选中可视化节点时才接管', () => {
    * 真机报错就是那句 `requestNodeFullscreenToggle(view?.queryNodeEl, id)`。
    */
   it('★ 源码里不许把 view.queryNodeEl 当函数直接传走（丢 this 的写法）', async () => {
-    const src = await import('node:fs').then((fs) =>
-      fs.readFileSync(new URL('../nodeUiPlugin.ts', import.meta.url), 'utf8'),
-    )
+    const src = readSource('nodeUiPlugin.ts')
     expect(src).not.toMatch(/requestNodeFullscreenToggle\(\s*view\??\.queryNodeEl\s*,/)
   })
 

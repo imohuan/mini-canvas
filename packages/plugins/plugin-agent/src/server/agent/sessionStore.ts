@@ -58,6 +58,14 @@ export interface AgentSessionMeta {
   provider: string
   modelId: string
   preview?: string
+  /**
+   * 这条会话跑在哪个 Agent 配置上。
+   *
+   * 为什么必须记住：切配置（或画布换绑定）后，旧会话仍应回到**它自己的** Agent 目录 ——
+   * SDK 的 Trace、技能、系统提示词都跟着 agentId 走；认错目录就等于换了个陌生人。
+   * 老数据没有它 = 当时的唯一 Agent（canvas-agent）。
+   */
+  agentId?: string
 }
 
 /**
@@ -186,6 +194,19 @@ export class AgentSessionStore {
    */
   private readonly chains = new Map<string, Promise<unknown>>()
 
+  /**
+   * 内存里的「会话 → Agent」小表。
+   *
+   * 为什么要它：GoalRuntime 的 scratchpadOf 是同步签名，不能每次都读文件。
+   * 这张表在读取会话记录时顺带填，**不当真身**（真身仍是会话文件里的 agentId）。
+   */
+  private readonly agentOfSession = new Map<string, string>()
+
+  /** 同步取会话所属 Agent（没读过就 undefined，调用方回落当前配置） */
+  cachedAgentId(canvasId: string, sessionId: string): string | undefined {
+    return this.agentOfSession.get(this.key(canvasId, sessionId))
+  }
+
   private serialize<T>(key: string, task: () => Promise<T>): Promise<T> {
     const prev = this.chains.get(key) ?? Promise.resolve()
     const next = prev.then(task, task)
@@ -207,7 +228,9 @@ export class AgentSessionStore {
   }
 
   async get(canvasId: string, sessionId: string): Promise<AgentSessionRecord | undefined> {
-    return readJson<AgentSessionRecord>(canvasSessionFile(this.root, canvasId, sessionId))
+    const rec = await readJson<AgentSessionRecord>(canvasSessionFile(this.root, canvasId, sessionId))
+    if (rec?.agentId) this.agentOfSession.set(this.key(canvasId, sessionId), rec.agentId)
+    return rec
   }
 
   /**
@@ -462,6 +485,8 @@ export class AgentSessionStore {
       createdAt: Date.now(),
       provider: parent.provider,
       modelId: parent.modelId,
+      // 分支留在**父会话那一套 Agent** 里：技能 / 提示词 / Trace 目录都跟它走
+      ...(parent.agentId ? { agentId: parent.agentId } : {}),
     })
     for (const t of copied) await this.appendTurn(canvasId, sessionId, t)
     return { sessionId, parentId: parentSessionId, copied: copied.length, point: 'turn:' + at }
@@ -493,6 +518,7 @@ export class AgentSessionStore {
       createdAt: Date.now(),
       provider: opts.provider ?? parent.provider,
       modelId: opts.modelId ?? parent.modelId,
+      ...(parent.agentId ? { agentId: parent.agentId } : {}),
     })
     for (const t of copied) await this.appendTurn(canvasId, sessionId, t)
     // 模型分段随历史一起带过去；新的一段由路由追加 —— 追加前先**折掉同起点的旧分段**。

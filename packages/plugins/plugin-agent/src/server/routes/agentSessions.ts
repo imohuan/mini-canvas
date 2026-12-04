@@ -142,7 +142,7 @@ export function agentSessionRoutes(
     }
     const turnsHaveBefore = turnsLimit > 0 ? haveBefore : false
     // 队列 / 目标暂停标记 / 流序号一起给：界面刷新后靠这一条恢复全部状态
-    const goal = await readGoalForSession(config, p.sessionId!)
+    const goal = await readGoalForSession(config, p.sessionId!, store, p.canvasId)
     return c.json({
       ok: true,
       session: turnsLimit > 0 ? { ...session, turns } : session,
@@ -581,6 +581,7 @@ export function agentSessionRoutes(
           canvasId: p.canvasId,
           turns: (await store.get(p.canvasId, fork.sessionId))?.turns ?? [],
           ...(parentRecord ? { provider: parentRecord.provider, modelId: parentRecord.modelId } : {}),
+          ...(parentRecord?.agentId ? { agentId: parentRecord.agentId } : {}),
         })
       } catch (err) {
         await store.remove(p.canvasId, fork.sessionId).catch(() => undefined)
@@ -663,6 +664,7 @@ export function agentSessionRoutes(
           turns: created?.turns ?? [],
           provider,
           modelId,
+          ...(created?.agentId ? { agentId: created.agentId } : {}),
         })
       } catch (err) {
         await store.remove(p.canvasId, branched.sessionId).catch(() => undefined)
@@ -853,6 +855,8 @@ export function agentSessionRoutes(
 async function readGoalForSession(
   config: { dataDir: string },
   sessionId: string,
+  store?: { get(canvasId: string, sessionId: string): Promise<{ agentId?: string } | undefined> },
+  canvasId = '',
 ): Promise<unknown | undefined> {
   try {
     /**
@@ -865,7 +869,12 @@ async function readGoalForSession(
      * 界面刷新后永远看不到目标状态（"目标不生效"的第二个根源）。
      * 与 agentPaths.ts 里那条"双源漂移"的教训同源：路径只认一处口径。
      */
-    const scratch = sessionScratchpadPath(agentRoot(config.dataDir), sessionId)
+    // 多 Agent：目标文件在**会话自己那套**配置里；没有记录才回落内置默认
+    let agentId: string | undefined
+    if (store && canvasId) {
+      agentId = (await store.get(canvasId, sessionId))?.agentId
+    }
+    const scratch = sessionScratchpadPath(agentRoot(config.dataDir), sessionId, agentId)
     const state = await readGoalState(scratch)
     return state ?? undefined
   } catch {

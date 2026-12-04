@@ -18,7 +18,7 @@ import {
   removeSkill,
   defaultSystemConfig,
 } from '@prismshadow/penguin-core'
-import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentSkillSources } from './agentPaths.js'
+import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentSkillSources, sharedSkillsDir } from './agentPaths.js'
 import type { AgentKvPort, AgentPromptSectionView } from '../ports.js'
 import {
   agentContextPlaceholders,
@@ -39,11 +39,52 @@ import {
 } from './configTools.js'
 
 export class AgentConfigBase {
+  /**
+   * 共享技能名 → Agent 技能目录名。
+   *
+   * SDK 的 skill_name 只允许字母 / 数字 / `_` / `-`（`seedance-2.0` 里的点会让 installSkill 直接抛错）。
+   * 共享库保留用户看得懂的原名（`.plume/skills/seedance-2.0`），挂到 Agent 时把不合法字符换成 `_`，
+   * 并在目录里写一份 `link.json` 记住原名 —— 读列表 / 卸载 / 引用都靠它还原。
+   */
+  private static linkIdOf(sharedName: string): string {
+    return sharedName.replace(/[^A-Za-z0-9_-]/g, '_')
+  }
+
+  /**
+   * 当前配置作用于哪个 Agent 目录。
+   *
+   * 为什么是一个可切换字段而不是常量：设置页要在多个 Agent 之间切换；
+   * 每切一次，技能 / MCP / 提示词 / 模板读写都应落到那一个 agent_state 下。
+   * 模型表不在这里 —— 它按 Project 共享（见 config.ts）。
+   */
+  private agentId: string = AGENT_ID
+
+  /** 切换当前 Agent（调用方负责做合法性校验） */
+  setAgentId(agentId: string): void {
+    if (agentId === this.agentId) return
+    this.agentId = agentId
+    // 初始化状态跟着 Agent 走：不同 Agent 的 system_config 是不同文件
+    this.initPromise = undefined
+  }
+
+  getAgentId(): string {
+    return this.agentId
+  }
+
+  /**
+   * 当前 Agent 的配置根（`.../agents/<agentId>`）。引导 / Trace 等按 Agent 分家的数据要用它。
+   *
+   * 返回 SDK 口径的 root + agentId，调用方别再自己拼 `agents/<id>` —— 路径规则只留一份。
+   */
+  sdkAgent(): { root: string; projectId: string; agentId: string } {
+    return { root: this.sdkRoot, projectId: AGENT_PROJECT_ID, agentId: this.agentId }
+  }
+
   /** Agent 的系统提示词（agent_state/AGENTS.md） */
   async systemPrompt(): Promise<string> {
     await this.ensureInit()
     try {
-      const raw = await fs.readFile(sdkAgentsMdPath(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID), 'utf8')
+      const raw = await fs.readFile(sdkAgentsMdPath(this.sdkRoot, AGENT_PROJECT_ID, this.agentId), 'utf8')
       // **返回原文**（不展开自定义占位符）：这个值会被界面拿去做「读 → 改 → 写回」的
       // 往返编辑，展开一次就把记号冻成了当时的值 —— 端口一换、画布一挪，用户写的模板
       // 就永远停在旧地址上，而他根本没改过。
@@ -65,7 +106,7 @@ export class AgentConfigBase {
     // withSystemPrompt 的「读旧值 → 还原」中间，用户刚写的提示词会被旧值盖回去。
     const release = await this.acquirePromptLock()
     try {
-      const target = sdkAgentsMdPath(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID)
+      const target = sdkAgentsMdPath(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
       await fs.mkdir(path.dirname(target), { recursive: true })
       await fs.writeFile(target, text, 'utf8')
     } finally {
@@ -93,7 +134,7 @@ export class AgentConfigBase {
     // 锁一直握到还原（返回的 restore 里释放），所以并发建会话不会互相覆盖 AGENTS.md。
     const release = await this.acquirePromptLock()
     let previous = ''
-    const target = sdkAgentsMdPath(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID)
+    const target = sdkAgentsMdPath(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
     /** 模板原文与展开后的正文：只有模板真的带本站变量时才写盘 */
     let templateRaw = ''
     let templateExpanded = ''
@@ -110,12 +151,12 @@ export class AgentConfigBase {
       // **系统提示词模板也支持同一套本站变量**（用户口径 2026-11-11：三种提示词共用一套变量）。
       // SDK 只认它自己的 {{CWD}} / {{AGENTS_MD}} 等名字，不认 {{BACKEND_BASE_URL}}；
       // 所以卡在「建会话前」把本站记号临时换成当前值，建完立刻还原（与 AGENTS.md 同一段锁）。
-      const cfg = await loadSystemConfig(this.sdkRoot)
+      const cfg = await loadSystemConfig(this.sdkRoot, this.agentId)
       templateRaw = String((cfg as { system_prompt?: unknown }).system_prompt ?? '')
       templateExpanded = this.expandContext(templateRaw)
       if (templateExpanded !== templateRaw) {
         await this.withConfigLock(() =>
-          writeSystemConfig(this.sdkRoot, { ...cfg, system_prompt: templateExpanded }),
+          writeSystemConfig(this.sdkRoot, { ...cfg, system_prompt: templateExpanded }, this.agentId),
         )
       }
     } catch (err) {
@@ -140,9 +181,9 @@ export class AgentConfigBase {
       try {
         if (templateExpanded && templateExpanded !== templateRaw) {
           await this.withConfigLock(async () => {
-            const fresh = await loadSystemConfig(this.sdkRoot)
+            const fresh = await loadSystemConfig(this.sdkRoot, this.agentId)
             if (String((fresh as { system_prompt?: unknown }).system_prompt ?? '') !== templateExpanded) return
-            await writeSystemConfig(this.sdkRoot, { ...fresh, system_prompt: templateRaw })
+            await writeSystemConfig(this.sdkRoot, { ...fresh, system_prompt: templateRaw }, this.agentId)
           })
         }
       } catch {
@@ -335,7 +376,7 @@ export class AgentConfigBase {
    */
   async templateHealth(): Promise<{ ok: boolean; missing: string[]; template: string }> {
     await this.ensureInit()
-    const cfg = await loadSystemConfig(this.sdkRoot)
+    const cfg = await loadSystemConfig(this.sdkRoot, this.agentId)
     const template = String((cfg as { system_prompt?: unknown }).system_prompt ?? '')
     const missing = templateMissing(template)
     return { ok: missing.length === 0, missing, template }
@@ -366,9 +407,9 @@ export class AgentConfigBase {
   async restoreTemplate(): Promise<{ ok: boolean; missing: string[] }> {
     await this.ensureInit()
     await this.withConfigLock(async () => {
-      const cfg = await loadSystemConfig(this.sdkRoot)
+      const cfg = await loadSystemConfig(this.sdkRoot, this.agentId)
       const next = { ...cfg, system_prompt: defaultSystemConfig().system_prompt }
-      await writeSystemConfig(this.sdkRoot, next)
+      await writeSystemConfig(this.sdkRoot, next, this.agentId)
     })
     return { ok: true, missing: [] }
   }
@@ -391,8 +432,8 @@ export class AgentConfigBase {
       throw new Error('模板里必须有 {{AGENTS_MD}}，否则 Agent 提示词和模式提示词都进不去模型')
     }
     await this.withConfigLock(async () => {
-      const cfg = await loadSystemConfig(this.sdkRoot)
-      await writeSystemConfig(this.sdkRoot, { ...cfg, system_prompt: next })
+      const cfg = await loadSystemConfig(this.sdkRoot, this.agentId)
+      await writeSystemConfig(this.sdkRoot, { ...cfg, system_prompt: next }, this.agentId)
     })
     return { ok: missing.length === 0, missing }
   }
@@ -460,7 +501,7 @@ export class AgentConfigBase {
   /** 保证 Agent 已经初始化（幂等、串行），之后所有读都可以安全并行 */
   protected ensureInit(): Promise<void> {
     this.initPromise ??= loadAgentState({
-      agentId: AGENT_ID,
+      agentId: this.agentId,
       projectId: AGENT_PROJECT_ID,
       root: this.sdkRoot,
       init: {},
@@ -478,8 +519,8 @@ export class AgentConfigBase {
 
   async skills(): Promise<AgentSkillView[]> {
     await this.ensureInit()
-    const installed = await listInstalledSkills(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID)
-    const dir = sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID)
+    const installed = await listInstalledSkills(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
+    const dir = sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
     const out: AgentSkillView[] = []
     for (const s of installed) {
       let size = 0
@@ -492,7 +533,24 @@ export class AgentConfigBase {
       } catch {
         /* 目录在列举与 stat 之间消失：按空处理 */
       }
-      out.push({ name: s.name, description: s.description ?? '', size, fileCount, dir: path.join(dir, s.name) })
+      const linkFile = path.join(dir, s.name, 'link.json')
+      const link = await fs
+        .readFile(linkFile, 'utf8')
+        .then((t) => JSON.parse(t) as { sharedName?: unknown; sharedDir?: unknown })
+        .catch(() => undefined)
+      const sharedName = typeof link?.sharedName === 'string' ? link.sharedName : s.name
+      const shared = typeof link?.sharedDir === 'string' && link.sharedDir
+        ? link.sharedDir
+        : path.join(sharedSkillsDir(this.dataRoot), sharedName)
+      const linked = typeof link?.sharedDir === 'string' && !!link.sharedDir
+      out.push({
+        name: sharedName,
+        description: s.description ?? '',
+        size,
+        fileCount,
+        dir: path.join(dir, s.name),
+        ...(linked ? { sharedDir: shared } : {}),
+      })
     }
     return out
   }
@@ -549,19 +607,129 @@ export class AgentConfigBase {
       if (f.rel.toLowerCase() === 'skill.md') continue
       aux[f.rel] = (await fs.readFile(f.abs)).toString('utf8')
     }
-    await installSkill(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID, { name, content, files: aux })
+    await installSkill(this.sdkRoot, AGENT_PROJECT_ID, this.agentId, { name, content, files: aux })
     return name
   }
 
   async removeSkill(name: string): Promise<void> {
-    await removeSkill(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID, name)
+    // 只摘掉这个 Agent 的引用，不删共享库（别的 Agent 可能还在用；共享库由技能页单独管理）
+    await removeSkill(this.sdkRoot, AGENT_PROJECT_ID, this.agentId, AgentConfigBase.linkIdOf(name))
+  }
+
+  /**
+   * 把一个**共享库里的技能**挂到当前 Agent。
+   *
+   * 不复制真实内容：只写一份 `SKILL.md` 指路文件，正文告诉模型
+   * 「完整说明书与附属文件在 <共享目录>，用 read_file 去读」。
+   *
+   * 为什么不能用系统快捷方式：SDK 用 `Dirent.isDirectory()` 判断技能目录，
+   * 链接 / junction 会被跳过（见 listInstalledSkills）；必须是一个普通目录。
+   * 为什么不用 installSkill 复制：那会为每个 Agent 复制整包（含 28 个子技能），
+   * 用户明确不要这种复制。
+   */
+  async linkSharedSkill(name: string): Promise<AgentSkillView[]> {
+    await this.ensureInit()
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new Error('技能名不合法：' + name)
+    const sharedDir = path.join(sharedSkillsDir(this.dataRoot), name)
+    const raw = await fs.readFile(path.join(sharedDir, 'SKILL.md'), 'utf8').catch(() => '')
+    if (!raw) throw new Error('共享库里没有这个技能：' + name)
+    const meta = parseSkillFrontmatter(raw)
+    const description =
+      ((meta?.description ?? '').trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1')) || '共享技能：' + name
+    // description 里有冒号 / 引号：YAML 用双引号包起来，转义交给 JSON 规则（JSON 串是合法 YAML 串）
+    const front = [
+      '---',
+      'name: ' + name,
+      'description: ' + JSON.stringify(description),
+      '---',
+      '',
+    ].join('\n')
+    const body = [
+      '# ' + name,
+      '',
+      '这个技能的完整说明书与附属文件在共享技能库：',
+      '',
+      '- 共享目录：' + sharedDir.split(/[\\/]/).join('/'),
+      '- 入口文件：' + path.join(sharedDir, 'SKILL.md').split(/[\\/]/).join('/'),
+      '',
+      '需要按它做事时，先用 read_file 读入口文件，再按里面的说明去读共享目录下的其它文件。',
+      '不要把这个目录当成本技能的副本：本目录只有这份指路文件。',
+    ].join('\n')
+    const linkId = AgentConfigBase.linkIdOf(name)
+    await installSkill(this.sdkRoot, AGENT_PROJECT_ID, this.agentId, {
+      name: linkId,
+      content: front + body,
+      files: { 'link.json': JSON.stringify({ sharedName: name, sharedDir }, null, 2) },
+    })
+    return this.skills()
+  }
+
+  /** 列出共享技能库（设置页「把技能挂给这个 Agent」的下拉） */
+  async sharedSkills(): Promise<Array<{ name: string; description: string; dir: string }>> {
+    const root = sharedSkillsDir(this.dataRoot)
+    let entries: Array<import('node:fs').Dirent>
+    try {
+      entries = await fs.readdir(root, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    const out: Array<{ name: string; description: string; dir: string }> = []
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.')) continue
+      const dir = path.join(root, e.name)
+      const raw = await fs.readFile(path.join(dir, 'SKILL.md'), 'utf8').catch(() => '')
+      if (!raw) continue
+      const meta = parseSkillFrontmatter(raw)
+      // description 可能带引号（YAML 里 "..."）：去引号才给人看
+      const desc = (meta?.description ?? '').trim()
+      out.push({
+        name: e.name,
+        description: desc.replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1'),
+        dir,
+      })
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /**
+   * 把共享库里的技能**从磁盘删掉**（设置页的「删除共享技能」）。
+   *
+   * 先摘掉所有 Agent 的指路文件，再删共享目录 —— 否则会留下「说明书不见了、
+   * Agent 还挂着一个死人链接」的中间态。
+   */
+  async removeSharedSkill(name: string): Promise<void> {
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new Error('技能名不合法：' + name)
+    const shared = path.join(sharedSkillsDir(this.dataRoot), name)
+    const st = await fs.stat(shared).catch(() => null)
+    if (!st?.isDirectory()) throw new Error('共享库里没有这个技能：' + name)
+
+    // agent_state/skills/<linkId>/link.json 里记着 sharedName：逐个 Agent 清掉指向它的引用
+    const agentsRoot = path.join(agentRoot(this.dataRoot), AGENT_PROJECT_ID, 'agents')
+    const agents = await fs.readdir(agentsRoot, { withFileTypes: true }).catch(() => [])
+    for (const a of agents) {
+      if (!a.isDirectory()) continue
+      const skillsRoot = path.join(agentsRoot, a.name, 'agent_state', 'skills')
+      const links = await fs.readdir(skillsRoot, { withFileTypes: true }).catch(() => [])
+      for (const l of links) {
+        if (!l.isDirectory()) continue
+        const raw = await fs.readFile(path.join(skillsRoot, l.name, 'link.json'), 'utf8').catch(() => '')
+        if (!raw) continue
+        try {
+          if ((JSON.parse(raw) as { sharedName?: unknown }).sharedName !== name) continue
+        } catch {
+          continue
+        }
+        await fs.rm(path.join(skillsRoot, l.name), { recursive: true, force: true })
+      }
+    }
+    await fs.rm(shared, { recursive: true, force: true })
   }
 
   /** 读某个技能的 SKILL.md 全文（界面选了技能时要塞进 [use_skills] 块） */
   async readSkillFile(name: string): Promise<string | undefined> {
     try {
-      const dir = sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID)
-      return await fs.readFile(path.join(dir, name, 'SKILL.md'), 'utf8')
+      const dir = sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
+      return await fs.readFile(path.join(dir, AgentConfigBase.linkIdOf(name), 'SKILL.md'), 'utf8')
     } catch {
       return undefined
     }
@@ -577,25 +745,25 @@ export class AgentConfigBase {
     await this.ensureInit()
     // 记住**收窄前的整份配置**：还原时写回的就是它。这段在锁里取，避免取到别的写中间态。
     const cfg = await this.withConfigLock(async () => {
-      const current = await loadSystemConfig(this.sdkRoot)
+      const current = await loadSystemConfig(this.sdkRoot, this.agentId)
       const all = current.tools?.mcpServers ?? []
       const kept = all.filter((e) => names.includes(e.name))
-      await writeSystemConfig(this.sdkRoot, { ...current, tools: { ...(current.tools ?? {}), mcpServers: kept } })
+      await writeSystemConfig(this.sdkRoot, { ...current, tools: { ...(current.tools ?? {}), mcpServers: kept } }, this.agentId)
       return current
     })
     return async () => {
       // 还原也走同一条队列：可能与另一次写同时落盘（否则 Windows 上又是一次 rename 撞车）
-      await this.withConfigLock(() => writeSystemConfig(this.sdkRoot, cfg))
+      await this.withConfigLock(() => writeSystemConfig(this.sdkRoot, cfg, this.agentId))
     }
   }
 
   /** 设置页要显示这层数据落在哪（诊断用） */
   systemConfigPath(): string {
-    return systemConfigPath(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID)
+    return systemConfigPath(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
   }
 
   stateDir(): string {
-    return sdkAgentStateDir(this.sdkRoot, AGENT_PROJECT_ID, AGENT_ID)
+    return sdkAgentStateDir(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
   }
 }
 

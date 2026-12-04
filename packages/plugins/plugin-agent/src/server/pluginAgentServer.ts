@@ -104,6 +104,9 @@ async function assemble(ctx: PluginScope, ports: HostBridgePorts): Promise<Agent
   ctx.inject(AGENT_SERVICES.queue, services.queue)
   ctx.inject(AGENT_SERVICES.goal, services.goal)
   ctx.inject(AGENT_SERVICES.loadSdk, services.loadSdk)
+  // 多 Agent 配置档（宿主只给端口；没给 = 插件里不显示切换器）
+  if (ports.agentProfiles) ctx.inject(AGENT_SERVICES.profiles, ports.agentProfiles)
+  if (ports.onCanvasAgentChange) ctx.inject(AGENT_SERVICES.canvasChange, ports.onCanvasAgentChange)
 
   // 2) 设置页要列「后台自动附加了哪些内容」—— 注册场的读口子（走端口，插件不认识注册场）
   services.config.setPromptSectionViews(() => ports.promptSections())

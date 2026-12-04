@@ -84,6 +84,7 @@ import { createAuditLog } from './audit.js'
 import { createRequestTrust, normalizeOriginEntry } from './requestTrust.js'
 import { createTaskTokens } from './taskToken.js'
 import { REFERENCE_MARKUP_GUIDE } from '@plume-canvas/plugin-agent/server/agent/referenceMarkup.js'
+import { AgentProfileSelection } from '@plume-canvas/plugin-agent/server/agent/profiles.js'
 import type { CloudServerOptions, CloudServer } from './serverTypes.js'
 
 /** 默认端口：避开 ui dev 的 5288 与 mcp-server 的 8765 */
@@ -233,6 +234,30 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    */
   const adoptAgentServices = (services: AgentServices): void => {
     agentServicesRef = services
+  }
+  /**
+   * 多 Agent 配置档：全局默认 + 每张画布的绑定，落在同一个 kvStore。
+   * 启动时读一次；Agent 后台拿到的是一层端口，界面通过 /api/agent/profiles 读改。
+   */
+  const agentProfiles = new AgentProfileSelection(dataDir, kvStore)
+  await agentProfiles.load()
+  // goal hook 安装只在 Agent 开启时做（agent: false 时连 agent/ 目录都不该出现，见 agentDisabled.test）
+  if (agentEnabled) {
+    /**
+     * 启动时就给内置默认配置补装一次 goal hook。
+     *
+     * 用户可能是老数据（hook 早就在），这一步幂等；也可能是新机器 / 刚换默认配置，
+     * 这一步保证「默认那套」开箱能用目标模式。失败只记一笔，不拦启动。
+     */
+    void (async () => {
+      try {
+        const { ensureGoalInstalled } = await import('@plume-canvas/plugin-agent/server/agent/goal.js')
+        const { AGENT_PROJECT_ID, agentRoot } = await import('@plume-canvas/plugin-agent/server/agent/agentPaths.js')
+        await ensureGoalInstalled(agentRoot(dataDir), AGENT_PROJECT_ID, agentProfiles.activeId)
+      } catch (err) {
+        console.warn('[agent] 启动时安装目标 hook 失败：' + String(err))
+      }
+    })()
   }
 
   // ==================== 平台提供方（后台的「投递箱」）====================
@@ -543,6 +568,49 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       promptSections: () => listAgentPromptSections(host.ctx),
       runMiddleware: (turn: unknown) => runAgentMiddleware(host.ctx, turn as never),
       skillSources: opts.agentSkillSources,
+      agentId: agentProfiles.activeId,
+      agentProfiles: {
+        list: () => agentProfiles.list(),
+        create: (id: string) => agentProfiles.create(id),
+        activeId: async () => agentProfiles.activeId,
+        setActive: async (id: string) => {
+          await agentProfiles.setActive(id)
+          const svc = tryAgentServices()
+          svc?.config.setAgentId(id)
+          // goal 是 Agent 目录里的 hook 包：换配置后要把这份也补上，否则目标功能静默缺席
+          if (svc) {
+            const { ensureGoalInstalled } = await import('@plume-canvas/plugin-agent/server/agent/goal.js')
+            const { AGENT_PROJECT_ID, agentRoot } = await import('@plume-canvas/plugin-agent/server/agent/agentPaths.js')
+            await ensureGoalInstalled(agentRoot(dataDir), AGENT_PROJECT_ID, id).catch((err) =>
+              console.warn('[agent] 目标 hook 安装失败：' + String(err)),
+            )
+          }
+        },
+        resolveForCanvas: async (canvasId?: string) => agentProfiles.agentIdForCanvas(canvasId),
+        bindingOf: async (canvasId: string) => agentProfiles.bindingOf(canvasId),
+        bindCanvas: (canvasId: string, id: string | null) => agentProfiles.bindCanvas(canvasId, id),
+      },
+      /**
+       * 某张画布实际用哪个 Agent：会话创建时宿主把它塞进 prefs.agentId。
+       * 这样画布绑定立即生效，旧会话仍按自己记录里的 agentId 续跑（见 runtime.ensureSession）。
+       */
+      resolveCanvasAgent: (canvasId: string) => agentProfiles.agentIdForCanvas(canvasId),
+      /**
+       * 画布的 Agent 变了（改了绑定）：让宿主重算运行环境目录（技能目录 / Agent 状态目录）。
+       * 不重算的话，切换配置后系统提示词里仍是旧 Agent 的目录，模型会去错地方找技能。
+       */
+      onCanvasAgentChange: (canvasId: string) => {
+        const svc = tryAgentServices()
+        if (!svc) return
+        // 设置页展示的是「编辑用配置」；这里只刷新目录情报，不动配置面
+        svc.config.setRuntimeContext(
+          buildRuntimeContext({
+            baseUrl: 'http://' + (opts.hostname ?? '127.0.0.1') + ':' + String(actualPort ?? port),
+            dataRoot: dataDir,
+            agentId: agentProfiles.agentIdForCanvas(canvasId),
+          }),
+        )
+      },
       log: (message: string, extra?: unknown) => console.log('[agent] ' + message, extra ?? ''),
       // 插件装配完把服务组交回来（见 adoptAgentServices 的说明）
       adopt: adoptAgentServices,

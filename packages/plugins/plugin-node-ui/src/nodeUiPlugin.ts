@@ -26,7 +26,7 @@
  * 与 Agent 的协作走「服务 + 命令」这两条公开缝：Agent 调得到我们，我们不需要认识它。
  */
 import { Service, type Context, type ConfigSchema, bindTypeDefaultSize, type PluginModule } from '@plume-canvas/plugin-sdk'
-import type { DocService, FitToOptions } from '@plume-canvas/canvas-data'
+import type { DocService } from '@plume-canvas/canvas-data'
 import { resourceUrlOfRef } from '@plume-canvas/canvas-data'
 import { extractHtml, normalizeInputs, normalizeUpstream, resolveOutputType, type UiInputDecl } from './uiData'
 import DebugBadge from './DebugBadge.vue'
@@ -35,11 +35,9 @@ import { currentCanvasId, readUiConfig, resolveBaseUrl } from './uiConfig'
 import { rasterTierFields } from './rasterTier'
 import UiContent from './UiContent.vue'
 import {
-  UI_FOCUS_COMMAND,
   UI_FULLSCREEN_COMMAND,
   UI_SHORTCUT_ORDER,
   resolveUiCommandTarget,
-  uiFocusFitOptions,
 } from './nodeUiShortcuts'
 import { requestNodeFullscreenToggle } from './nodeUiFullscreen'
 
@@ -304,10 +302,11 @@ export function apply(ctx: Context) {
     },
   })
 
-  // 4. 节点快捷键（用户 2026-11-27）：选中可视化节点时 j 聚焦内容、k 全屏
+  // 4. 节点快捷键（用户 2026-12-04）：选中可视化节点时 k 全屏
   //
   // 只在「恰好选中一个可视化节点」时接管：其余情况 when 为假 → 分发时让位给画布
-  // 原有绑定（j / k 目前画布没注册，所以平时按不会有任何动作，也不会误伤）。
+  // 原有绑定（k 目前画布没注册，所以平时按不会有任何动作，也不会误伤）。
+  // 聚焦键 G 在 plugin-auto-layout 里统一注册（与 F / R 并排），这里不再重复。
 
   // doc 服务（宿主恒在）：快捷键判定要看节点类型
   const doc = ctx.tryGet<DocService>('doc')
@@ -322,24 +321,6 @@ export function apply(ctx: Context) {
   }
 
   ctx.commands.register({
-    id: UI_FOCUS_COMMAND,
-    title: '可视化：聚焦节点内容',
-    keys: ['j'],
-    group: 'node-ui',
-    order: UI_SHORTCUT_ORDER,
-    when: () => commandTarget() !== '',
-    run() {
-      const id = commandTarget()
-      if (!id) return false
-      const view = ctx.tryGet<{ fitTo(target: string[], opts?: FitToOptions): boolean }>('view')
-      if (!view) return false
-      // 与 F 键同一条取景 API，只是参数固定：四周 50px、不避界面条、不含节点上下控制栏
-      view.fitTo([id], uiFocusFitOptions())
-      return true
-    },
-  })
-
-  ctx.commands.register({
     id: UI_FULLSCREEN_COMMAND,
     title: '可视化：全屏查看内容',
     keys: ['k'],
@@ -349,7 +330,7 @@ export function apply(ctx: Context) {
     run() {
       const id = commandTarget()
       if (!id) return false
-      // 页面全屏（不是浏览器原生全屏）：在节点元素上派事件，组件收到后把内容搬进全屏浮层。
+      // 页面全屏（不是浏览器原生全屏）：在节点元素上派事件，组件收到后把 iframe 原地铺满页面。
       // 为什么不用「命令改模块变量 → 组件 watch」：热重载会换掉插件模块实例，
       // 已挂载的组件还在听旧实例，`k` 就静默失效（2026-11-27 真机）。
       // 事件挂在 DOM 上，不经过模块级状态，热重载多少次都送得到。

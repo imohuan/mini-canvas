@@ -105,16 +105,21 @@ export class AgentRuntime {
     opts: { sessionId?: string; title?: string; prefs?: SessionPrefs } = {},
   ): Promise<{ id: string; resumed: boolean }> {
     const prefs = opts.prefs ?? {}
+    /** 这条会话用哪个 Agent 配置：会话记录里记着就照它，新建 / 老数据才用当前选择 */
+    const wantedAgent = (): string | undefined =>
+      prefs.agentId ?? this.deps.agentIdForCanvas?.(canvasId) ?? this.deps.defaultAgentId?.()
+    let sessionAgentId = wantedAgent()
     if (opts.sessionId) {
       const cached = this.live.get(this.key(canvasId, opts.sessionId))
       if (cached) return { id: cached.id, resumed: true }
       // 磁盘上有转录 = 这个会话以前建过 → 用 resumeSession 把模型上下文接回来
       const record = await this.deps.store.get(canvasId, opts.sessionId)
       if (record) {
-        const agent = await this.deps.agent()
+        sessionAgentId = record.agentId ?? sessionAgentId
+        const agent = await this.deps.agent(sessionAgentId)
         try {
           const session = await agent.resumeSession({ sessionId: opts.sessionId })
-          this.attach(canvasId, session, prefs)
+          this.attach(canvasId, session, { ...prefs, ...(sessionAgentId ? { agentId: sessionAgentId } : {}) })
           return { id: opts.sessionId, resumed: true }
         } catch (err) {
           // 有转录记录、但 SDK 侧没有对应的 Trace（会话从没真跑过一轮 —— 比如队列
@@ -146,7 +151,7 @@ export class AgentRuntime {
     const restorePrompt = this.deps.withSystemPrompt
       ? await this.deps.withSystemPrompt(promptText)
       : async () => undefined
-    const agent = await this.deps.agent()
+    const agent = await this.deps.agent(sessionAgentId)
     let session: AgentSessionLike
     try {
       session = await agent.createSession({
@@ -165,6 +170,7 @@ export class AgentRuntime {
       createdAt: Date.now(),
       provider: session.provider ?? prefs.provider ?? 'default',
       modelId: session.modelId ?? prefs.modelId ?? 'default',
+      ...(sessionAgentId ? { agentId: sessionAgentId } : {}),
     })
     this.attach(canvasId, session, prefs)
     return { id, resumed: false }

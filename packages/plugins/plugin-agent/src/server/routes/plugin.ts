@@ -20,6 +20,7 @@ import type { QueueScheduler } from '../agent/queueScheduler.js'
 import type { BranchStore } from '../agent/branchStore.js'
 import type { GoalRuntimePort } from './agentSessions.js'
 import type { AgentTurnEnvelope, AgentTurnOutcome } from '../ports.js'
+import type { AgentProfilePort } from '../agent/profiles.js'
 
 /**
  * 本插件用到的后台能力段形状：`ctx.routes.adopt(app)`。
@@ -48,6 +49,8 @@ export const AGENT_SERVICES = {
   queue: 'agentQueue',
   goal: 'agentGoal',
   loadSdk: 'agentLoadSdk',
+  profiles: 'agentProfiles',
+  canvasChange: 'agentCanvasAgentChange',
 } as const
 
 function need<T>(ctx: PluginScope, name: string): T {
@@ -63,7 +66,14 @@ export const agentConfigPlugin: PluginModule = {
   name: 'agent-routes',
   inject: [AGENT_SERVICES.config, AGENT_SERVICES.runtime],
   apply(ctx) {
-    routesOf(ctx).adopt(agentRoutes(need<AgentConfigService>(ctx, AGENT_SERVICES.config), need<AgentRuntime>(ctx, AGENT_SERVICES.runtime)))
+    routesOf(ctx).adopt(
+      agentRoutes(
+        need<AgentConfigService>(ctx, AGENT_SERVICES.config),
+        need<AgentRuntime>(ctx, AGENT_SERVICES.runtime),
+        ctx.tryGet<AgentProfilePort>(AGENT_SERVICES.profiles),
+        ctx.tryGet<(canvasId: string) => void>(AGENT_SERVICES.canvasChange),
+      ),
+    )
   },
 }
 

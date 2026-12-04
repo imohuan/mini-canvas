@@ -24,6 +24,7 @@ import { createSkillDomain } from './settings/skills.js'
 import { createMcpDomain } from './settings/mcp.js'
 import { createModelDomain } from './settings/models.js'
 import { createPolicyDomain } from './settings/policy.js'
+import { createProfileDomain } from './settings/profiles.js'
 import { createRefsDomain } from './refs.js'
 import type {
   AgentService,
@@ -97,6 +98,11 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     goalImages: [],
     goalPaused: false,
     skillCandidates: [],
+    sharedSkills: [],
+    profiles: [],
+    activeProfileId: '',
+    canvasProfileId: '',
+    canvasIdForProfiles: '',
     upstreamModels: [],
     clientTypes: ['openai-chat', 'deepseek-v4'],
     systemPrompt: '',
@@ -177,6 +183,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     ensurePromptFresh: async () => undefined,
     setActivePrompt: async () => undefined,
     loadPrompts: async () => undefined,
+    loadProfiles: async () => undefined,
     cancelAllEdits: async () => undefined,
     retireSendingItemOnUserMessage: () => undefined,
   }
@@ -190,6 +197,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
   const mcp = createMcpDomain(ctx, deps)
   const models = createModelDomain(ctx, deps)
   const policy = createPolicyDomain(ctx, deps)
+  const profiles = createProfileDomain(ctx, deps)
   const refs = createRefsDomain(ctx, deps)
 
   Object.assign(deps, {
@@ -211,6 +219,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     ensurePromptFresh: prompts.ensurePromptFresh,
     setActivePrompt: prompts.setActivePrompt,
     loadPrompts: prompts.loadPrompts,
+    loadProfiles: profiles.loadProfiles,
     cancelAllEdits: queue.cancelAllEdits,
     retireSendingItemOnUserMessage: queue.retireSendingItemOnUserMessage,
   })
@@ -270,8 +279,15 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     decide: policy.decide,
     savePolicy: policy.savePolicy,
     restorePolicy: policy.restorePolicy,
+    loadProfiles: profiles.loadProfiles,
+    openProfile: profiles.openProfile,
+    createProfile: profiles.createProfile,
+    bindCanvasProfile: profiles.bindCanvas,
     importSkill: skills.importSkill,
     loadSkillCandidates: skills.loadSkillCandidates,
+    loadSharedSkills: skills.loadSharedSkills,
+    linkSkill: skills.linkSkill,
+    removeSharedSkill: skills.removeSharedSkill,
     loadUpstreamModels: skills.loadUpstreamModels,
     saveSystemPrompt: prompts.saveSystemPrompt,
     saveTemplate: prompts.saveTemplate,
