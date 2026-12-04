@@ -222,7 +222,7 @@ type SkillRef =
 | `Provider.skillRefs` / `ActionDef.skillRefs` | 未做 | [types.ts](D:/Code/Git/mini-canvas/apps/server/src/providers/types.ts:127) 和 :300 都没有这个字段 |
 | `[skill:key]` 标记与 `skillHint` | 未做 | `generation_actions` 没有技能字段 |
 | MCP `skill_status` / `skill_ensure` | 未做 | [server.ts](D:/Code/Git/mini-canvas/apps/server/src/mcp/server.ts:207) 的工具表里没有 |
-| 设置页：清单状态 / 启动任务 / Provider 引用 | 未做 | [SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue:98) 只有共享库、候选导入、按目录导入 |
+| 设置页：清单状态 / 启动任务 / Provider 引用 | 未做 | [SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue:100) 只有共享库、候选导入、按目录导入 |
 | 新增接口 `/skills/registry`、`/skills/install`、`/skills/refs` | 未做 | [agent.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/routes/agent.ts:214) 现有路由里没有 |
 
 已做的“共享技能库”与计划有一处差别：计划是整包复制进每个 Agent 的 `agent_state/skills/<key>/`；现在的实现是共享库只存一份，Agent 目录里放一个 `SKILL.md` 指路文件加 `link.json`，用 `read_file` 读真实内容。这是后续多 Agent 配置时改的口径。
