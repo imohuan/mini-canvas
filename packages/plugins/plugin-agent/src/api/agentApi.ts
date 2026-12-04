@@ -395,6 +395,44 @@ export class AgentApi {
     return this.json('/api/agent/skills/shared/' + encodeURIComponent(name), { method: 'DELETE' })
   }
 
+  // ---- 技能清单 / 安装 / 启动任务 / Provider 引用（用户口径 2026-12-04） ----
+
+  /** 清单状态（来源 / 上次检查 / 是否缓存） */
+  skillRegistry(): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/registry')
+  }
+
+  /** 手动刷新远程清单 */
+  refreshSkillRegistry(): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/registry/refresh', { method: 'POST' })
+  }
+
+  /** 全部技能状态（已装 + 清单里没装的） */
+  skillStatus(): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/status')
+  }
+
+  /** 按 key / ref 安装 */
+  installSkillByRef(body: { key?: string; ref?: unknown; force?: boolean }): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/install', { method: 'POST', body: JSON.stringify(body) })
+  }
+
+  /** 启动任务列表 */
+  skillBootstrapTasks(): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/bootstrap')
+  }
+
+  /** 删一条启动任务 */
+  removeSkillBootstrapTask(id: string, owner?: string): Promise<Record<string, unknown>> {
+    const q = owner ? '?owner=' + encodeURIComponent(owner) : ''
+    return this.json('/api/agent/skills/bootstrap/' + encodeURIComponent(id) + q, { method: 'DELETE' })
+  }
+
+  /** Provider 引用的技能（按平台 / 模型分组） */
+  skillRefs(): Promise<Record<string, unknown>> {
+    return this.json('/api/skills/refs')
+  }
+
   removeSkill(name: string): Promise<Record<string, unknown>> {
     return this.json('/api/agent/skills/' + encodeURIComponent(name), { method: 'DELETE' })
   }

@@ -56,6 +56,10 @@ export interface SkillsHost {
   registry: SkillsRegistry
   /** 端口：交给 Agent 插件 */
   port: SkillLibraryPort
+  /** 启动任务端口：交给 Agent 插件登记内置种子 */
+  bootstrapPort: {
+    seed(tasks: Array<{ id: string; ref: unknown; optional?: boolean; order?: number }>): Promise<void>
+  }
   /** 挂到宿主 app 的接口（管理鉴权由调用方统一加） */
   routes: Hono
   /** 启动时跑一次：读缓存 + 拉远程 + 装启动任务（永不抛） */
@@ -98,12 +102,24 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
 
   /** 内置种子：只在 `seeded` 标记没写过时补一次（用户删了不会每次回来） */
   const SEEDED_KEY = 'agent-skill-seeded'
-  async function seedBuiltins(): Promise<void> {
+  async function seedBuiltins(
+    extra: Array<{ id: string; ref: unknown; optional?: boolean; order?: number }> = [],
+  ): Promise<void> {
     const seeded = await opts.kv.get<unknown>('config', SEEDED_KEY).catch(() => undefined)
     if (seeded) return
     for (const [key, entry] of Object.entries(BUILTIN_SKILLS)) {
       const status = await installer.ensure({ key, entry })
       if (status.state === 'failed') log('内置技能安装失败（不拦启动）：' + key, status.error)
+    }
+    // Agent 自带的种子也走同一批启动任务（装不装由用户删不删决定）
+    for (const t of extra) {
+      await upsertBootstrapTask(opts.kv, {
+        id: t.id,
+        owner: 'agent',
+        ref: t.ref as SkillRef,
+        ...(typeof t.order === 'number' ? { order: t.order } : {}),
+        ...(typeof t.optional === 'boolean' ? { optional: t.optional } : {}),
+      })
     }
     await opts.kv.set('config', SEEDED_KEY, true).catch(() => undefined)
   }
@@ -119,6 +135,12 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
 
   async function bootstrap(): Promise<void> {
     await registry.loadCache()
+    /**
+     * 测试环境不联网：单测会反复 createCloudServer，真去 GitHub 下载内置技能
+     * 既慢又会把测试拖超时（实测 securityWiring 5s 超时）。
+     * 生产启动才后台拉清单 / 装种子；测试里要验安装就显式调 install 接口。
+     */
+    if (process.env.VITEST) return
     // 联网刷新放后台跑：不阻塞服务启动
     void registry.refresh().then(() => runBootstrapTasks()).catch(() => undefined)
     void seedBuiltins().catch(() => undefined)
@@ -231,7 +253,31 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
     })
   })
 
-  return { installer, registry, port, routes, bootstrap, refresh }
+  const bootstrapPort = {
+    /**
+     * Agent 插件启动时登记它的两条内置种子。
+     *
+     * 只在第一次写（用户删掉任务后不会每次回来）；写失败不拦启动。
+     */
+    seed: async (tasks: Array<{ id: string; ref: unknown; optional?: boolean; order?: number }>): Promise<void> => {
+      // 单独的标记：插件种子与「内置技能文件」是两件事，不能互相吞掉
+      const SEED_TASKS_KEY = 'agent-skill-seed-tasks'
+      const seeded = await opts.kv.get<unknown>('config', SEED_TASKS_KEY).catch(() => undefined)
+      if (seeded) return
+      for (const t of tasks) {
+        await upsertBootstrapTask(opts.kv, {
+          id: t.id,
+          owner: 'agent',
+          ref: t.ref as SkillRef,
+          ...(typeof t.order === 'number' ? { order: t.order } : {}),
+          ...(typeof t.optional === 'boolean' ? { optional: t.optional } : {}),
+        })
+      }
+      await opts.kv.set('config', SEED_TASKS_KEY, true).catch(() => undefined)
+    },
+  }
+
+  return { installer, registry, port, bootstrapPort, routes, bootstrap, refresh }
 }
 
 /**

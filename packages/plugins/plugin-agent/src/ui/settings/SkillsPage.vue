@@ -28,6 +28,12 @@ onMounted(async () => {
   await agent.refresh()
   await agent.loadSkillCandidates()
   await agent.loadSharedSkills()
+  await Promise.all([
+    agent.loadSkillRegistry(),
+    agent.loadSkillStatus(),
+    agent.loadSkillBootstrap(),
+    agent.loadSkillRefs(),
+  ])
 })
 
 /** 把共享库里的一个技能挂到当前 Agent（只写指路文件，真实内容仍只有一份） */
@@ -75,11 +81,147 @@ async function importDir(): Promise<void> {
     busy.value = false
   }
 }
+
+/** 装一个清单里的技能（按 key；失败原因直接显示在行里） */
+async function installKey(key: string): Promise<void> {
+  busy.value = true
+  try {
+    await agent.installSkillRef({ key })
+  } catch (err) {
+    s.error = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 刷新远程清单 */
+async function refreshRegistry(): Promise<void> {
+  busy.value = true
+  try {
+    await agent.refreshSkillRegistry()
+  } catch (err) {
+    s.error = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 删一条启动任务（只影响任务本身，已装的文件不动） */
+async function removeBootstrap(id: string, owner: string): Promise<void> {
+  busy.value = true
+  try {
+    await agent.removeSkillBootstrap(id, owner)
+  } catch (err) {
+    s.error = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 时间戳 → 人看的短文案 */
+function timeText(ms: number | null | undefined): string {
+  if (!ms) return '还没检查过'
+  return new Date(ms).toLocaleString()
+}
 </script>
 
 <template>
   <div class="ap ap-skills">
     <p v-if="s.error" class="ap-error">{{ s.error }}</p>
+
+    <!-- 技能清单：来源 / 上次检查 / 刷新。计划里的第 1 块 -->
+    <ShadcnSettingsSection
+      title="技能清单"
+      description="作者清单里的技能按 key 安装；远程拉不到时继续用上次缓存，不阻塞启动。"
+    >
+      <ShadcnSettingsRow
+        label="清单来源"
+        :description="s.skillRegistry?.url ? s.skillRegistry.url : '未配置远程清单，只用内置技能'"
+      >
+        <span class="ap-tag">{{ s.skillRegistry?.count ?? 0 }} 条</span>
+        <span class="ap-tag">{{ s.skillRegistry?.fromCache ? '使用缓存' : '已是最新' }}</span>
+        <span class="ap-tag">{{ timeText(s.skillRegistry?.checkedAt) }}</span>
+        <Button variant="outline" size="sm" type="button" :disabled="busy" @click="refreshRegistry">
+          刷新
+        </Button>
+      </ShadcnSettingsRow>
+      <p v-if="s.skillRegistry?.error" class="ap-hint">上次刷新失败：{{ s.skillRegistry.error }}</p>
+    </ShadcnSettingsSection>
+
+    <!-- 内置 / 启动任务：插件注册的与 Agent 种子。计划里的第 2 块 -->
+    <ShadcnSettingsSection
+      title="启动任务"
+      description="插件注册的启动任务和 Agent 自带种子。装过的会跳过；删掉任务不会删已装的文件。"
+    >
+      <ShadcnSettingsRow
+        v-for="t in s.skillBootstrap"
+        :key="t.owner + '/' + t.id"
+        :label="t.id"
+        :description="'来源：' + t.owner + ' · ' + (t.optional === false ? '失败会拦启动' : '失败不拦启动')"
+      >
+        <Button
+          variant="destructive"
+          size="sm"
+          type="button"
+          :disabled="busy"
+          :aria-label="'删除启动任务 ' + t.id"
+          @click="removeBootstrap(t.id, t.owner)"
+        >
+          删除任务
+        </Button>
+      </ShadcnSettingsRow>
+      <p v-if="!s.skillBootstrap.length" class="ap-empty">还没有启动任务</p>
+    </ShadcnSettingsSection>
+
+    <!-- 全部技能状态：已装 + 清单里没装的。计划里的第 4 块（保留现有列表并补状态） -->
+    <ShadcnSettingsSection title="技能状态" description="已装的显示来源与目录；清单里没装的可以直接装。">
+      <ShadcnSettingsRow
+        v-for="k in s.skillStatus"
+        :key="k.key"
+        :label="k.key"
+        :description="
+          (k.title ? k.title + ' · ' : '') +
+          (k.description || '（无描述）') +
+          (k.error ? ' · 失败：' + k.error : '')
+        "
+      >
+        <span v-if="k.state === 'ready'" class="ap-tag">已装{{ k.source ? ' · ' + k.source : '' }}</span>
+        <Button
+          v-else
+          variant="outline"
+          size="sm"
+          type="button"
+          :disabled="busy"
+          :aria-label="'安装技能 ' + k.key"
+          @click="installKey(k.key)"
+        >
+          {{ k.state === 'failed' ? '重试' : '安装' }}
+        </Button>
+      </ShadcnSettingsRow>
+      <p v-if="!s.skillStatus.length" class="ap-empty">清单里还没有技能</p>
+    </ShadcnSettingsSection>
+
+    <!-- Provider 引用：按平台 / 模型分组。计划里的第 3 块 -->
+    <ShadcnSettingsSection
+      title="Provider 引用的技能"
+      description="模型声明了哪些技能、装没装。Agent 只会在真正用到这个模型时才安装。"
+    >
+      <ShadcnSettingsRow
+        v-for="r in s.skillRefs"
+        :key="r.actionId"
+        :label="r.actionTitle"
+        :description="r.providerTitle + ' · ' + r.actionId"
+      >
+        <span
+          v-for="x in r.refs"
+          :key="(x.key || 'ref') + JSON.stringify(x.ref)"
+          class="ap-tag"
+        >
+          {{ x.key || '外部引用' }}{{ x.installed ? ' ✓' : '' }}
+        </span>
+      </ShadcnSettingsRow>
+      <p v-if="!s.skillRefs.length" class="ap-empty">还没有模型引用技能</p>
+    </ShadcnSettingsSection>
 
     <ShadcnSettingsSection title="已安装的技能">
       <ShadcnSettingsRow

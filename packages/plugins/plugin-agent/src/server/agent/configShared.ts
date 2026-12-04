@@ -19,7 +19,7 @@ import {
   defaultSystemConfig,
 } from '@prismshadow/penguin-core'
 import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentSkillSources, sharedSkillsDir } from './agentPaths.js'
-import type { AgentKvPort, AgentPromptSectionView } from '../ports.js'
+import type { AgentKvPort, AgentPromptSectionView, AgentSkillLibraryPort } from '../ports.js'
 import {
   agentContextPlaceholders,
   agentContextInfo,
@@ -266,6 +266,23 @@ export class AgentConfigBase {
     private readonly deps: { kv: AgentKvPort; skillSources?: string[] },
   ) {
     this.skillSources = deps.skillSources ?? agentSkillSources()
+  }
+
+  /**
+   * 共享技能库端口（宿主注入；不注入 = 老行为）。
+   *
+   * 为什么要它：真实技能文件在宿主 `.plume/skills`，安装器也在宿主；
+   * 这里只负责「按 key 查 / 挂到当前 Agent / 读说明书」。
+   */
+  private skillLibrary?: AgentSkillLibraryPort
+
+  setSkillLibrary(lib: AgentSkillLibraryPort): void {
+    this.skillLibrary = lib
+  }
+
+  /** 技能库（没注入时 undefined；调用方据此回落老路径） */
+  protected get skillLib(): AgentSkillLibraryPort | undefined {
+    return this.skillLibrary
   }
 
   /**
@@ -666,6 +683,18 @@ export class AgentConfigBase {
 
   /** 列出共享技能库（设置页「把技能挂给这个 Agent」的下拉） */
   async sharedSkills(): Promise<Array<{ name: string; description: string; dir: string }>> {
+    // 宿主提供了技能库时以它为准：清单里装好的技能 + 用户手动放的都算「可挂载」
+    if (this.skillLibrary) {
+      const rows = await this.skillLibrary.list()
+      return rows
+        .filter((r) => r.state === 'ready' && r.dir)
+        .map((r) => ({
+          name: r.key,
+          description: r.title || r.description || '',
+          dir: r.dir as string,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    }
     const root = sharedSkillsDir(this.dataRoot)
     let entries: Array<import('node:fs').Dirent>
     try {

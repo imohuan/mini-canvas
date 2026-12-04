@@ -71,6 +71,76 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     await loadSharedSkills()
   }
 
+  /** 技能清单状态（来源 / 上次检查 / 是否缓存） */
+  async function loadSkillRegistry(): Promise<void> {
+    try {
+      const r = await api.skillRegistry()
+      state.skillRegistry = {
+        url: String(r.url ?? ''),
+        checkedAt: typeof r.checkedAt === 'number' ? r.checkedAt : null,
+        fromCache: r.fromCache === true,
+        ...(typeof r.error === 'string' ? { error: r.error } : {}),
+        count: typeof r.count === 'number' ? r.count : 0,
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** 手动刷新远程清单 */
+  async function refreshSkillRegistry(): Promise<void> {
+    try {
+      await api.refreshSkillRegistry()
+      await loadSkillRegistry()
+      await loadSkillStatus()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** 全部技能状态（已装 + 清单里没装的） */
+  async function loadSkillStatus(): Promise<void> {
+    try {
+      const r = await api.skillStatus()
+      state.skillStatus = (Array.isArray(r.skills) ? r.skills : []) as AgentServiceState['skillStatus']
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** 按 key / ref 安装一个技能 */
+  async function installSkillRef(body: { key?: string; ref?: unknown; force?: boolean }): Promise<void> {
+    await api.installSkillByRef(body)
+    await loadSkillStatus()
+    await loadSharedSkills()
+  }
+
+  /** 启动任务列表 */
+  async function loadSkillBootstrap(): Promise<void> {
+    try {
+      const r = await api.skillBootstrapTasks()
+      state.skillBootstrap = (Array.isArray(r.tasks) ? r.tasks : []) as AgentServiceState['skillBootstrap']
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** 删一条启动任务 */
+  async function removeSkillBootstrap(id: string, owner?: string): Promise<void> {
+    await api.removeSkillBootstrapTask(id, owner)
+    await loadSkillBootstrap()
+  }
+
+  /** Provider 引用的技能 */
+  async function loadSkillRefs(): Promise<void> {
+    try {
+      const r = await api.skillRefs()
+      state.skillRefs = (Array.isArray(r.refs) ? r.refs : []) as AgentServiceState['skillRefs']
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   return {
     importSkill,
     loadSkillCandidates,
@@ -79,6 +149,13 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     loadSharedSkills,
     linkSkill,
     removeSharedSkill,
+    loadSkillRegistry,
+    refreshSkillRegistry,
+    loadSkillStatus,
+    installSkillRef,
+    loadSkillBootstrap,
+    removeSkillBootstrap,
+    loadSkillRefs,
   }
 }
 

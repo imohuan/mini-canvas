@@ -51,6 +51,29 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   // goal hook 的仓库内来源：由宿主（或单文件产物启动器）在装配前告知。
   if (ports.vendorPluginsDir) setVendorPluginsDir(ports.vendorPluginsDir)
   const config = new AgentConfigService(dataDir, { kv: ports.kv, skillSources: ports.skillSources })
+  /**
+   * 技能库（宿主注入；没给 = 只有手动导入的老行为）。
+   *
+   * 为什么要从端口取：技能的真实文件在宿主侧（`.plume/skills`），
+   * 安装器（npx / GitHub 下载）也在宿主；插件只按引用取用。
+   */
+  const skillLibrary = ports.skillLibrary
+  if (skillLibrary) config.setSkillLibrary(skillLibrary)
+  /**
+   * 启动时把「Agent 自带的两条种子技能」注册成启动任务（用户口径 2026-12-04）。
+   *
+   * 为什么走启动任务而不是直接装：装技能是宿主的活，Agent 只负责「说要什么」；
+   * 这样用户在设置页能看到这两条任务、能删、能重试。
+   * 只在第一次写（seeded 标记由宿主维护），用户删掉后不会每次回来。
+   */
+  if (ports.skillBootstrap) {
+    void ports.skillBootstrap
+      .seed([
+        { id: 'agent/builtin/seedance-2.0', ref: { key: 'seedance-2.0' }, optional: true, order: 100 },
+        { id: 'agent/builtin/awesome-seedance', ref: { key: 'awesome-seedance' }, optional: true, order: 110 },
+      ])
+      .catch((err) => log('内置技能种子登记失败（不影响启动）：' + String(err)))
+  }
   // 启动时先落到选中的 Agent（多 Agent 时由宿主给出；缺省 = 内置 canvas-agent）
   if (ports.agentId) config.setAgentId(ports.agentId)
   const sessions = new AgentSessionStore(dataDir)

@@ -321,7 +321,10 @@ describe('Provider 技能引用', () => {
       { key: 'from-desc' },
     ])
     expect(
-      skillRefsOfAction({ id: 'p:c', title: 'C', fields: [{ key: 'k', description: '[skill:from-field]' }] }, provider),
+      skillRefsOfAction(
+        { id: 'p:c', title: 'C', fields: [{ key: 'k', type: 'text', description: '[skill:from-field]' }] },
+        provider,
+      ),
     ).toEqual([{ key: 'from-field' }])
     expect(skillRefsOfAction({ id: 'p:d', title: 'D' }, provider)).toEqual([{ key: 'platform-skill' }])
   })

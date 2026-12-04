@@ -562,6 +562,19 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   // （见 serverFramework/routes.ts ④）。真实服务开启；纯测试的 framework 默认不开。
   const host = createServerFramework({ root: dataDir, hotFallback: true })
   /**
+   * 共享技能库（用户口径 2026-12-04）：清单 + 安装器 + 启动任务。
+   *
+   * 为什么建在 Agent 开关之前：Agent 插件启动时就要拿它的「安装 / 读 / 列」能力；
+   * 建得晚于 agentPorts，插件就只能看到一个未赋值的闭包。
+   * 技能是跨 Agent 的磁盘资产，归宿主；插件经端口 `skillLibrary` 使用。
+   */
+  const skillsHost = createSkillsHost({
+    dataDir,
+    kv: kvStore,
+    providers: () => registry.listProviders(),
+    log: (message, extra) => console.log('[skills] ' + message, extra ?? ''),
+  })
+  /**
    * Agent 关闭时**一个对象都不建**。
    *
    * 此前 Config / SessionStore / SDK 预热 / goal hook 都在开关判断之前执行，
@@ -579,6 +592,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       promptSections: () => listAgentPromptSections(host.ctx),
       runMiddleware: (turn: unknown) => runAgentMiddleware(host.ctx, turn as never),
       skillSources: opts.agentSkillSources,
+      // 共享技能库（清单 / 安装 / 真实目录）与启动任务种子端口
+      skillLibrary: skillsHost.port,
+      skillBootstrap: skillsHost.bootstrapPort,
       agentId: agentProfiles.activeId,
       agentProfiles: {
         list: () => agentProfiles.list(),
@@ -1030,12 +1046,6 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    * 清单 + 安装器 + 启动任务。技能是跨 Agent 的磁盘资产，所以归宿主；
    * Agent 插件经端口 `skillLibrary` 使用，保持单文件产物不拖下载器。
    */
-  const skillsHost = createSkillsHost({
-    dataDir,
-    kv: kvStore,
-    providers: () => registry.listProviders(),
-    log: (message, extra) => console.log('[skills] ' + message, extra ?? ''),
-  })
   host.ctx.inject('skillLibrary', skillsHost.port)
   app.route('/', skillsHost.routes)
   /**

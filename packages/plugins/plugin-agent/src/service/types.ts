@@ -201,6 +201,29 @@ export interface AgentServiceState {
   skillCandidates: Array<{ name: string; description: string; dir: string; installed: boolean }>
   /** 共享技能库（可供当前 Agent 挂载） */
   sharedSkills: Array<{ name: string; description: string; dir: string }>
+  /** 技能清单状态（来源 URL / 上次检查 / 是否缓存） */
+  skillRegistry: { url: string; checkedAt: number | null; fromCache: boolean; error?: string; count: number } | null
+  /** 全部技能状态（已装 + 清单里没装的） */
+  skillStatus: Array<{
+    key: string
+    title?: string
+    description?: string
+    state: string
+    dir?: string
+    source?: string
+    error?: string
+    installedAt?: number
+  }>
+  /** 插件注册的启动任务 */
+  skillBootstrap: Array<{ id: string; owner: string; order?: number; ref: unknown; optional?: boolean; createdAt?: number }>
+  /** Provider 引用的技能（按平台 / 模型分组） */
+  skillRefs: Array<{
+    providerId: string
+    providerTitle: string
+    actionId: string
+    actionTitle: string
+    refs: Array<{ ref: unknown; key?: string; installed: boolean }>
+  }>
   /** 多 Agent 配置：可选清单 / 当前全局默认 / 当前画布绑定（空串 = 跟随默认） */
   profiles: AgentProfileRow[]
   activeProfileId: string
@@ -414,6 +437,20 @@ export interface AgentService {
   linkSkill(name: string): Promise<void>
   /** 删除共享库技能（各 Agent 的指路引用一并清理） */
   removeSharedSkill(name: string): Promise<void>
+  /** 技能清单状态（来源 / 上次检查 / 是否缓存） */
+  loadSkillRegistry(): Promise<void>
+  /** 手动刷新远程清单 */
+  refreshSkillRegistry(): Promise<void>
+  /** 全部技能状态（已装 + 清单里没装的） */
+  loadSkillStatus(): Promise<void>
+  /** 按 key / ref 安装一个技能 */
+  installSkillRef(body: { key?: string; ref?: unknown; force?: boolean }): Promise<void>
+  /** 插件注册的启动任务 */
+  loadSkillBootstrap(): Promise<void>
+  /** 删一条启动任务 */
+  removeSkillBootstrap(id: string, owner?: string): Promise<void>
+  /** Provider 引用的技能 */
+  loadSkillRefs(): Promise<void>
   removeSkill(name: string): Promise<void>
   /** 多 Agent 配置：清单 / 切换 / 新建 / 画布绑定 */
   loadProfiles(): Promise<void>
