@@ -10,6 +10,14 @@
  * 依赖：kernel（插件框架 + tools/command/iconKind）+ 本包数据层（../nodeStore 等）。
  */
 export { createCanvasCapabilityLayer } from './capabilityLayer'
+export {
+  createSkillBootstrapScope,
+  SKILL_BOOTSTRAP_SERVICE,
+  type AgentSkillBootstrapTask,
+  type SkillBootstrapRef,
+  type SkillBootstrapScope,
+  type SkillBootstrapStore,
+} from './agentSkillBootstrap'
 export { buildCapabilities } from './capabilities'
 export type { NodeRegisterDef, ThemeOccupantOpts, SlotRegisterReq } from './capabilities'
 

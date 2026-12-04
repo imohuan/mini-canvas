@@ -44,6 +44,8 @@ export function mcpRoutes(
   agentFilesDir?: (canvasId: string) => string | undefined,
   /** 平台只读视图（`generation_providers` 用；缺省 = 不提供这个工具的数据） */
   providerView?: () => Promise<ProviderReadonlyView[]> | ProviderReadonlyView[],
+  /** 技能库（skill_status / skill_ensure 用；缺省 = 不注册这两个工具） */
+  skills?: Parameters<typeof createCanvasMcpServer>[9],
 ): Hono {
   const app = new Hono()
   app.all('/mcp', async (c) => {
@@ -58,6 +60,7 @@ export function mcpRoutes(
       dataRoot,
       agentFilesDir,
       providerView,
+      skills,
     )
     await server.connect(transport)
     const response = await transport.handleRequest(c.req.raw)

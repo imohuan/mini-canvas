@@ -26,6 +26,14 @@ import { resolvePluginRoots } from './plugins/pluginRoots.js'
 import { fileURLToPath } from 'node:url'
 import { mcpRoutes } from './routes/mcp.js'
 import type { ProviderReadonlyView } from './mcp/server.js'
+import { skillRefsOfAction, displayDescription } from './skills/refs.js'
+import { createSkillsHost } from './skills/host.js'
+import {
+  readBootstrapTasks,
+  upsertBootstrapTask,
+  removeBootstrapTasks,
+  type AgentSkillBootstrapTask,
+} from './skills/bootstrap.js'
 import { createServerFramework } from './serverFramework/index.js'
 import { BUILTIN_PLUGINS } from './plugins/builtin/routes.js'
 import { PluginPresence } from './plugins/pluginPresence.js'
@@ -380,9 +388,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         models: p.actions.map((a) => ({
           id: a.id,
           title: a.title,
-          ...(a.description ? { description: a.description } : {}),
+          ...(a.description ? { description: displayDescription(a.description) } : {}),
           nodeTypes: a.nodeTypes ?? [],
           enabled: !(disabledModels[p.id] ?? []).includes(a.id),
+          ...(skillRefsOfAction(a, p).length
+            ? { skillRefs: skillRefsOfAction(a, p) as unknown as Array<Record<string, unknown>> }
+            : {}),
         })),
       })
     }
@@ -1013,6 +1024,32 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   host.ctx.inject('taskManager', tasks)
   host.ctx.inject('history', history)
   host.ctx.inject('providerCalls', providerCalls)
+
+  /**
+   * 共享技能库（用户口径 2026-12-04）：
+   * 清单 + 安装器 + 启动任务。技能是跨 Agent 的磁盘资产，所以归宿主；
+   * Agent 插件经端口 `skillLibrary` 使用，保持单文件产物不拖下载器。
+   */
+  const skillsHost = createSkillsHost({
+    dataDir,
+    kv: kvStore,
+    providers: () => registry.listProviders(),
+    log: (message, extra) => console.log('[skills] ' + message, extra ?? ''),
+  })
+  host.ctx.inject('skillLibrary', skillsHost.port)
+  app.route('/', skillsHost.routes)
+  /**
+   * 插件注册「启动后要装的技能」的端口（ctx.agent.skillBootstrap 的落点）。
+   *
+   * 复用同一份 KV 与任务类型；插件卸载时由画布能力层按 owner 清掉自己的条目。
+   */
+  host.ctx.inject('agentSkillBootstrap', {
+    list: () => readBootstrapTasks(kvStore),
+    upsert: (task: AgentSkillBootstrapTask) => upsertBootstrapTask(kvStore, task),
+    remove: (owner: string, id?: string) => removeBootstrapTasks(kvStore, owner, id),
+  })
+  // 启动后后台跑一次：读缓存 → 拉清单 → 装启动任务。永不阻塞、永不抛。
+  void skillsHost.bootstrap().catch((err) => console.warn('[skills] 启动失败（不影响服务）', err))
   /**
    * 素材探测：token 计价的 provider 要量输入素材。只读本服务自己的字节（SSRF 边界不变）。
    * 在 TaskManager 之后注入：fetchSelfBytes 是闭包，真实端口在 listen 时才定。
@@ -1303,6 +1340,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         (canvasId) => path.join(dataDir, 'canvases', canvasId, 'agent', 'workspace', '_resources'),
         // 平台只读视图（Agent 的 generation_providers）：只给配置项**有没有填**，密钥不出宿主。
         async (): Promise<ProviderReadonlyView[]> => buildProviderReadonlyView(),
+        // 技能库：Agent 用 skill_status / skill_ensure 按需安装（用户口径 2026-12-04）
+        {
+          list: () => skillsHost.port.list(),
+          read: (key: string) => skillsHost.port.read(key),
+          ensure: (ref: unknown) => skillsHost.port.ensure(ref as never),
+        },
       ),
     )
   }

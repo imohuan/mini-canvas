@@ -11,6 +11,10 @@
  * 所以后台加一个平台，前端的模型下拉里自动多一项，前端一行不用改。
  */
 
+import type { SkillRef } from '../skills/installer.js'
+
+export type { SkillRef }
+
 /** 动作参数的一种取值（下拉用） */
 export interface ParamOption {
   label: string
@@ -127,6 +131,14 @@ export interface ProviderConfigField {
 export interface ActionDef {
   /** 动作 id（全局唯一；同名 = 替换） */
   id: string
+  /**
+   * 这个模型要用哪些技能（用户口径 2026-12-04）。
+   *
+   * 写在**模型动作**上而不是平台描述里：一个平台常有多个模型，
+   * 每个模型的提示词写法各不相同，只有动作级才说得清。
+   * Agent 只有在真正用这个模型时才去安装，属于懒加载。
+   */
+  skillRefs?: SkillRef[]
   /** 按钮 / 下拉里显示的名字（通常就是模型名） */
   title: string
   description?: string
@@ -300,6 +312,13 @@ export interface ProviderPollResult {
 export interface Provider {
   /** provider id（唯一；用来把任务路由回它） */
   id: string
+  /**
+   * 整个平台共享的技能引用（可选）。
+   *
+   * 只在该平台所有模型都用同一套写法时才写；能写到动作上就写动作上。
+   * 更轻的写法是在 description 里写 `[skill:key]`（老 Provider 不用改结构）。
+   */
+  skillRefs?: SkillRef[]
   /**
    * 界面上显示的平台名字（中文名优先）。缺省时前端回落成 `id`。
    *

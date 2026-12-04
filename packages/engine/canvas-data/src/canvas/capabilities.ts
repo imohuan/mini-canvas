@@ -27,6 +27,7 @@ import type { SettingsMenuScope } from './settingsMenu'
 import type { SettingsMenuRegistry } from './settingsMenu'
 
 import { assertRegion, RETIRED_CONTENT_FIELD } from './region'
+import { createSkillBootstrapScope, SKILL_BOOTSTRAP_SERVICE, type SkillBootstrapStore } from './agentSkillBootstrap'
 
 /**
  * 每张注册场各给一个独立的菜单表；键固定，避免插件名变化影响 id。
@@ -37,6 +38,23 @@ function settingsMenuFrom(ctx: PluginScope): SettingsMenuRegistry {
   const existing = ctx.tryGet<SettingsMenuRegistry>('settingsMenu')
   if (existing) return existing
   throw new Error('[settingsMenu] 缺少 settingsMenu 内置服务：请使用画布能力层（createCanvasCapabilityLayer）创建 Context')
+}
+
+/**
+ * 取宿主提供的技能启动任务存储。
+ *
+ * 没提供时给一个「调用即报错」的实现：插件调用 `ctx.agent.skillBootstrap(...)`
+ * 会立刻看到明确原因（宿主没接这个端口），而不是安静地什么都不做。
+ */
+function skillBootstrapStore(ctx: PluginScope): SkillBootstrapStore {
+  const existing = ctx.tryGet<SkillBootstrapStore>(SKILL_BOOTSTRAP_SERVICE)
+  if (existing) return existing
+  const missing = (): never => {
+    throw new Error(
+      '[agentSkillBootstrap] 宿主没有提供 ' + SKILL_BOOTSTRAP_SERVICE + ' 端口：技能启动任务无法写入',
+    )
+  }
+  return { list: async () => missing(), upsert: async () => missing(), remove: async () => missing() }
 }
 
 /**
@@ -200,6 +218,8 @@ export function buildCapabilities(
   }
   /** 设置面板的 0/1/2 级菜单注册（与组件场域同一套 order / 叠层规则） */
   settingsMenu: SettingsMenuScope
+  /** 插件注册「启动后要装的技能」；宿主没提供端口时调用会抛错 */
+  agent: ReturnType<typeof createSkillBootstrapScope>
 } {
   const theme = () => {
     try {
@@ -560,5 +580,8 @@ export function buildCapabilities(
       // 与 nodes/theme/slots 同一套回收：句柄登记进本插件 fiber，卸载即撤销
       ctx.effect(() => fn)
     }),
+
+    // ---------- ctx.agent：启动后要装的技能（写宿主 KV，随插件卸载回收） ----------
+    agent: createSkillBootstrapScope(ctx, pluginName, skillBootstrapStore(ctx)),
   }
 }

@@ -10,6 +10,7 @@
 import type { CommandDef, Disposable } from '@plume-canvas/kernel'
 import type { NodeRegisterDef, SettingDefineItem, NodeAttachReq, SelectionAttachReq } from './capabilities'
 import type { SettingsMenuScope } from './settingsMenu'
+import type { SkillBootstrapScope } from './agentSkillBootstrap'
 import type { ThemeSlot } from './registry/themeRegistry'
 import type { NodeSegment } from './registry/nodeRegistry'
 
@@ -115,5 +116,12 @@ declare module '@plume-canvas/kernel' {
     }
     /** 设置面板 0/1/2 级菜单注册（order / before / after / 同 id 叠层） */
     settingsMenu: SettingsMenuScope
+    /**
+     * 插件注册「软件启动后要装的技能」（用户口径 2026-12-04）。
+     *
+     * 任务写进宿主 KV，Agent 后台启动时读取并安装；注册随插件卸载自动回收。
+     * 宿主没提供端口时调用会抛错 —— 宁可明确报错，也不要静默不装。
+     */
+    agent: SkillBootstrapScope
   }
 }

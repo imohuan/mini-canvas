@@ -28,6 +28,7 @@ import {
   toResourceUrl,
 } from '../store/canvasResources.js'
 import type { McpToolDef } from '../serverFramework/mcp.js'
+import { skillRefsOfAction, skillHintOf, displayDescription } from '../skills/refs.js'
 
 /**
  * CanvasDocument 的最小用面（工具只用到这几个方法）。
@@ -110,6 +111,8 @@ export interface ProviderReadonlyView {
     description?: string
     nodeTypes: string[]
     enabled: boolean
+    /** 这个模型建议用的技能（Provider 声明；Agent 按需安装） */
+    skillRefs?: Array<Record<string, unknown>>
   }>
 }
 
@@ -287,6 +290,17 @@ export function createCanvasMcpServer(
    * 平台清单（配置项只说明「有没有填」），MCP 层负责拼成 AI 好读的形状。
    */
   providerView?: () => Promise<ProviderReadonlyView[]> | ProviderReadonlyView[],
+  /**
+   * 技能库（用户口径 2026-12-04）。
+   *
+   * Agent 拿到带 skillRefs 的模型后，先用 skill_ensure 安装，
+   * 再读根 SKILL.md。不给就不注册这两个工具（老宿主 / 单测）。
+   */
+  skills?: {
+    list(): Promise<Array<{ key: string; title?: string; description?: string; state: string; dir?: string; source?: string; error?: string }>>
+    read(key: string): Promise<string | undefined>
+    ensure(ref: unknown): Promise<{ key: string; state: string; dir?: string; error?: string }>
+  },
 ): McpServer {
   const server = new McpServer({ name: 'plume-canvas', version: '0.0.0' })
   const toText = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] })
@@ -801,6 +815,68 @@ export function createCanvasMcpServer(
     },
   )
 
+  /**
+   * ==================== 技能（按需安装）====================
+   *
+   * 两个工具都只在宿主给了技能库时注册。
+   * Agent 的用法：generation_actions 里看到 skillRefs → skill_ensure 装好 → 读 SKILL.md。
+   * 用户明确说「不需要技能」时可以不装，所以这两个工具是「按需」，不是启动必跑。
+   */
+  if (skills) {
+    server.tool(
+      'skill_status',
+      '查看技能库里有哪些技能、装没装、失败原因。用户问「这个技能装了吗 / 为什么没生效」时用它',
+      {
+        key: z.string().optional().describe('只看某个技能（省略 = 全部）'),
+      },
+      async (args) => {
+        try {
+          const rows = await skills.list()
+          const filtered = args.key ? rows.filter((r) => r.key === args.key) : rows
+          return toText({ ok: true, skills: filtered })
+        } catch (err) {
+          return toText({ ok: false, error: err instanceof Error ? err.message : String(err) })
+        }
+      },
+    )
+
+    server.tool(
+      'skill_ensure',
+      '安装一个技能（幂等：已装过直接返回目录）。传 key（清单里的名字）或 ref（github 仓库声明）。' +
+        '装好后用 read_file 读返回目录里的 SKILL.md，再按里面的说明做事。用户说不需要技能时可以跳过',
+      {
+        key: z.string().optional().describe('技能 key（来自 generation_actions 的 skillRefs）'),
+        ref: z
+          .object({
+            github: z
+              .object({
+                repo: z.string().describe('owner/name'),
+                ref: z.string().optional().describe('分支 / tag，缺省 main'),
+                subdir: z.string().optional().describe('仓库内的子目录'),
+              })
+              .optional(),
+            npx: z.string().optional().describe('npx skills 的包名（暂不支持）'),
+          })
+          .optional()
+          .describe('结构化引用（没有 key 时用）'),
+      },
+      async (args) => {
+        const ref = args.key ? { key: args.key } : args.ref ? { ...args.ref, key: args.key } : undefined
+        if (!ref) return toText({ ok: false, error: '需要 key 或 ref' })
+        try {
+          const status = await skills.ensure(ref)
+          return toText({
+            ok: status.state !== 'failed',
+            ...status,
+            ...(status.dir ? { skillFile: path.join(status.dir, 'SKILL.md') } : {}),
+          })
+        } catch (err) {
+          return toText({ ok: false, error: err instanceof Error ? err.message : String(err) })
+        }
+      },
+    )
+  }
+
   // ==================== 生成任务（不开页面也能干活）====================
   //
   // 这三个工具的存在理由：**用户不打开页面时，AI 也得能下单**。
@@ -832,12 +908,17 @@ export function createCanvasMcpServer(
           if (view && view.enabled === false) return []
           const model = view?.models.find((m) => m.id === a.id)
           if (model && model.enabled === false) return []
+          const skillRefs = skillRefsOfAction(a, provider)
+          const skillHint = skillHintOf(skillRefs)
           return [
             {
               ...a,
+              // 界面显示用的描述去掉 [skill:key] 标记；结构化引用单独给
+              ...(a.description ? { description: displayDescription(a.description) } : {}),
               providerId: provider?.id ?? '',
               providerTitle: provider?.title ?? provider?.id ?? '',
               ...(view ? { providerEnabled: view.enabled, providerOrigin: view.origin } : {}),
+              ...(skillRefs.length ? { skillRefs, skillHint } : {}),
             },
           ]
         })
