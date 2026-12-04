@@ -228,6 +228,10 @@ cp packages/plugins/plugin-bottom-bar/scripts/watch.mjs packages/plugins/<你的
 3. `git checkout` / `git restore` 是危险操作：执行前确认目标文件已提交或已备份。
 4. 用户提供的备份文件（如 `* copy.vue`）先提交再使用。
 5. 实验失败也要提交或明确回滚，不要留下未提交的实验代码。
+6. **临时文件在任务完成后自行清理**：调试脚本（`tmp-*` / `.tmp-*`）、测试日志、
+   临时打包或验证目录（如 `.tmp-verify-server`）、临时图片/视频/下载文件，用完就删；
+   确实需要保留的产物（例如线上数据备份），要在交付说明里写清路径、内容和原因，
+   不要悄悄留在仓库目录里。
 
 ## 九、红线
 
