@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://plume-canvas.dev/schemas/skills-registry.schema.json",
+  "title": "Plume Canvas 技能清单",
+  "description": "作者维护的技能清单：key → 声明式安装配方。插件启动时拉取并缓存；清单里只写 repo，不执行任意脚本。",
+  "type": "object",
+  "required": ["schemaVersion", "skills"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "skills": {
+      "type": "object",
+      "maxProperties": 2000,
+      "propertyNames": { "pattern": "^[a-z0-9._-]{1,64}$" },
+      "additionalProperties": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "layout": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["whole-repo", "children", "subdir"] },
+        "root": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$)).*$" }
+      },
+      "additionalProperties": false
+    },
+    "index": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 }
+      },
+      "additionalProperties": false
+    },
+    "entry": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "license": { "type": "string", "maxLength": 40 },
+        "homepage": { "type": "string", "format": "uri" },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["kind", "repo"],
+              "properties": {
+                "kind": { "const": "git" },
+                "repo": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+                "ref": { "type": "string", "maxLength": 200 },
+                "layout": { "$ref": "#/$defs/layout" }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["kind", "package"],
+              "properties": {
+                "kind": { "const": "npm" },
+                "package": { "type": "string", "maxLength": 200 },
+                "version": { "type": "string", "maxLength": 40 },
+                "layout": { "$ref": "#/$defs/layout" }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "index": { "$ref": "#/$defs/index" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+

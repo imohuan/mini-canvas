@@ -572,6 +572,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     dataDir,
     kv: kvStore,
     providers: () => registry.listProviders(),
+    // 单测会反复建服务：联网拉清单 / 装种子会把用例拖超时（实测 5s 超时）。
+    // 生产启动才后台联网；测试里要验安装就走 install 接口显式触发。
+    ...(process.env.VITEST ? { offline: true } : {}),
     log: (message, extra) => console.log('[skills] ' + message, extra ?? ''),
   })
   /**
@@ -1275,6 +1278,21 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         title: '运行环境（本机后台）',
         order: 20,
       })
+      /**
+       * 技能按需安装说明（用户口径 2026-12-04）。
+       *
+       * 为什么写进提示词：generation_actions 里带 skillRefs 的模型，
+       * Agent 要先装技能再读说明书；用户说「不需要技能」时可以跳过。
+       * 写成一节而不是硬拼，设置页能看到它、也能整体关掉。
+       */
+      ctx.agent.systemPrompt(
+        [
+          '模型带 skillRefs 时：先用 skill_ensure 安装（传 key），装好后读返回目录里的 SKILL.md，再按里面的说明做事。',
+          '用户明确说不需要技能时可以跳过安装。',
+          '不要凭记忆猜技能里的写法；以 SKILL.md 为准。',
+        ].join('\n'),
+        { id: 'canvas:skill-bootstrap', title: '技能（按需安装）', order: 30 },
+      )
     },
   })
 

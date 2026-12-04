@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "skills": {
+    "seedance-2.0": {
+      "title": "Seedance 2.0",
+      "description": "Seedance 2.0 全量技能包，包含提示词、运镜、连续性等子技能。",
+      "license": "MIT",
+      "homepage": "https://github.com/Emily2040/seedance-2.0",
+      "source": {
+        "kind": "git",
+        "repo": "Emily2040/seedance-2.0",
+        "ref": "main",
+        "layout": { "mode": "whole-repo" }
+      }
+    },
+    "awesome-seedance": {
+      "title": "Awesome Seedance 案例包",
+      "description": "按视频类型拆分的 Seedance 案例技能。",
+      "license": "MIT",
+      "source": {
+        "kind": "git",
+        "repo": "LearnPrompt/awesome-seedance",
+        "ref": "main",
+        "layout": { "mode": "children", "root": "agents/skills" }
+      },
+      "index": {
+        "enabled": true,
+        "title": "Awesome Seedance",
+        "description": "先读本索引，再按类型打开对应子目录里的 SKILL.md。"
+      }
+    }
+  }
+}
+

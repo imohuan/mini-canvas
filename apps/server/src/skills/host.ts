@@ -49,6 +49,11 @@ export interface SkillsHostOptions {
   /** 列当前装载的 provider（聚合技能引用用） */
   providers: () => Provider[]
   log?: (message: string, extra?: unknown) => void
+  /**
+   * 离线：只读本地缓存，不拉远程清单、不自动装种子（测试 / 无网部署）。
+   * 手动安装接口照常可用（用户明确点了才装）。
+   */
+  offline?: boolean
 }
 
 export interface SkillsHost {
@@ -82,6 +87,7 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
   const registry = new SkillsRegistry({
     cacheFile: path.join(skillsDir, '.registry.json'),
     ...(opts.registryUrl ? { url: opts.registryUrl } : {}),
+    ...(opts.offline ? { offline: true } : {}),
     log,
   })
 
@@ -140,7 +146,7 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
      * 既慢又会把测试拖超时（实测 securityWiring 5s 超时）。
      * 生产启动才后台拉清单 / 装种子；测试里要验安装就显式调 install 接口。
      */
-    if (process.env.VITEST) return
+    if (opts.offline) return
     // 联网刷新放后台跑：不阻塞服务启动
     void registry.refresh().then(() => runBootstrapTasks()).catch(() => undefined)
     void seedBuiltins().catch(() => undefined)

@@ -58,6 +58,8 @@ export interface SkillsRegistryOptions {
   timeoutMs?: number
   fetchImpl?: typeof fetch
   log?: (message: string, extra?: unknown) => void
+  /** 离线：只读缓存，不联网（测试 / 无网部署） */
+  offline?: boolean
 }
 
 /** 校验一条清单项（宁可跳过一条坏数据，也不要整份清单作废） */
@@ -123,6 +125,7 @@ export class SkillsRegistry {
   private readonly timeoutMs: number
   private readonly fetchImpl: typeof fetch
   private readonly log: (message: string, extra?: unknown) => void
+  private readonly offline: boolean
 
   constructor(opts: SkillsRegistryOptions) {
     this.cacheFile = path.resolve(opts.cacheFile)
@@ -130,6 +133,7 @@ export class SkillsRegistry {
     this.timeoutMs = opts.timeoutMs ?? 15_000
     this.fetchImpl = opts.fetchImpl ?? fetch
     this.log = opts.log ?? ((m, extra) => console.log('[skills-registry] ' + m, extra ?? ''))
+    this.offline = opts.offline === true
     this.state = { url: this.url, fromCache: false, skills: { ...BUILTIN_SKILLS } }
   }
 
@@ -176,6 +180,7 @@ export class SkillsRegistry {
    * 失败时保留上一次的 skills（含缓存），只把 error 记上 —— 离线启动照常能用。
    */
   async refresh(): Promise<RegistryState> {
+    if (this.offline) return this.state
     if (!this.url) {
       // 没有远程清单：内置种子就是全部
       this.state = { ...this.state, url: '', checkedAt: Date.now(), fromCache: false, skills: { ...BUILTIN_SKILLS } }
