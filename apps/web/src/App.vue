@@ -9,6 +9,7 @@
 //
 // 区域组件共享 useUi() 单例状态（composables/ui.ts），互相之间不需要 prop 透传。
 import { CanvasHost, SettingsHost, SlotHost, mountCanvas, unmountCanvas } from '@plume-canvas/canvas-render'
+import { BootGlow } from '@plume-canvas/vue-render'
 import type { CanvasHostHandle } from '@plume-canvas/canvas-render'
 import { MessageSquarePlus, Video, Type, Image as ImageIcon } from 'lucide-vue-next'
 import CanvasShell from './components/CanvasShell.vue'
@@ -200,8 +201,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 会话挂载完成前只显示占位：CanvasHost 在 setup 里就读 host，空值会让整页白屏。 -->
-  <div v-if="!shell.sessionHost.value" class="canvas-session-loading">正在打开画布…</div>
+  <!--
+    会话挂载完成前只显示占位：CanvasHost 在 setup 里就读 host，空值会让整页白屏。
+    用「墨光呼吸」（与启动页同一个组件，用户 2026-12-04）：从首页点进画布时只看到同一套皮肤。
+  -->
+  <BootGlow
+    v-if="!shell.sessionHost.value"
+    class="canvas-session-loading"
+    message="正在打开画布…"
+    caption=""
+  />
   <CanvasShell v-else class="app-root" :theme="s.theme" :left-width="s.drawer === 'left' ? s.drawerWidth : 0"
       :right-width="ui.agent.open && ui.agent.docked ? ui.agent.width : 0" :push-status="true" :push-dock="true">
       <template #top-left>
@@ -310,12 +319,6 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .canvas-session-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   height: 100vh;
-  color: var(--ui-ink-dim, #6b7280);
-  background: var(--ui-canvas-bg, #f5f6f8);
-  font: 13px system-ui, 'Microsoft YaHei', sans-serif;
 }
 </style>

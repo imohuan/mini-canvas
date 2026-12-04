@@ -75,7 +75,12 @@ describe('应用装配层级', () => {
       renderProvider.indexOf('await props.bootstrap()'),
     )
     expect(renderProvider).toMatch(/<slot v-if="ready" \/>/)
-    expect(renderProvider).toContain('正在启动应用')
+    /*
+     * 启动画面在 2026-12-04 换成了「墨光呼吸」（用户从几个候选里选定）：
+     * 具体文案由 props.loadingText 给出，所以这里断言的是组件接线，不是硬编码文案。
+     */
+    expect(renderProvider).toContain('<BootGlow')
+    expect(renderProvider).toContain(':message="props.loadingText"')
   })
 
   it('离开画布先落盘再卸会话，项目页不建画布宿主', () => {

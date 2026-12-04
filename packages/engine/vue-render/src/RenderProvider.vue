@@ -16,6 +16,7 @@ import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } fro
 import type { ContextWithSlots } from './context'
 import { CANVAS_CONTEXT_KEY } from './context'
 import { RENDER_SHELL_KEY, type RenderBootstrapResult, type RenderSession, type RenderShell } from './shell'
+import BootGlow from './components/BootGlow.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -134,7 +135,8 @@ const bootStep = computed(() => BOOT_STEPS[Math.min(bootPhase.value, BOOT_STEPS.
 const bootHint = computed(() => {
   if (bootPhase.value >= 25) return '首次启动或网络较慢时会久一点，请稍等；一直停在这里可以刷新重试。'
   if (bootPhase.value >= 9) return '首次启动要从 npm 下载画布界面与插件，通常需要几十秒。'
-  return '正在准备画布，很快就好。'
+  // 前几秒只在下方写当前阶段（「墨光呼吸」本身不放一堆字）
+  return bootStep.value
 })
 /* 启动完成后把计时器停掉，避免后台空转 */
 watch(ready, (value) => { if (value) clearInterval(phaseTimer) })
@@ -153,19 +155,11 @@ defineExpose({
   <div class="render-provider-root">
     <slot v-if="ready" />
     <div v-else class="render-provider-status" :class="{ 'is-error': !!error }">
-      <div v-if="!error" class="boot-card" role="status" aria-live="polite">
-        <div class="boot-mark" aria-hidden="true">
-          <span class="boot-logo">P</span>
-          <span class="boot-ring" />
-        </div>
-        <div class="boot-title">{{ props.loadingText }}</div>
-        <div class="boot-step">
-          <span class="boot-dots" aria-hidden="true"><i /><i /><i /></span>
-          {{ bootStep }}
-        </div>
-        <div class="boot-track" aria-hidden="true"><span class="boot-track-fill" /></div>
-        <div class="boot-hint">{{ bootHint }}</div>
-      </div>
+      <!--
+        启动画面（用户 2026-12-04 选定「墨光呼吸」）：与「正在打开画布」共用同一个组件，
+        用户从首页点进画布时不会看到两套皮肤。阶段文案降级成下方一行小字。
+      -->
+      <BootGlow v-if="!error" :message="props.loadingText" :hint="bootHint" />
       <div v-else class="boot-error">{{ statusText }}</div>
     </div>
   </div>
@@ -182,117 +176,14 @@ defineExpose({
   justify-content: center;
   width: 100%;
   min-height: 100vh;
-  padding: 24px;
   font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--ui-ink-dim, #9aa4b2);
   background: var(--ui-canvas-bg, #f5f6f8);
 }
 
 .render-provider-status.is-error {
+  padding: 24px;
   color: var(--ui-danger, #dc2626);
-}
-
-/* 启动卡：品牌标记 + 阶段文案 + 不确定进度条；纯 CSS，不依赖任何插件 */
-.boot-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  width: min(360px, 100%);
-  padding: 28px 24px 22px;
-  border: 1px solid var(--ui-line, rgba(255, 255, 255, 0.08));
-  border-radius: 16px;
-  background: var(--ui-panel, rgba(255, 255, 255, 0.03));
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
-}
-
-.boot-mark {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  margin-bottom: 4px;
-}
-
-.boot-logo {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: var(--ui-accent, #0891b2);
-  color: var(--ui-accent-ink, #fff);
-  font-size: 18px;
-  font-weight: 700;
-}
-
-/* 一圈缓慢旋转的环，让“在动”这件事一眼可见 */
-.boot-ring {
-  position: absolute;
-  inset: 0;
-  border: 2px solid transparent;
-  border-top-color: var(--ui-accent, #0891b2);
-  border-radius: 50%;
-  opacity: 0.7;
-  animation: boot-spin 1.1s linear infinite;
-}
-
-.boot-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ui-ink, #f7f7f7);
-}
-
-.boot-step {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-}
-
-.boot-dots {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.boot-dots i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: boot-pulse 1.2s ease-in-out infinite;
-}
-
-.boot-dots i:nth-child(2) { animation-delay: 0.15s; }
-.boot-dots i:nth-child(3) { animation-delay: 0.3s; }
-
-.boot-track {
-  position: relative;
-  width: 100%;
-  height: 3px;
-  margin-top: 2px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--ui-hover-soft, rgba(255, 255, 255, 0.08));
-}
-
-.boot-track-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 40%;
-  border-radius: 999px;
-  background: var(--ui-accent, #0891b2);
-  animation: boot-slide 1.6s ease-in-out infinite;
-}
-
-.boot-hint {
-  max-width: 280px;
-  font-size: 11.5px;
-  line-height: 1.6;
-  text-align: center;
-  color: var(--ui-ink-mute, #7c8595);
 }
 
 .boot-error {
@@ -300,28 +191,5 @@ defineExpose({
   font-size: 13px;
   line-height: 1.7;
   text-align: center;
-}
-
-@keyframes boot-spin {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes boot-pulse {
-  0%, 100% { opacity: 0.25; transform: translateY(0); }
-  50% { opacity: 1; transform: translateY(-2px); }
-}
-
-@keyframes boot-slide {
-  0% { left: -40%; }
-  100% { left: 100%; }
-}
-
-/* 尊重系统的「减少动态效果」：只保留静态文案与进度条 */
-@media (prefers-reduced-motion: reduce) {
-  .boot-ring,
-  .boot-dots i,
-  .boot-track-fill {
-    animation: none;
-  }
 }
 </style>

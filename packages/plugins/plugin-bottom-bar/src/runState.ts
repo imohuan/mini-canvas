@@ -43,6 +43,8 @@ export interface NodeRunState {
  * 归一时收敛成 running，后续所有判定都不用认识第四种"任务状态"。
  */
 const STATUSES: ReadonlySet<string> = new Set(['idle', 'running', 'done', 'error', 'soft'])
+/** 带 soft 的原始状态（STATUSES 是宽集合，这里单列一支便于收窄） */
+type RawStatus = NodeRunState['status'] | 'soft'
 
 /** 收敛进度到 0-100（NaN/Infinity/越界全部夹回合法区间） */
 function clampProgress(v: unknown): number | undefined {
@@ -53,7 +55,7 @@ function clampProgress(v: unknown): number | undefined {
 /** 读节点 data 里的 runState 并归一：缺省 idle，非法值收敛而不是报错 */
 export function readRunState(data: Record<string, unknown> | undefined | null): NodeRunState {
   const raw = (data?.runState ?? {}) as Partial<NodeRunState>
-  const rawStatus = typeof raw.status === 'string' && STATUSES.has(raw.status) ? raw.status : 'idle'
+  const rawStatus = (typeof raw.status === 'string' && STATUSES.has(raw.status) ? raw.status : 'idle') as RawStatus
   const status: NodeRunState['status'] = rawStatus === 'soft' ? 'running' : rawStatus
   const out: NodeRunState = { status }
   const progress = clampProgress(raw.progress)

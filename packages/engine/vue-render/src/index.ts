@@ -62,6 +62,8 @@ export { default as SettingsShell } from './components/SettingsShell.vue'
 export { settingsSourceFrom } from './components/settingsSource'
 export type { SettingsPanelSource, SettingSchema, SettingEntry } from './components/settingsPanelTypes'
 export { default as RenderProvider } from './RenderProvider.vue'
+// 「墨光呼吸」加载画面：启动应用与打开画布共用同一套皮肤（用户 2026-12-04 选定）
+export { default as BootGlow } from './components/BootGlow.vue'
 export {
   RENDER_SHELL_KEY,
   type RenderBootstrapResult,
