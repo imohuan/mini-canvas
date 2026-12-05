@@ -8,9 +8,30 @@
  * 只认 [skill:key] 这一种轻量写法；GitHub / npx 必须用结构化字段。
  * 返回的 description 已把标记去掉（界面不显示 `[skill:...]`）。
  */
-import type { ActionDef, Provider } from '../providers/types.js'
 import { extractSkillMarks, stripSkillMarks } from './registry.js'
 import type { SkillRef } from './installer.js'
+
+/**
+ * Agent 只需要 Provider 的技能相关字段。
+ *
+ * 这里不 import cloud-server 的 Provider 类型：技能规则属于 Agent 插件，
+ * 宿主把自己的平台清单按这个最小形状传进来即可。
+ */
+export interface SkillActionView {
+  id: string
+  title: string
+  description?: string
+  skillRefs?: SkillRef[]
+  fields?: Array<{ description?: string }>
+}
+
+export interface SkillProviderView {
+  id: string
+  title?: string
+  description?: string
+  skillRefs?: SkillRef[]
+  actions: SkillActionView[]
+}
 
 export interface ResolvedSkillRefs {
   refs: SkillRef[]
@@ -19,7 +40,7 @@ export interface ResolvedSkillRefs {
 }
 
 /** 一条动作最终生效的技能引用（去重） */
-export function skillRefsOfAction(action: ActionDef, provider?: Provider): SkillRef[] {
+export function skillRefsOfAction(action: SkillActionView, provider?: SkillProviderView): SkillRef[] {
   const out: SkillRef[] = []
   const push = (ref: SkillRef) => {
     const sig = JSON.stringify(ref)
@@ -54,7 +75,7 @@ export function displayDescription(text: string | undefined): string | undefined
 }
 
 /** 聚合全部 Provider 的技能引用（设置页「Provider 引用」区块） */
-export function collectProviderSkillRefs(providers: Provider[]): Array<{
+export function collectProviderSkillRefs(providers: SkillProviderView[]): Array<{
   providerId: string
   providerTitle: string
   actionId: string

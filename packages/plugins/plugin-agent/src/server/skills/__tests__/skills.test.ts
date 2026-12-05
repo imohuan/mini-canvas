@@ -21,7 +21,7 @@ import {
   parseNpxSkillCommand,
   recipeOf,
   planFromRef,
-} from '../skills/installer'
+} from '../installer'
 import {
   SkillsRegistry,
   BUILTIN_SKILLS,
@@ -29,10 +29,9 @@ import {
   extractSkillMarks,
   isSafeRegistryUrl,
   stripSkillMarks,
-} from '../skills/registry'
-import { dedupeTasks, readBootstrapTasks, removeBootstrapTasks, upsertBootstrapTask, type AgentSkillBootstrapTask } from '../skills/bootstrap'
-import { skillRefsOfAction, skillHintOf } from '../skills/refs'
-import type { ActionDef, Provider } from '../providers/types'
+} from '../registry'
+import { dedupeTasks, readBootstrapTasks, removeBootstrapTasks, upsertBootstrapTask, type AgentSkillBootstrapTask } from '../bootstrap'
+import { skillRefsOfAction, skillHintOf, type SkillActionView, type SkillProviderView } from '../refs'
 
 let root = ''
 let skillsDir = ''
@@ -74,7 +73,10 @@ async function copyDir(src: string, dest: string): Promise<void> {
 /** 造一个安装器：fetch 返回给定的 tarball */
 function installerWith(tarball: Uint8Array, opts: { maxFiles?: number } = {}) {
   const fetchImpl = (async () =>
-    new Response(tarball, { status: 200, headers: { 'content-type': 'application/gzip' } })) as unknown as typeof fetch
+    new Response(tarball as unknown as BodyInit, {
+      status: 200,
+      headers: { 'content-type': 'application/gzip' },
+    })) as unknown as typeof fetch
   return new SkillsInstaller({ skillsDir, fetchImpl, ...opts, log: () => undefined })
 }
 
@@ -200,7 +202,7 @@ describe('整包安装', () => {
     const tarball = await makeTarball(repo)
     const fetchImpl = (async () => {
       calls += 1
-      return new Response(tarball, { status: 200 })
+      return new Response(tarball as unknown as BodyInit, { status: 200 })
     }) as unknown as typeof fetch
     const installer = new SkillsInstaller({ skillsDir, fetchImpl, log: () => undefined })
     const plan = { key: 'idem', entry: { source: { kind: 'git' as const, repo: 'x/y' } } }
@@ -369,18 +371,15 @@ describe('启动任务', () => {
 })
 
 describe('Provider 技能引用', () => {
-  const provider: Provider = {
+  const provider: SkillProviderView = {
     id: 'p',
     title: '平台',
     description: '平台说明 [skill:platform-skill]',
     actions: [],
-    async submit() {
-      return { done: true }
-    },
   }
 
   it('优先级：action.skillRefs 最高', () => {
-    const action: ActionDef = {
+    const action: SkillActionView = {
       id: 'p:a',
       title: 'A',
       description: '[skill:from-desc]',
@@ -395,7 +394,7 @@ describe('Provider 技能引用', () => {
     ])
     expect(
       skillRefsOfAction(
-        { id: 'p:c', title: 'C', fields: [{ key: 'k', type: 'text', description: '[skill:from-field]' }] },
+        { id: 'p:c', title: 'C', fields: [{ description: '[skill:from-field]' }] },
         provider,
       ),
     ).toEqual([{ key: 'from-field' }])
@@ -409,7 +408,7 @@ describe('Provider 技能引用', () => {
   })
 
   it('platform skillRefs 在 action / 参数都没写时生效', () => {
-    const platform: Provider = {
+    const platform: SkillProviderView = {
       ...provider,
       description: '平台说明 [skill:from-platform-desc]',
       skillRefs: [{ key: 'platform-structured' }],

@@ -11,7 +11,7 @@
  * 所以后台加一个平台，前端的模型下拉里自动多一项，前端一行不用改。
  */
 
-import type { SkillRef } from '../skills/installer.js'
+import type { SkillRef } from '@plume-canvas/plugin-agent/server/skills/installer.js'
 
 export type { SkillRef }
 

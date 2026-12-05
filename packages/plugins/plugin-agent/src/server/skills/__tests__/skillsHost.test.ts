@@ -10,11 +10,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createSkillsHost, SKILL_REGISTRY_URL_KEY } from '../skills/host'
-import { readBootstrapTasks, upsertBootstrapTask } from '../skills/bootstrap'
-import { recipeOf } from '../skills/installer'
-import { BUILTIN_SKILLS } from '../skills/registry'
-import type { Provider } from '../providers/types'
+import { createSkillsHost, SKILL_REGISTRY_URL_KEY } from '../host'
+import { readBootstrapTasks, upsertBootstrapTask } from '../bootstrap'
+import { recipeOf } from '../installer'
+import { BUILTIN_SKILLS, DEFAULT_SKILL_REGISTRY_URL } from '../registry'
+import type { SkillProviderView } from '../refs'
 
 let root = ''
 let kvMap: Map<string, unknown>
@@ -37,7 +37,7 @@ afterEach(async () => {
 })
 
 function hostWith(
-  providers: Provider[] = [],
+  providers: SkillProviderView[] = [],
   extra: Partial<Parameters<typeof createSkillsHost>[0]> = {},
 ) {
   return createSkillsHost({
@@ -76,16 +76,13 @@ describe('技能宿主', () => {
   })
 
   it('Provider 引用接口按模型分组并标注是否已装', async () => {
-    const provider: Provider = {
+    const provider: SkillProviderView = {
       id: 'p1',
       title: '平台一',
       actions: [
         { id: 'p1:a', title: '模型 A', skillRefs: [{ key: 'seedance-2.0' }] },
         { id: 'p1:b', title: '模型 B' },
       ],
-      async submit() {
-        return { done: true }
-      },
     }
     const host = hostWith([provider])
     const res = await host.routes.request('/api/skills/refs')
@@ -101,7 +98,7 @@ describe('技能宿主', () => {
     const res = await host.routes.request('/api/agent/skills/registry')
     const body = (await res.json()) as { ok: boolean; url: string; fromCache: boolean; count: number }
     expect(body.ok).toBe(true)
-    expect(body.url).toBe('')
+    expect(body.url).toBe(DEFAULT_SKILL_REGISTRY_URL)
     expect(body.count).toBeGreaterThanOrEqual(2)
   })
 

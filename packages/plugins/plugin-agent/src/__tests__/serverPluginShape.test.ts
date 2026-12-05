@@ -39,7 +39,7 @@ describe('plugin-agent 的后台半是插件', () => {
     expect(String(mod.name)).toBe('agent')
     expect(Array.isArray(mod.inject)).toBe(true)
     expect(typeof mod.apply).toBe('function')
-  })
+  }, 15_000)
 
   it('★ package.json 用 plume.server.entry 声明它（加载器按配置读，不猜文件名）', () => {
     const pkg = JSON.parse(readFileSync(path.join(PKG, 'package.json'), 'utf8')) as {

@@ -215,6 +215,21 @@ Agent 在 `generation_actions` 里看到 `skillRefs` 后：
 清单地址保存在数据根的 `settings.json` 的 `config.agent-skill-registry-url` 里。
 留空就只用内置技能；地址只接受 `http` / `https`，保存后会立即刷新一次。
 
+清单格式文件跟着插件走：
+
+- 规则文件：`packages/plugins/plugin-agent/schemas/skills-registry.schema.json`
+- 示例文件：`packages/plugins/plugin-agent/schemas/skills-registry.example.json`
+- 线上技能目录：`https://github.com/imohuan/plume-canvas-skills`
+- 默认远程清单：`https://raw.githubusercontent.com/imohuan/plume-canvas-skills/main/skills-registry.json`
+
+格式文件随 npm 包发布；真正的技能目录数据放在独立仓库，新增技能不用重新发布插件。
+
+这些技能接口都由 `plugin-agent` 自己通过 `ctx.routes.adopt()` 注册。
+`apps/server` 只把数据目录、KV 和 Provider 只读清单交给插件；MCP 的
+`skill_status` / `skill_ensure` 也只在调用时懒取插件里的技能服务。
+所以技能安装器、清单解析和启动任务改坏了，只需要更新 `plugin-agent`，不用重发
+`apps/server`。
+
 Provider 也可以用 `npx` 引用技能，但只接受固定形式：
 
 ```json

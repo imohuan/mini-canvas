@@ -28,7 +28,11 @@ import {
   toResourceUrl,
 } from '../store/canvasResources.js'
 import type { McpToolDef } from '../serverFramework/mcp.js'
-import { skillRefsOfAction, skillHintOf, displayDescription } from '../skills/refs.js'
+import {
+  skillRefsOfAction,
+  skillHintOf,
+  displayDescription,
+} from '@plume-canvas/plugin-agent/server/skills/refs.js'
 
 /**
  * CanvasDocument 的最小用面（工具只用到这几个方法）。

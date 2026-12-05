@@ -4,7 +4,7 @@
  * 锁三件事（都是搬迁时最容易悄悄退化的地方）：
  * 1. 端口注入：只给 dataDir / kv / promptSections / runMiddleware，服务组就能建起来；
  * 2. 提示词小节：装配时用的是**注入进来的那一份**（不是插件自己找的注册场）；
- * 3. 路由 adoption：三条路由插件会把自己的路由交给宿主，且名字与 inject 稳定。
+ * 3. 路由 adoption：四条路由插件会把自己的路由交给宿主，且名字与 inject 稳定。
  */
 import { describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AgentHostPorts, AgentKvPort } from '../ports.js'
 import { assembleAgentServices } from '../agent/assembleAgent.js'
-import { agentPlugins, AGENT_SERVICES } from '../routes/plugin.js'
+import { agentPlugins, agentSkillsPlugin, AGENT_SERVICES } from '../routes/plugin.js'
 
 /** 内存 KV：只实现插件真正用到的 get/set（与宿主 KvStore 同语义）。 */
 function memoryKv(): AgentKvPort & { size(): number } {
@@ -99,13 +99,19 @@ describe('Agent 后台：端口注入', () => {
 })
 
 describe('Agent 后台：路由 adoption', () => {
-  it('三条路由插件名字与 inject 稳定（宿主的清单校验按它认人）', () => {
+  it('四条路由插件名字与 inject 稳定（宿主的清单校验按它认人）', () => {
     const plugins = agentPlugins(async () => ({}))
-    expect(plugins.map((p) => p.name)).toEqual(['agent-routes', 'agent-sessions', 'agent-chat'])
+    expect(plugins.map((p) => p.name)).toEqual([
+      'agent-skills',
+      'agent-routes',
+      'agent-sessions',
+      'agent-chat',
+    ])
     for (const p of plugins) {
       expect(Array.isArray(p.inject) && p.inject.length > 0, p.name + ' 应声明 inject').toBe(true)
     }
     expect(AGENT_SERVICES.config).toBe('agentConfig')
+    expect(AGENT_SERVICES.skills).toBe('agentSkills')
   })
 
   it('配置路由插件把自己的路由 adopt 给宿主（不自己起 Hono 服务器）', () => {
@@ -114,8 +120,21 @@ describe('Agent 后台：路由 adoption', () => {
       routes: { adopt: (app: unknown) => adopted.push(app) },
       tryGet: (name: string) => (name === AGENT_SERVICES.config || name === AGENT_SERVICES.runtime ? {} : undefined),
     }
-    const [configPlugin] = agentPlugins(async () => ({}))
+    const configPlugin = agentPlugins(async () => ({})).find((p) => p.name === 'agent-routes')
+    expect(configPlugin).toBeTruthy()
     configPlugin!.apply!(ctx as never)
     expect(adopted).toHaveLength(1)
+  })
+
+  it('技能路由插件把自己的路由 adopt 给宿主', () => {
+    const adopted: unknown[] = []
+    const skillRoutes = { request: () => undefined }
+    const ctx = {
+      routes: { adopt: (app: unknown) => adopted.push(app) },
+      tryGet: (name: string) =>
+        name === AGENT_SERVICES.skills ? { routes: skillRoutes } : undefined,
+    }
+    agentSkillsPlugin.apply!(ctx as never)
+    expect(adopted).toEqual([skillRoutes])
   })
 })

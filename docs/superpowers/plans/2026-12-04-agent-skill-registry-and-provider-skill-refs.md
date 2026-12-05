@@ -8,6 +8,15 @@
 
 把第三方技能整包装进共享技能库，让 Agent 按需安装；Provider 的模型可以声明自己要用的技能，Agent 在真正用这个模型时才去装，并在生成前先读技能说明。
 
+## 用人话走一遍
+
+1. 技能作者在独立仓库 `imohuan/plume-canvas-skills` 写 `skills-registry.json`，只写技能名和安装方法。
+2. `plugin-agent` 启动时读这份清单；联网失败就继续用上次缓存和内置的两条技能。
+3. 用户点安装，或 Provider 的模型声明 `skillRefs` 后，技能才下载到 `<数据根>/skills/<key>/`，整包保留。
+4. 某个 Agent 要用技能时，在它的 `agent_state/skills/` 下建真实目录链接，指向共享库；不会复制第二份。
+5. Agent 真正用这个模型时，先确认技能已安装，再读根 `SKILL.md`，按说明使用子技能。
+6. `apps/server` 只提供数据目录、KV 和平台清单；技能接口、安装器、启动任务都在 `plugin-agent`。以后改技能功能，只更新这个插件。
+
 ## 计划原文
 
 # Agent 技能库与 Provider 技能引用
@@ -224,30 +233,34 @@ type SkillRef =
 | 计划项 | 现状 | 证据 |
 | --- | --- | --- |
 | 作者技能清单 schema / 示例 JSON | 已完成 | [skills-registry.schema.json](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/schemas/skills-registry.schema.json)、[skills-registry.example.json](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/schemas/skills-registry.example.json) |
-| 远程清单拉取、缓存、刷新 | 已完成 | [registry.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/registry.ts)：失败回退缓存，离线可用 |
+| 远程清单拉取、缓存、刷新 | 已完成 | [registry.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/skills/registry.ts)：失败回退缓存，离线可用 |
 | 共享技能库 `<数据根>/skills/<key>/` | 已完成 | 共享库只存一份，技能页能列出、挂载、删除；Agent 目录用真实目录链接复用整包。Windows 是 junction（等同 `mklink /J`），其它系统是目录 symlink。[configShared.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/configShared.ts:705) |
-| 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 已完成 | [installer.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/installer.ts)：npx、GitHub tarball、三种布局、大小/文件数/路径检查、失败保留旧版本 |
+| 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 已完成 | [installer.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/skills/installer.ts)：npx、GitHub tarball、三种布局、大小/文件数/路径检查、失败保留旧版本 |
 | 内置播种 seedance-2.0 / awesome-seedance | 已完成 | 启动任务装完会挂到当前 Agent。真实启动实测：seedance 343 个文件、awesome-seedance 40 个文件 |
 | `ctx.agent.skillBootstrap(task, opts)` | 已完成 | 能力层在 [agentSkillBootstrap.ts](D:/Code/Git/mini-canvas/packages/engine/canvas-data/src/canvas/agentSkillBootstrap.ts)；浏览器宿主的 HTTP 端口在 [AppProvider.vue](D:/Code/Git/mini-canvas/apps/web/src/AppProvider.vue) 注入 |
-| `agent-skill-bootstrap` 等 KV | 已完成 | [bootstrap.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/bootstrap.ts) |
+| `agent-skill-bootstrap` 等 KV | 已完成 | [bootstrap.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/skills/bootstrap.ts) |
 | `Provider.skillRefs` / `ActionDef.skillRefs` | 已完成 | [types.ts](D:/Code/Git/mini-canvas/apps/server/src/providers/types.ts:141) 和 :321 |
-| `[skill:key]` 标记与 `skillHint` | 已完成 | [refs.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/refs.ts)，优先级与去重有单测 |
+| `[skill:key]` 标记与 `skillHint` | 已完成 | [refs.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/skills/refs.ts)，优先级与去重有单测 |
 | MCP `skill_status` / `skill_ensure` | 已完成 | [server.ts](D:/Code/Git/mini-canvas/apps/server/src/mcp/server.ts:827) |
 | 设置页：清单状态 / 启动任务 / Provider 引用 | 已完成 | [SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue)，Chrome 实测通过 |
-| 新增接口 `/skills/registry`、`/skills/install`、`/skills/refs` | 已完成 | [host.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/host.ts) |
+| 新增接口 `/skills/registry`、`/skills/install`、`/skills/refs` | 已完成 | [host.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/skills/host.ts) |
 
 ### 2026-12-05 审查修复
 
 | 审查发现 | 修复 | 证据 |
 | --- | --- | --- |
-| 启动任务只装进共享库，没挂到当前 Agent | `runOneTask()` 统一用 `{ link: true }`，装完建立 Agent 目录链接；新注册任务立即排队 | [host.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/host.ts) |
-| 启动任务失败没有记录，设置页看不到原因 | 任务上写 `lastState / lastError / lastAttemptAt`；unknown key 也写一份失败 `.meta`；新增重试接口与按钮 | [bootstrap.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/bootstrap.ts)、[SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue) |
+| 启动任务只装进共享库，没挂到当前 Agent | `runOneTask()` 统一用 `{ link: true }`，装完建立 Agent 目录链接；新注册任务立即排队 | [host.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/skills/host.ts) |
+| 启动任务失败没有记录，设置页看不到原因 | 任务上写 `lastState / lastError / lastAttemptAt`；unknown key 也写一份失败 `.meta`；新增重试接口与按钮 | [bootstrap.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/skills/bootstrap.ts)、[SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue) |
 | 参数说明里的 `[skill:key]` 仍会露给 AI / 用户 | `generation_actions` 现在逐字段去掉标记 | [mcp/server.ts](D:/Code/Git/mini-canvas/apps/server/src/mcp/server.ts) |
 | 浏览器插件没有 `agentSkillBootstrap` 端口，`ctx.agent.skillBootstrap` 只会报错 | AppProvider 注入 HTTP 端口（列表 / 登记 / 删除） | [AppProvider.vue](D:/Code/Git/mini-canvas/apps/web/src/AppProvider.vue) |
 | `SkillBootstrapRef.github` 缺少 `layout / index` | 类型补齐，插件可以登记完整 GitHub 安装配方 | [agentSkillBootstrap.ts](D:/Code/Git/mini-canvas/packages/engine/canvas-data/src/canvas/agentSkillBootstrap.ts) |
 
 ### 验证记录
 
+- 2026-12-05 搬迁后复验：`plugin-agent` 107 个测试文件、838 个用例全绿；
+  `apps/server` 的 `builtinBehavior`、`securityWiring`、`mcpServer`、
+  `mcpProviderDiscovery`、`routes` 共 5 个文件、71 个用例全绿；
+  `plugin-agent` 与 `apps/server` 的 `typecheck` 通过；`apps/docs build` 通过。
 - 单测：`skills.test.ts`、`skillsHost.test.ts` 12 个、`securityWiring.test.ts` 15 个、
   `mcpServer.test.ts`、`mcpProviderDiscovery.test.ts` 9 个共 73 个通过；canvas-data
   488 个通过；plugin-agent 的共享技能与 headers 脱敏测试 12 个通过；apps/web
@@ -273,15 +286,26 @@ type SkillRef =
 
 ### 遗留
 
-- 远程作者清单仓库还没建，默认 URL 为空，目前只用内置两条。
+- 远程作者清单仓库已建立并返回 200：
+  `https://raw.githubusercontent.com/imohuan/plume-canvas-skills/main/skills-registry.json`。
 - 启动任务会在执行时挂到“当前 Agent”；新建或切换到另一套 Agent 配置后，不会自动补挂
   内置技能，仍可在共享技能库里手动挂载。
-- `apps/server` 完整测试套件里有几个与本功能无关的老失败（`agentChatTask` 等），
-  已用 `git stash` 对照确认改动前同样失败。
+- `apps/server` 整套并发运行会因端口、临时目录和 CLI 子进程争用出现超时；
+  本次相关文件单独运行已全部通过，后续若要清理整套测试，应单独处理这些资源竞争。
 
-Agent 插件自己的两条内置技能由后台端口 `ports.skillBootstrap.seed(...)` 登记；通用的
+Agent 插件自己的两条内置技能由插件内部的 `services.skills.bootstrapPort.seed(...)` 登记；通用的
 `ctx.agent.skillBootstrap(...)` 是给画布插件用的同能力入口。两者最终写的是同一份启动任务
 清单，不要求 Agent 后台反向依赖画布插件上下文。
+
+### 代码归属
+
+技能清单、安装器、启动任务、Provider 技能引用和全部技能 HTTP 接口都在
+`packages/plugins/plugin-agent/src/server/skills/`。`plugin-agent` 自己创建 `SkillsHost`，
+再通过 `ctx.routes.adopt()` 把接口交给宿主。
+
+`apps/server` 只提供三样基础能力：数据目录、KV、Provider 只读清单。MCP 的
+`skill_status` / `skill_ensure` 也在真正调用时通过 `tryAgentServices()?.skills.port`
+懒取插件服务，不在宿主里再实现一套技能库。
 
 已做的“共享技能库”与计划有一处差别：原计划是整包复制进每个 Agent 的
 `agent_state/skills/<key>/`；现在的实现是共享库只存一份，Agent 目录用目录链接复用整包。

@@ -73,21 +73,19 @@ export interface AgentHostPorts {
   /** 诊断日志 */
   log?: (message: string, extra?: unknown) => void
   /**
-   * 共享技能库（用户口径 2026-12-04）。
+   * Provider 的只读技能字段。
    *
-   * 宿主提供：列技能 / 读 SKILL.md / 按引用安装 / 真实目录。
-   * 不提供 = 只有老的「按目录导入」，不会崩。
+   * 技能接口和安装器都归 Agent 插件；宿主只交出自己的平台清单，
+   * 让插件的 `/api/skills/refs` 能按模型聚合 `skillRefs`。
    */
-  skillLibrary?: AgentSkillLibraryPort
-  /**
-   * 技能启动任务（插件注册 + Agent 内置种子）。
-   *
-   * 不提供 = 不登记启动任务，技能照旧可手动导入。
-   */
-  skillBootstrap?: AgentSkillBootstrapPort
+  skillProviders?: () => import('./skills/refs.js').SkillProviderView[]
+  /** 远程技能清单地址（缺省读 KV 里的用户设置） */
+  skillRegistryUrl?: string
+  /** 离线：只读缓存，不自动联网刷新（测试 / 无网部署） */
+  skillsOffline?: boolean
 }
 
-/** 技能库端口（形状与宿主实现一致；插件只按它取用） */
+/** 技能库端口（由 plugin-agent 内部的 SkillsHost 提供） */
 export interface AgentSkillLibraryPort {
   root: string
   list(): Promise<
@@ -122,12 +120,4 @@ export interface AgentSkillLibraryPort {
     opts?: { force?: boolean; link?: boolean },
   ): Promise<{ key: string; state: string; dir?: string; error?: string; linkedToAgent?: boolean }>
   dirOf(key: string): string
-}
-
-/** 技能启动任务端口 */
-export interface AgentSkillBootstrapPort {
-  /** 内置种子：只在第一次写（用户删掉后不回来） */
-  seed(
-    tasks: Array<{ id: string; ref: unknown; optional?: boolean; order?: number }>,
-  ): Promise<void>
 }

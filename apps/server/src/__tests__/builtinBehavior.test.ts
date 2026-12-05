@@ -18,7 +18,7 @@ import { BUILTIN_PLUGINS } from '../plugins/builtin/routes.js'
 import { agentPlugins } from '@plume-canvas/plugin-agent/server/routes/plugin.js'
 
 /**
- * 清单校验用的「Agent 三条」：走插件包的工厂造一份占位中间件即可。
+ * 清单校验用的「Agent 四条」：走插件包的工厂造一份占位中间件即可。
  *
  * 生产装配（server.ts）传的是真链；这里只关心**名字与 inject**，不关心中间件做什么。
  */
@@ -76,8 +76,8 @@ describe('内置插件 · 行为不变（Task 3）', () => {
     srv.stop()
   })
 
-  it('内置插件清单齐全（通用 15 + Agent 3，且都声明了 inject）', () => {
-    // Agent 三条已拆到 builtin/agentRoutes.ts（由开关整组决定装不装），
+  it('内置插件清单齐全（通用 15 + Agent 4，且都声明了 inject）', () => {
+    // Agent 四条由开关整组决定装不装，
     // 这里合并校验“完整清单”，避免把两者当成重复来源。
     const names = [...BUILTIN_PLUGINS, ...AGENT_PLUGINS].map((p) => p.name).sort()
     expect(names).toEqual(
@@ -86,6 +86,7 @@ describe('内置插件 · 行为不变（Task 3）', () => {
         'agent-chat',
         'agent-routes',
         'agent-sessions',
+        'agent-skills',
         'assets',
         'auth',
         'canvas-ops',

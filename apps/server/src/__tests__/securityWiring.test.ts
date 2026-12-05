@@ -10,7 +10,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createCloudServer, type CloudServer } from '../server.js'
+import { createCloudServer, type CloudServer, type CloudServerOptions } from '../server.js'
 
 let dir: string
 let srv: CloudServer
@@ -23,7 +23,7 @@ afterEach(async () => {
 const TOKEN = 'f'.repeat(64)
 
 /** 起一个**真监听**的服务：port=0 由系统分配，正好覆盖「构造时端口 ≠ 真实端口」。 */
-async function boot(): Promise<{ port: number }> {
+async function boot(overrides: Partial<CloudServerOptions> = {}): Promise<{ port: number }> {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'security-wiring-'))
   srv = await createCloudServer({
     dir,
@@ -34,6 +34,7 @@ async function boot(): Promise<{ port: number }> {
     adminAuth: true,
     adminToken: TOKEN,
     requestTrust: true,
+    ...overrides,
   })
   const info = await srv.start()
   return { port: info.port }
@@ -264,7 +265,8 @@ describe('写操作的审计成对：attempt → ok / rejected（M3）', () => {
   })
 
   it('技能库写接口也要管理令牌（路由不能挂得太早绕过鉴权）', async () => {
-    const { port } = await boot()
+    // 技能路由归 plugin-agent；Agent 关闭时它本来就不存在，所以这里要开 Agent。
+    const { port } = await boot({ agent: true })
     const url = 'http://127.0.0.1:' + port + '/api/agent/skills/registry'
     const denied = await fetch(url, {
       method: 'PUT',

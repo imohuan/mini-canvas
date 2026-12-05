@@ -1,7 +1,7 @@
 /**
- * Agent 的后台插件半：三条内置路由（配置 / 单轮对话 / 多轮会话）。
+ * Agent 的后台插件半：四条内置路由（技能 / 配置 / 单轮对话 / 多轮会话）。
  *
- * 归属为什么在**插件**里：这三条路由的形状、参数、SSE 事件都是 Agent 自己的协议，
+ * 归属为什么在**插件**里：这四条路由的形状、参数、SSE 事件都是 Agent 自己的协议，
  * 跟宿主的通用路由没有关系。宿主只该提供两样东西：一个 ctx（注册场 + 路由表），
  * 以及「怎么跑插件的 pre-turn 中间件」这一个函数指针。
  *
@@ -21,6 +21,7 @@ import type { BranchStore } from '../agent/branchStore.js'
 import type { GoalRuntimePort } from './agentSessions.js'
 import type { AgentTurnEnvelope, AgentTurnOutcome } from '../ports.js'
 import type { AgentProfilePort } from '../agent/profiles.js'
+import type { SkillsHost } from '../skills/host.js'
 
 /**
  * 本插件用到的后台能力段形状：`ctx.routes.adopt(app)`。
@@ -42,6 +43,7 @@ function routesOf(ctx: PluginScope): AgentRouteCapability {
 /** 宿主在 ctx 里登记的服务名（与本包 server.ts 的装配一一对应）。 */
 export const AGENT_SERVICES = {
   config: 'agentConfig',
+  skills: 'agentSkills',
   sessions: 'agentSessions',
   runtime: 'agentRuntime',
   branches: 'agentBranches',
@@ -59,6 +61,15 @@ function need<T>(ctx: PluginScope, name: string): T {
     throw new Error('[agent] 缺少服务 "' + name + '"：请检查装配时是否注入了 Agent 服务组')
   }
   return v
+}
+
+/** 技能清单 / 安装 / 启动任务 / Provider 引用。 */
+export const agentSkillsPlugin: PluginModule = {
+  name: 'agent-skills',
+  inject: [AGENT_SERVICES.skills],
+  apply(ctx) {
+    routesOf(ctx).adopt(need<SkillsHost>(ctx, AGENT_SERVICES.skills).routes)
+  },
 }
 
 /** 配置 / 模型 / 技能 / MCP / 提示词（GET/PUT /api/agent/*）+ 图标清单。 */
@@ -139,9 +150,9 @@ export function createAgentSessionPlugin(
   }
 }
 
-/** 三条一起给（宿主在 Agent 开启时按顺序登记）。 */
+/** 四条一起给（宿主在 Agent 开启时按顺序登记）。 */
 export function agentPlugins(
   runMiddleware: (turn: AgentTurnEnvelope) => Promise<AgentTurnOutcome>,
 ): PluginModule[] {
-  return [agentConfigPlugin, createAgentSessionPlugin(runMiddleware), agentChatPlugin]
+  return [agentSkillsPlugin, agentConfigPlugin, createAgentSessionPlugin(runMiddleware), agentChatPlugin]
 }

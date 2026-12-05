@@ -1,10 +1,10 @@
 /**
  * skillsInstall —— 共享技能库的「安装器」（后台宿主侧）。
  *
- * 为什么放在宿主而不是 Agent 插件里：
+ * 为什么放在 Agent 插件里：
  *   - 技能是**磁盘上的整包**（`.plume/skills/<key>/`），装一次给所有 Agent 共用；
- *   - 安装要用 npx / GitHub 下载 / tar 解包 —— 这些是宿主能力，插件产物是单文件，
- *     不该把下载器和 tar 依赖拖进去。
+ *   - 安装要用 npx / GitHub 下载 / tar 解包 —— 这是 Agent 自己的技能协议；
+ *   - 宿主只提供数据目录和 KV，技能功能改版时只更新 plugin-agent。
  *
  * 安全边界（计划里的硬约束）：
  *   1. 只认声明式配方（key / repo / ref / subdir），**不执行任意 shell**；

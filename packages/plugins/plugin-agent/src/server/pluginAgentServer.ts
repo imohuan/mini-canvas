@@ -13,7 +13,7 @@
  *
  * `apply(ctx)` 里的 `ctx` 是宿主的插件作用域，上面已经有装配需要的全部端口
  * （`agentPorts`：数据根 / 画布目录 / KV / 提示词小节 / 中间件 / 技能目录）。
- * 插件自己读这些端口、建服务组、把服务注入回 ctx，再登记三条路由 ——
+ * 插件自己读这些端口、建服务组、把服务注入回 ctx，再登记四条路由 ——
  * 宿主不再需要知道 Agent 的任何内部结构。
  *
  * 端口缺失时**直接报错**，不静默退化：那种「装上了但少一半能力」最难查。
@@ -24,6 +24,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assembleAgentServices, type AgentServices } from './agent/assembleAgent.js'
 import { agentPlugins, AGENT_SERVICES } from './routes/plugin.js'
+import {
+  readBootstrapTasks,
+  removeBootstrapTasks,
+  upsertBootstrapTask,
+  type AgentSkillBootstrapTask,
+} from './skills/bootstrap.js'
 import type { AgentHostPorts } from './ports.js'
 import type { AgentTurnEnvelope, AgentTurnOutcome } from './ports.js'
 import type { AgentRuntimeContext } from './agent/runtimeContext.js'
@@ -96,8 +102,9 @@ function vendorDirBesideArtifact(): string | undefined {
 async function assemble(ctx: PluginScope, ports: HostBridgePorts): Promise<AgentServices> {
   const services: AgentServices = await assembleAgentServices({ ports })
 
-  // 1) 服务上架到 ctx：三条路由插件按名取，服务跟着本插件的作用域回收。
+  // 1) 服务上架到 ctx：四条路由插件按名取，服务跟着本插件的作用域回收。
   ctx.inject(AGENT_SERVICES.config, services.config)
+  ctx.inject(AGENT_SERVICES.skills, services.skills)
   ctx.inject(AGENT_SERVICES.sessions, services.sessions)
   ctx.inject(AGENT_SERVICES.runtime, services.runtime)
   ctx.inject(AGENT_SERVICES.hub, services.hub)
@@ -108,6 +115,17 @@ async function assemble(ctx: PluginScope, ports: HostBridgePorts): Promise<Agent
   if (ports.agentProfiles) ctx.inject(AGENT_SERVICES.profiles, ports.agentProfiles)
   if (ports.onCanvasAgentChange) ctx.inject(AGENT_SERVICES.canvasChange, ports.onCanvasAgentChange)
 
+  /**
+   * 服务端插件的 `ctx.agent.skillBootstrap(...)` 落点。
+   *
+   * 这份存储和启动任务都归 Agent 插件；宿主只提供 KV，不再 import Agent 的技能实现。
+   */
+  ctx.inject('agentSkillBootstrap', {
+    list: () => readBootstrapTasks(ports.kv),
+    upsert: (task: AgentSkillBootstrapTask) => upsertBootstrapTask(ports.kv, task),
+    remove: (owner: string, id?: string) => removeBootstrapTasks(ports.kv, owner, id),
+  })
+
   // 2) 设置页要列「后台自动附加了哪些内容」—— 注册场的读口子（走端口，插件不认识注册场）
   services.config.setPromptSectionViews(() => ports.promptSections())
   // 监听前先灌一次：读配置时能拿到目录与占位符清单
@@ -117,7 +135,7 @@ async function assemble(ctx: PluginScope, ports: HostBridgePorts): Promise<Agent
   // 3) 交回宿主：宿主自己还要用 config / runtime 跑任务化对话与关停回收
   ports.adopt?.(services)
 
-  // 4) 登记三条路由（配置 / 多轮会话 / 单轮对话）。
+  // 4) 登记四条路由（技能 / 配置 / 多轮会话 / 单轮对话）。
   //    中间件走宿主注入的那一个函数指针 —— 插件不 import 宿主的注册场实现。
   const middleware = (turn: AgentTurnEnvelope): Promise<AgentTurnOutcome> => ports.runMiddleware(turn)
   for (const plugin of agentPlugins(middleware)) ctx.plugin(plugin)

@@ -1,12 +1,12 @@
 /**
  * skillsHost —— 把「技能清单 + 安装器 + 启动任务」装配进宿主，并挂上 HTTP 接口。
  *
- * 为什么放在宿主：技能是跨 Agent 的磁盘资产，装一次给所有 Agent 共用；
- * Agent 插件只通过端口 `skillLibrary` 调用，保持单文件产物不拖下载器。
+ * 为什么放在 Agent 插件：技能清单、安装器和启动任务都是 Agent 自己的协议。
+ * 共享文件仍落在数据根，装一次给所有 Agent 共用；宿主只提供数据目录、KV 和
+ * Provider 只读清单这些基础端口。
  */
 import path from 'node:path'
 import { Hono } from 'hono'
-import type { Context } from '@plume-canvas/kernel'
 import {
   SkillsInstaller,
   planFromRef,
@@ -23,9 +23,9 @@ import {
   upsertBootstrapTask,
   type AgentSkillBootstrapTask,
 } from './bootstrap.js'
-import type { AgentKvPort } from './types.js'
+import type { AgentKvPort } from '../ports.js'
 import { collectProviderSkillRefs } from './refs.js'
-import type { Provider } from '../providers/types.js'
+import type { SkillProviderView } from './refs.js'
 
 /** 宿主注入给 Agent 后台的「技能库端口」 */
 export interface SkillLibraryPort {
@@ -52,7 +52,7 @@ export interface SkillsHostOptions {
   /** 远程清单 URL（空 = 只用内置种子） */
   registryUrl?: string
   /** 列当前装载的 provider（聚合技能引用用） */
-  providers: () => Provider[]
+  providers: () => SkillProviderView[]
   log?: (message: string, extra?: unknown) => void
   /** 安装成功后把共享技能挂到指定 Agent；没给 agentId = 当前 Agent */
   linkToAgent?: (key: string, agentId?: string) => Promise<void>
@@ -427,13 +427,5 @@ export function createSkillsHost(opts: SkillsHostOptions): SkillsHost {
   }
 
   return { installer, registry, port, bootstrapPort, routes, bootstrap, refresh }
-}
-
-/**
- * 把技能库接到内核 ctx：插件可通过 `ctx.get('skillLibrary')` 取到。
- * 宿主启动时调用一次即可。
- */
-export function injectSkillLibrary(ctx: Pick<Context, 'inject'>, host: SkillsHost): void {
-  ctx.inject('skillLibrary', host.port)
 }
 

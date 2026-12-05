@@ -19,9 +19,12 @@ import { ensureGoalInstalled } from './goal.js'
 import { PYTHON_UTF8_ENV, utf8SpawnConfiner } from './commandEncoding.js'
 import type { AgentHostPorts } from '../ports.js'
 import { setVendorPluginsDir } from './vendorPlugins.js'
+import { createSkillsHost, type SkillsHost } from '../skills/host.js'
 
 export interface AgentServices {
   config: AgentConfigService
+  /** 技能清单、安装器、启动任务和它自己的 HTTP 路由 */
+  skills: SkillsHost
   sessions: AgentSessionStore
   hub: SessionHub
   runtime: AgentRuntime
@@ -52,13 +55,31 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   if (ports.vendorPluginsDir) setVendorPluginsDir(ports.vendorPluginsDir)
   const config = new AgentConfigService(dataDir, { kv: ports.kv, skillSources: ports.skillSources })
   /**
-   * 技能库（宿主注入；没给 = 只有手动导入的老行为）。
+   * 技能库归 Agent 插件自己。
    *
-   * 为什么要从端口取：技能的真实文件在宿主侧（`.plume/skills`），
-   * 安装器（npx / GitHub 下载）也在宿主；插件只按引用取用。
+   * 宿主只给数据根、KV 和 Provider 只读清单；清单刷新、安装器、启动任务、
+   * HTTP 接口都由这里创建。这样改技能功能只需要更新 plugin-agent。
    */
-  const skillLibrary = ports.skillLibrary
-  if (skillLibrary) config.setSkillLibrary(skillLibrary)
+  const skills = createSkillsHost({
+    dataDir,
+    kv: ports.kv,
+    providers: ports.skillProviders ?? (() => []),
+    ...(ports.skillRegistryUrl !== undefined ? { registryUrl: ports.skillRegistryUrl } : {}),
+    ...(ports.skillsOffline ? { offline: true } : {}),
+    linkToAgent: async (key, agentId) => {
+      if (!agentId) {
+        await config.linkSharedSkill(key)
+        return
+      }
+      const ids = ports.agentProfiles
+        ? (await ports.agentProfiles.list()).map((p) => p.id)
+        : [config.getAgentId()]
+      if (!ids.includes(agentId)) throw new Error('Agent 配置不存在：' + agentId)
+      await config.linkSharedSkillForAgent(key, agentId)
+    },
+    log: (message, extra) => log('[skills] ' + message, extra),
+  })
+  config.setSkillLibrary(skills.port)
   /**
    * 启动时把「Agent 自带的两条种子技能」注册成启动任务（用户口径 2026-12-04）。
    *
@@ -66,16 +87,14 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
    * 这样用户在设置页能看到这两条任务、能删、能重试。
    * 只在第一次写（seeded 标记由宿主维护），用户删掉后不会每次回来。
    */
-  if (ports.skillBootstrap) {
-    // 必须等登记落盘：agentReady 一 resolve，宿主就立刻跑技能 bootstrap；
-    // 以前这里用 void，首次启动偶尔读到空数组，技能要等下一次重启才装。
-    await ports.skillBootstrap
-      .seed([
-        { id: 'agent/builtin/seedance-2.0', ref: { key: 'seedance-2.0' }, optional: true, order: 100 },
-        { id: 'agent/builtin/awesome-seedance', ref: { key: 'awesome-seedance' }, optional: true, order: 110 },
-      ])
-      .catch((err) => log('内置技能种子登记失败（不影响启动）：' + String(err)))
-  }
+  // 必须等登记落盘：agentReady 一 resolve，宿主就立刻跑技能 bootstrap；
+  // 以前这里用 void，首次启动偶尔读到空数组，技能要等下一次重启才装。
+  await skills.bootstrapPort
+    .seed([
+      { id: 'agent/builtin/seedance-2.0', ref: { key: 'seedance-2.0' }, optional: true, order: 100 },
+      { id: 'agent/builtin/awesome-seedance', ref: { key: 'awesome-seedance' }, optional: true, order: 110 },
+    ])
+    .catch((err) => log('内置技能种子登记失败（不影响启动）：' + String(err)))
   // 启动时先落到选中的 Agent（多 Agent 时由宿主给出；缺省 = 内置 canvas-agent）
   if (ports.agentId) config.setAgentId(ports.agentId)
   const sessions = new AgentSessionStore(dataDir)
@@ -233,6 +252,7 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
 
   return {
     config,
+    skills,
     sessions,
     hub,
     runtime,
