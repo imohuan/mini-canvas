@@ -28,6 +28,13 @@
 
 新增 `skills-registry.schema.json` 和示例 `skills-registry.example.json`。清单顶层是 `skills` 映射，key 是稳定技能名，不是 URL：
 
+这两个文件放在 Agent 插件包里，作为唯一来源：
+
+- `packages/plugins/plugin-agent/schemas/skills-registry.schema.json`
+- `packages/plugins/plugin-agent/schemas/skills-registry.example.json`
+
+它们会随 npm 包发布。真正的技能目录数据放在单独的公开清单仓库，新增技能不需要重新发布 Agent 插件。
+
 ```json
 {
   "schemaVersion": 1,
@@ -212,7 +219,7 @@ type SkillRef =
 
 | 计划项 | 现状 | 证据 |
 | --- | --- | --- |
-| 作者技能清单 schema / 示例 JSON | 已完成 | [skills-registry.schema.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.schema.json)、[skills-registry.example.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.example.json) |
+| 作者技能清单 schema / 示例 JSON | 已完成 | [skills-registry.schema.json](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/schemas/skills-registry.schema.json)、[skills-registry.example.json](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/schemas/skills-registry.example.json) |
 | 远程清单拉取、缓存、刷新 | 已完成 | [registry.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/registry.ts)：失败回退缓存，离线可用 |
 | 共享技能库 `<数据根>/skills/<key>/` | 已完成 | 共享库只存一份，技能页能列出、挂载、删除；Agent 目录用真实目录链接复用整包。Windows 是 junction（等同 `mklink /J`），其它系统是目录 symlink。[configShared.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/configShared.ts:705) |
 | 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 已完成 | [installer.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/installer.ts)：npx、GitHub tarball、三种布局、大小/文件数/路径检查、失败保留旧版本 |
@@ -279,13 +286,20 @@ Windows 上这条链接就是 `mklink /J` 的 junction，不是 `SKILL.md + link
 
 ### 文件与数据到底在哪
 
-仓库里的作者清单文件：
+仓库里的作者清单格式文件：
 
 | 内容 | 绝对路径 |
 | --- | --- |
-| JSON Schema | `D:\Code\Git\mini-canvas\docs\superpowers\skills-registry.schema.json` |
-| 示例清单 | `D:\Code\Git\mini-canvas\docs\superpowers\skills-registry.example.json` |
+| JSON Schema | `D:\Code\Git\mini-canvas\packages\plugins\plugin-agent\schemas\skills-registry.schema.json` |
+| 示例清单 | `D:\Code\Git\mini-canvas\packages\plugins\plugin-agent\schemas\skills-registry.example.json` |
 | 本实施计划 | `D:\Code\Git\mini-canvas\docs\superpowers\plans\2026-12-04-agent-skill-registry-and-provider-skill-refs.md` |
+
+公网地址：
+
+- GitHub 目录：`https://github.com/imohuan/mini-canvas/tree/main/packages/plugins/plugin-agent/schemas`
+- Schema：`https://raw.githubusercontent.com/imohuan/mini-canvas/main/packages/plugins/plugin-agent/schemas/skills-registry.schema.json`
+- 示例：`https://raw.githubusercontent.com/imohuan/mini-canvas/main/packages/plugins/plugin-agent/schemas/skills-registry.example.json`
+- npm 发布后：`https://unpkg.com/@plume-canvas/plugin-agent@latest/schemas/skills-registry.schema.json`
 
 运行时的数据不在 Git 仓库里。本机当前运行的 8865 后台实际使用：
 
@@ -308,6 +322,6 @@ Get-Item C:\Users\Administrator\.plume\agent\plume-canvas\agents\canvas-agent\ag
 
 ## 后续可选项
 
-1. 建好远程作者清单仓库后，在设置页填入 URL，再验一次刷新与缓存回退。
-2. 需要发布时再按实际 diff 选择 npm 包；本次没有发布或推送。
+1. 远程作者清单数据单独放公开仓库；Schema 和示例继续留在 Agent 插件包里。
+2. 发布 Agent 插件后复核 unpkg 地址，确保 npm 包包含 `schemas/`。
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://plume-canvas.dev/schemas/skills-registry.schema.json",
+  "$id": "https://raw.githubusercontent.com/imohuan/mini-canvas/main/packages/plugins/plugin-agent/schemas/skills-registry.schema.json",
   "title": "Plume Canvas 技能清单",
   "description": "作者维护的技能清单：key → 声明式安装配方。插件启动时拉取并缓存；清单里只写 repo，不执行任意脚本。",
   "type": "object",
