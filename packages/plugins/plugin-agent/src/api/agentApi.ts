@@ -385,12 +385,12 @@ export class AgentApi {
     return this.json('/api/agent/skills/shared')
   }
 
-  /** 把共享技能挂给当前 Agent（只写指路文件，不复制真实内容） */
+  /** 把共享技能挂给当前 Agent（建立目录链接，不复制真实内容） */
   linkSkill(name: string): Promise<Record<string, unknown>> {
     return this.json('/api/agent/skills/link', { method: 'POST', body: JSON.stringify({ name }) })
   }
 
-  /** 删除共享库里的一个技能（后端会一并摘掉各 Agent 的指路引用） */
+  /** 删除共享库里的一个技能（后端会一并摘掉各 Agent 的目录链接） */
   removeSharedSkill(name: string): Promise<Record<string, unknown>> {
     return this.json('/api/agent/skills/shared/' + encodeURIComponent(name), { method: 'DELETE' })
   }

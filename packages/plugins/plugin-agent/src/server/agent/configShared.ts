@@ -72,7 +72,7 @@ export class AgentConfigBase {
    *
    * SDK 的 skill_name 只允许字母 / 数字 / `_` / `-`（`seedance-2.0` 里的点会让 installSkill 直接抛错）。
    * 共享库保留用户看得懂的原名（`.plume/skills/seedance-2.0`），挂到 Agent 时把不合法字符换成 `_`，
-   * 并在目录里写一份 `link.json` 记住原名 —— 读列表 / 卸载 / 引用都靠它还原。
+   * 再在这个名字上创建真正的目录联接 / 软链接。共享库仍是唯一真实副本。
    */
   private static linkIdOf(sharedName: string): string {
     return sharedName.replace(/[^A-Za-z0-9_-]/g, '_')
@@ -173,7 +173,10 @@ export class AgentConfigBase {
       // 端口/目录是运行期才定下来的，写盘时就展开会把值冻死（换了端口还发旧地址）。
       // 注意只展开本服务这套记号：SDK 自带的 {{CWD}} 等留给 SDK 自己展开。
       // **用户自己的 AGENTS.md 排在最前**：模式提示词 / 插件小节都加在它后面，谁都不顶掉谁。
-      const combined = [previous.trim(), text].filter(Boolean).join('\n\n')
+      // SDK 自带的技能索引会跳过 junction / symlink，所以这里补一份“已连接技能”清单。
+      // 路径仍指向 Agent 自己的 skills/<linkId>/SKILL.md，文件工具顺着链接即可读到真实内容。
+      const linkedSkills = await this.linkedSkillPromptSection(this.agentId)
+      const combined = [previous.trim(), text, linkedSkills].filter(Boolean).join('\n\n')
       await fs.writeFile(target, this.expandContext(combined), 'utf8')
 
       // **系统提示词模板也支持同一套本站变量**（用户口径 2026-11-11：三种提示词共用一套变量）。
@@ -551,7 +554,11 @@ export class AgentConfigBase {
       root: this.sdkRoot,
       init: {},
     })
-      .then(() => undefined)
+      .then(async () => {
+        // 旧版用 SKILL.md + link.json 指路；第一次打开新版本时自动换成真实目录联接。
+        // 迁移失败不拦 Agent 初始化：旧指路仍可读，日志留给后续显式挂载时暴露原因。
+        await this.migrateLegacySkillLinks(this.agentId).catch(() => undefined)
+      })
       .catch((err) => {
         // 初始化失败不要把它钉死在这里：下次调用应当重试（用户可能刚修好权限）
         this.initPromise = undefined
@@ -564,36 +571,70 @@ export class AgentConfigBase {
 
   async skills(): Promise<AgentSkillView[]> {
     await this.ensureInit()
-    const installed = await listInstalledSkills(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
     const dir = sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
+    const installed = await listInstalledSkills(this.sdkRoot, AGENT_PROJECT_ID, this.agentId)
+    /**
+     * SDK 的 listInstalledSkills 会跳过 junction / symlink。
+     * 共享技能正是用目录链接挂载的，所以这里补扫链接项；真实目录仍交给 SDK。
+     */
+    const byName = new Map<string, { name: string; description?: string }>()
+    for (const s of installed) byName.set(s.name, { name: s.name, description: s.description })
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || !entry.isSymbolicLink()) continue
+      const abs = path.join(dir, entry.name)
+      const st = await fs.stat(abs).catch(() => null)
+      if (!st?.isDirectory()) continue
+      const raw = await fs.readFile(path.join(abs, 'SKILL.md'), 'utf8').catch(() => '')
+      if (!raw) continue
+      const meta = parseSkillFrontmatter(raw)
+      byName.set(entry.name, {
+        name: entry.name,
+        description: meta?.description ?? '',
+      })
+    }
     const out: AgentSkillView[] = []
-    for (const s of installed) {
+    for (const s of [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))) {
       let size = 0
       let fileCount = 0
+      const skillDir = path.join(dir, s.name)
       try {
-        const files = await walk(path.join(dir, s.name))
+        const files = await walk(skillDir)
         fileCount = files.length
         const md = files.find((f) => f.rel.toLowerCase() === 'skill.md')
         size = md ? (await fs.stat(md.abs)).size : 0
       } catch {
         /* 目录在列举与 stat 之间消失：按空处理 */
       }
-      const linkFile = path.join(dir, s.name, 'link.json')
-      const link = await fs
-        .readFile(linkFile, 'utf8')
-        .then((t) => JSON.parse(t) as { sharedName?: unknown; sharedDir?: unknown })
-        .catch(() => undefined)
-      const sharedName = typeof link?.sharedName === 'string' ? link.sharedName : s.name
-      const shared = typeof link?.sharedDir === 'string' && link.sharedDir
-        ? link.sharedDir
-        : path.join(sharedSkillsDir(this.dataRoot), sharedName)
-      const linked = typeof link?.sharedDir === 'string' && !!link.sharedDir
+      const st = await fs.lstat(skillDir).catch(() => null)
+      let sharedName = s.name
+      let shared = ''
+      let linked = false
+      if (st?.isSymbolicLink()) {
+        const real = await fs.realpath(skillDir).catch(() => '')
+        if (real) {
+          sharedName = path.basename(real)
+          shared = real
+          linked = true
+        }
+      } else {
+        // 兼容旧版指路目录，等待 ensureInit 迁移或用户下一次重新挂载。
+        const link = await fs
+          .readFile(path.join(skillDir, 'link.json'), 'utf8')
+          .then((t) => JSON.parse(t) as { sharedName?: unknown; sharedDir?: unknown })
+          .catch(() => undefined)
+        if (typeof link?.sharedName === 'string') sharedName = link.sharedName
+        if (typeof link?.sharedDir === 'string' && link.sharedDir) {
+          shared = link.sharedDir
+          linked = true
+        }
+      }
       out.push({
         name: sharedName,
         description: s.description ?? '',
         size,
         fileCount,
-        dir: path.join(dir, s.name),
+        dir: skillDir,
         ...(linked ? { sharedDir: shared } : {}),
       })
     }
@@ -664,13 +705,8 @@ export class AgentConfigBase {
   /**
    * 把一个**共享库里的技能**挂到当前 Agent。
    *
-   * 不复制真实内容：只写一份 `SKILL.md` 指路文件，正文告诉模型
-   * 「完整说明书与附属文件在 <共享目录>，用 read_file 去读」。
-   *
-   * 为什么不能用系统快捷方式：SDK 用 `Dirent.isDirectory()` 判断技能目录，
-   * 链接 / junction 会被跳过（见 listInstalledSkills）；必须是一个普通目录。
-   * 为什么不用 installSkill 复制：那会为每个 Agent 复制整包（含 28 个子技能），
-   * 用户明确不要这种复制。
+   * 不复制真实内容：Windows 使用目录联接（junction，相当于 `mklink /J`），
+   * 其它系统使用目录软链接。Agent 目录本身就是共享仓库的另一个入口。
    */
   async linkSharedSkill(name: string): Promise<AgentSkillView[]> {
     await this.ensureInit()
@@ -699,38 +735,148 @@ export class AgentConfigBase {
     await this.installSharedSkillLink(name, agentId)
   }
 
+  private static samePath(a: string, b: string): boolean {
+    const left = path.resolve(a)
+    const right = path.resolve(b)
+    return process.platform === 'win32'
+      ? left.toLowerCase() === right.toLowerCase()
+      : left === right
+  }
+
+  /**
+   * 判断一个目录链接是否指向目标。
+   *
+   * 优先用 realpath：Windows junction 的 readlink 可能带 `\\?\` 前缀，直接字符串比较会认错。
+   * 链接坏了时 realpath 会失败，再回退到 readlink，仍能安全识别「这条链接指向哪里」。
+   */
+  private static async directoryLinkPointsTo(linkPath: string, target: string): Promise<boolean> {
+    const real = await fs.realpath(linkPath).catch(() => '')
+    if (real) return AgentConfigBase.samePath(real, target)
+    const raw = await fs.readlink(linkPath).catch(() => '')
+    if (!raw) return false
+    const withoutWindowsNamespace = raw.startsWith('\\\\?\\UNC\\')
+      ? '\\\\' + raw.slice('\\\\?\\UNC\\'.length)
+      : raw.startsWith('\\\\?\\')
+        ? raw.slice('\\\\?\\'.length)
+        : raw
+    return AgentConfigBase.samePath(
+      path.isAbsolute(withoutWindowsNamespace)
+        ? withoutWindowsNamespace
+        : path.join(path.dirname(linkPath), withoutWindowsNamespace),
+      target,
+    )
+  }
+
+  /**
+   * 用真实目录链接替换旧指路目录。
+   *
+   * 删除前先确认：旧目录必须是本功能写的 `link.json`，或链接已经指向同一个共享目录。
+   * 这样不会因为名字撞车而误删用户自己导入的真实技能。
+   */
+  private async replaceWithDirectoryLink(linkPath: string, target: string, sharedName: string): Promise<void> {
+    await fs.mkdir(path.dirname(linkPath), { recursive: true })
+    const wanted = await fs.realpath(target).catch(() => path.resolve(target))
+    const st = await fs.lstat(linkPath).catch(() => null)
+    if (st) {
+      if (st.isSymbolicLink()) {
+        if (!(await AgentConfigBase.directoryLinkPointsTo(linkPath, wanted))) {
+          throw new Error('Agent 中已有同名链接且指向其他目录：' + path.basename(linkPath))
+        }
+        await fs.rm(linkPath, { recursive: true, force: true })
+      } else if (st.isDirectory()) {
+        const legacy = await fs
+          .readFile(path.join(linkPath, 'link.json'), 'utf8')
+          .then((t) => JSON.parse(t) as { sharedName?: unknown; sharedDir?: unknown })
+          .catch(() => undefined)
+        if (legacy?.sharedName !== sharedName) {
+          throw new Error('Agent 中已有同名真实技能目录，未覆盖：' + path.basename(linkPath))
+        }
+        if (
+          typeof legacy.sharedDir === 'string' &&
+          legacy.sharedDir &&
+          !AgentConfigBase.samePath(
+            await fs.realpath(legacy.sharedDir).catch(() => path.resolve(legacy.sharedDir as string)),
+            wanted,
+          )
+        ) {
+          throw new Error('旧技能引用的共享目录与当前目标不一致：' + sharedName)
+        }
+        await fs.rm(linkPath, { recursive: true, force: true })
+      } else {
+        await fs.rm(linkPath, { force: true })
+      }
+    }
+    await fs.symlink(wanted, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
+  }
+
+  /** 把旧版 SKILL.md + link.json 指路目录迁移成目录联接 */
+  private async migrateLegacySkillLinks(agentId: string): Promise<void> {
+    const dir = sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, agentId)
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || !entry.isDirectory()) continue
+      const linkPath = path.join(dir, entry.name)
+      try {
+        const legacy = await fs
+          .readFile(path.join(linkPath, 'link.json'), 'utf8')
+          .then((t) => JSON.parse(t) as { sharedName?: unknown })
+          .catch(() => undefined)
+        if (typeof legacy?.sharedName !== 'string') continue
+        const target = sharedSkillPathOf(this.dataRoot, legacy.sharedName)
+        const raw = await fs.readFile(path.join(target, 'SKILL.md'), 'utf8').catch(() => '')
+        if (!raw) continue
+        await this.replaceWithDirectoryLink(linkPath, target, legacy.sharedName)
+      } catch {
+        // 单条迁移失败保留旧指路，下一次打开配置或重新挂载会再试。
+      }
+    }
+  }
+
+  /**
+   * SDK 的 listInstalledSkills 只收普通目录，junction / symlink 不会进 `{{SKILLS}}`。
+   * 建会话前补一小节，让模型知道这些技能已经真实连接在 Agent 的 skills 目录里。
+   */
+  private async linkedSkillPromptSection(agentId: string): Promise<string> {
+    const dir = sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, agentId)
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
+    const rows: string[] = []
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || !entry.isSymbolicLink()) continue
+      const skillDir = path.join(dir, entry.name)
+      const st = await fs.stat(skillDir).catch(() => null)
+      if (!st?.isDirectory()) continue
+      const raw = await fs.readFile(path.join(skillDir, 'SKILL.md'), 'utf8').catch(() => '')
+      if (!raw) continue
+      const meta = parseSkillFrontmatter(raw)
+      const description = (meta?.description ?? '').trim()
+      const entryFile = path.join(skillDir, 'SKILL.md').split(/[\\/]/).join('/')
+      rows.push(
+        '- `' +
+          entry.name +
+          '`' +
+          (description ? ' — ' + description : '') +
+          '；read_file: `' +
+          entryFile +
+          '`',
+      )
+    }
+    if (!rows.length) return ''
+    return [
+      '## Linked skills',
+      'These skills are directory links to the shared skill library. Read the linked SKILL.md before using one.',
+      ...rows,
+    ].join('\n')
+  }
+
   private async installSharedSkillLink(name: string, agentId: string): Promise<void> {
-    const sharedDir = sharedSkillPathOf(this.dataRoot, name)
+    const sharedDir = path.resolve(sharedSkillPathOf(this.dataRoot, name))
+    const st = await fs.stat(sharedDir).catch(() => null)
+    if (!st?.isDirectory()) throw new Error('共享库里没有这个技能：' + name)
     const raw = await fs.readFile(path.join(sharedDir, 'SKILL.md'), 'utf8').catch(() => '')
     if (!raw) throw new Error('共享库里没有这个技能：' + name)
-    const meta = parseSkillFrontmatter(raw)
-    const description =
-      ((meta?.description ?? '').trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1')) || '共享技能：' + name
-    // description 里有冒号 / 引号：YAML 用双引号包起来，转义交给 JSON 规则（JSON 串是合法 YAML 串）
-    const front = [
-      '---',
-      'name: ' + name,
-      'description: ' + JSON.stringify(description),
-      '---',
-      '',
-    ].join('\n')
-    const body = [
-      '# ' + name,
-      '',
-      '这个技能的完整说明书与附属文件在共享技能库：',
-      '',
-      '- 共享目录：' + sharedDir.split(/[\\/]/).join('/'),
-      '- 入口文件：' + path.join(sharedDir, 'SKILL.md').split(/[\\/]/).join('/'),
-      '',
-      '需要按它做事时，先用 read_file 读入口文件，再按里面的说明去读共享目录下的其它文件。',
-      '不要把这个目录当成本技能的副本：本目录只有这份指路文件。',
-    ].join('\n')
     const linkId = AgentConfigBase.linkIdOf(name)
-    await installSkill(this.sdkRoot, AGENT_PROJECT_ID, agentId, {
-      name: linkId,
-      content: front + body,
-      files: { 'link.json': JSON.stringify({ sharedName: name, sharedDir }, null, 2) },
-    })
+    const linkPath = path.join(sdkSkillsDir(this.sdkRoot, AGENT_PROJECT_ID, agentId), linkId)
+    await this.replaceWithDirectoryLink(linkPath, sharedDir, name)
   }
 
   /** 列出共享技能库（设置页「把技能挂给这个 Agent」的下拉） */
@@ -775,15 +921,17 @@ export class AgentConfigBase {
   /**
    * 把共享库里的技能**从磁盘删掉**（设置页的「删除共享技能」）。
    *
-   * 先摘掉所有 Agent 的指路文件，再删共享目录 —— 否则会留下「说明书不见了、
-   * Agent 还挂着一个死人链接」的中间态。
+   * 先摘掉所有 Agent 的目录链接，再删共享目录 —— 否则会留下指向空地址的死链接。
+   * 删除链接只删入口，不碰共享库里唯一的一份真实文件。
    */
   async removeSharedSkill(name: string): Promise<void> {
     const shared = sharedSkillPathOf(this.dataRoot, name)
     const st = await fs.stat(shared).catch(() => null)
     if (!st?.isDirectory()) throw new Error('共享库里没有这个技能：' + name)
+    const sharedReal = await fs.realpath(shared).catch(() => path.resolve(shared))
 
-    // agent_state/skills/<linkId>/link.json 里记着 sharedName：逐个 Agent 清掉指向它的引用
+    // agent_state/skills/<linkId> 现在是指向共享目录的 junction / symlink；
+    // 旧版本留下来的普通目录则靠 link.json 识别。两种都只删 Agent 里的入口。
     const agentsRoot = path.join(agentRoot(this.dataRoot), AGENT_PROJECT_ID, 'agents')
     const agents = await fs.readdir(agentsRoot, { withFileTypes: true }).catch(() => [])
     for (const a of agents) {
@@ -791,15 +939,32 @@ export class AgentConfigBase {
       const skillsRoot = path.join(agentsRoot, a.name, 'agent_state', 'skills')
       const links = await fs.readdir(skillsRoot, { withFileTypes: true }).catch(() => [])
       for (const l of links) {
+        const linkPath = path.join(skillsRoot, l.name)
+        if (l.isSymbolicLink()) {
+          if (await AgentConfigBase.directoryLinkPointsTo(linkPath, sharedReal)) {
+            await fs.rm(linkPath, { recursive: true, force: true })
+          }
+          continue
+        }
         if (!l.isDirectory()) continue
-        const raw = await fs.readFile(path.join(skillsRoot, l.name, 'link.json'), 'utf8').catch(() => '')
+        const raw = await fs.readFile(path.join(linkPath, 'link.json'), 'utf8').catch(() => '')
         if (!raw) continue
+        let legacy: { sharedName?: unknown; sharedDir?: unknown }
         try {
-          if ((JSON.parse(raw) as { sharedName?: unknown }).sharedName !== name) continue
+          legacy = JSON.parse(raw) as { sharedName?: unknown; sharedDir?: unknown }
         } catch {
           continue
         }
-        await fs.rm(path.join(skillsRoot, l.name), { recursive: true, force: true })
+        const sameName = legacy.sharedName === name
+        let sameDir = false
+        if (typeof legacy.sharedDir === 'string' && legacy.sharedDir) {
+          const legacyDir = await fs
+            .realpath(legacy.sharedDir)
+            .catch(() => path.resolve(legacy.sharedDir as string))
+          sameDir = AgentConfigBase.samePath(legacyDir, sharedReal)
+        }
+        if (!sameName && !sameDir) continue
+        await fs.rm(linkPath, { recursive: true, force: true })
       }
     }
     await fs.rm(shared, { recursive: true, force: true })

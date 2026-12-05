@@ -443,9 +443,9 @@ export interface AgentService {
   importSkill(dir: string): Promise<void>
   /** 共享技能库清单（技能页「挂给当前 Agent」用） */
   loadSharedSkills(): Promise<void>
-  /** 把一个共享技能挂到当前 Agent（只写指路文件） */
+  /** 把一个共享技能挂到当前 Agent（建立目录链接） */
   linkSkill(name: string): Promise<void>
-  /** 删除共享库技能（各 Agent 的指路引用一并清理） */
+  /** 删除共享库技能（各 Agent 的目录链接一并清理） */
   removeSharedSkill(name: string): Promise<void>
   /** 技能清单状态（来源 / 上次检查 / 是否缓存） */
   loadSkillRegistry(): Promise<void>

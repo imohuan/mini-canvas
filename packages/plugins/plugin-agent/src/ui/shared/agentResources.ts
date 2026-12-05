@@ -293,7 +293,7 @@ function skillDirOf(sk: SkillRow & { dir?: string; path?: string }): string {
   const base = sk.dir ?? sk.path
   if (!base) return ''
   /*
-   * 共享库技能：本目录只有一份指路文件，真说明书在 sharedDir。
+   * 共享库技能：Agent 目录是指向 sharedDir 的目录链接，真实文件仍只有一份。
    * 引用标记必须指**真说明书**，否则模型读到的是一句「去别处读」的壳。
    */
   const target = sk.sharedDir && sk.sharedDir.trim() ? sk.sharedDir : base

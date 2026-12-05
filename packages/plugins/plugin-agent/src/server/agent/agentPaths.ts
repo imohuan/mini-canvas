@@ -122,7 +122,7 @@ export function sessionScratchpadPath(root: string, sessionId: string, agentId: 
  * **共享技能库**（真实文件只存这一份）。
  *
  * 为什么和 agent_state/skills 分开：技能内容与 Agent 无关；每个 Agent 只需要一个
- * 指路文件。共享库挂在数据根下 `skills/`，方便用户自己备份 / 手动放技能包。
+ * 目录链接。共享库挂在数据根下 `skills/`，方便用户自己备份 / 手动放技能包。
  */
 export function sharedSkillsDir(dataRoot: string): string {
   return path.join(dataRoot, 'skills')

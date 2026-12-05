@@ -38,7 +38,7 @@ onMounted(async () => {
   registryUrl.value = s.skillRegistry?.url ?? ''
 })
 
-/** 把共享库里的一个技能挂到当前 Agent（只写指路文件，真实内容仍只有一份） */
+/** 把共享库里的一个技能挂到当前 Agent（建立目录链接，真实内容仍只有一份） */
 async function linkSkill(name: string): Promise<void> {
   busy.value = true
   try {
@@ -294,10 +294,10 @@ function timeText(ms: number | null | undefined): string {
       <p v-if="!s.skills.length" class="ap-empty">还没有安装技能</p>
     </ShadcnSettingsSection>
 
-    <!-- 共享技能库：真实文件只存一份，这里只把「指路目录」挂到当前 Agent -->
+    <!-- 共享技能库：真实文件只存一份，这里把目录链接挂到当前 Agent -->
     <ShadcnSettingsSection
       title="共享技能库"
-      description="真实文件只存一份在数据根的 skills/ 下；挂到某个 Agent 时只写一个指路文件，不复制内容。"
+      description="真实文件只存一份在数据根的 skills/ 下；挂到某个 Agent 时建立目录链接，不复制内容。"
     >
       <ShadcnSettingsRow
         v-for="k in s.sharedSkills"

@@ -324,7 +324,7 @@ export function agentRoutes(
     return c.json({ ok: true, ...r.value })
   })
 
-  /** 把「一个 Agent 配置里的技能」挂给当前配置（不复制真实文件，只写指路文件） */
+  /** 把「一个 Agent 配置里的技能」挂给当前配置（不复制真实文件，建立目录链接） */
   app.post('/api/agent/skills/link', async (c) => {
     const body = await safeJson(c)
     if (!body || typeof body.name !== 'string' || !body.name.trim()) {
@@ -336,7 +336,7 @@ export function agentRoutes(
     return c.json({ ok: true, skills: r.value })
   })
 
-  /** 删除共享库里的一个技能（顺手摘掉所有 Agent 的指路引用） */
+  /** 删除共享库里的一个技能（顺手摘掉所有 Agent 的目录链接） */
   app.delete('/api/agent/skills/shared/:name', async (c) => {
     const name = decodeURIComponent(c.req.param('name'))
     const r = await guard(() => config.removeSharedSkill(name))

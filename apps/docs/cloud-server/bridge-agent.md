@@ -209,7 +209,8 @@ Agent 在 `generation_actions` 里看到 `skillRefs` 后：
 
 设置页的「技能」页能看到四块：技能清单（来源地址 / 上次检查 / 保存并刷新）、启动任务、
 全部技能状态、模型引用的技能。真实文件只存一份在 `<数据根>/skills/<key>/`，
-挂给某个 Agent 时只写一个指路文件。
+挂给某个 Agent 时创建目录链接：Windows 用 junction（等同 `mklink /J`），
+其它系统用目录软链接。Agent 目录里看到的是整包内容，但真实文件仍只有共享库那一份。
 
 清单地址保存在数据根的 `settings.json` 的 `config.agent-skill-registry-url` 里。
 留空就只用内置技能；地址只接受 `http` / `https`，保存后会立即刷新一次。

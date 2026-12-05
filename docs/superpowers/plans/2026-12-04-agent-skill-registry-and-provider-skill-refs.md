@@ -214,7 +214,7 @@ type SkillRef =
 | --- | --- | --- |
 | 作者技能清单 schema / 示例 JSON | 已完成 | [skills-registry.schema.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.schema.json)、[skills-registry.example.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.example.json) |
 | 远程清单拉取、缓存、刷新 | 已完成 | [registry.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/registry.ts)：失败回退缓存，离线可用 |
-| 共享技能库 `.plume/skills/<key>/` | 已完成 | 共享库只存一份，技能页能列出、挂载、删除；Agent 目录写 `SKILL.md` 指路文件和 `link.json`，不复制整包。[configShared.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/configShared.ts:630) |
+| 共享技能库 `<数据根>/skills/<key>/` | 已完成 | 共享库只存一份，技能页能列出、挂载、删除；Agent 目录用真实目录链接复用整包。Windows 是 junction（等同 `mklink /J`），其它系统是目录 symlink。[configShared.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/configShared.ts:705) |
 | 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 已完成 | [installer.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/installer.ts)：npx、GitHub tarball、三种布局、大小/文件数/路径检查、失败保留旧版本 |
 | 内置播种 seedance-2.0 / awesome-seedance | 已完成 | 启动任务装完会挂到当前 Agent。真实启动实测：seedance 343 个文件、awesome-seedance 40 个文件 |
 | `ctx.agent.skillBootstrap(task, opts)` | 已完成 | 能力层在 [agentSkillBootstrap.ts](D:/Code/Git/mini-canvas/packages/engine/canvas-data/src/canvas/agentSkillBootstrap.ts)；浏览器宿主的 HTTP 端口在 [AppProvider.vue](D:/Code/Git/mini-canvas/apps/web/src/AppProvider.vue) 注入 |
@@ -229,7 +229,7 @@ type SkillRef =
 
 | 审查发现 | 修复 | 证据 |
 | --- | --- | --- |
-| 启动任务只装进共享库，没挂到当前 Agent | `runOneTask()` 统一用 `{ link: true }`，装完写指路文件；新注册任务立即排队 | [host.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/host.ts) |
+| 启动任务只装进共享库，没挂到当前 Agent | `runOneTask()` 统一用 `{ link: true }`，装完建立 Agent 目录链接；新注册任务立即排队 | [host.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/host.ts) |
 | 启动任务失败没有记录，设置页看不到原因 | 任务上写 `lastState / lastError / lastAttemptAt`；unknown key 也写一份失败 `.meta`；新增重试接口与按钮 | [bootstrap.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/bootstrap.ts)、[SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue) |
 | 参数说明里的 `[skill:key]` 仍会露给 AI / 用户 | `generation_actions` 现在逐字段去掉标记 | [mcp/server.ts](D:/Code/Git/mini-canvas/apps/server/src/mcp/server.ts) |
 | 浏览器插件没有 `agentSkillBootstrap` 端口，`ctx.agent.skillBootstrap` 只会报错 | AppProvider 注入 HTTP 端口（列表 / 登记 / 删除） | [AppProvider.vue](D:/Code/Git/mini-canvas/apps/web/src/AppProvider.vue) |
@@ -252,6 +252,13 @@ type SkillRef =
 - Chrome：设置 → 智能助手 → `canvas-agent` → 技能，看到技能清单、两条“已装”启动任务、
   两个已装技能和两个“已挂载”共享技能；点「刷新」和「保存并刷新」都会更新时间，
   控制台没有 error / warn。
+- 目录链接复核（2026-12-05）：`sharedSkillLink.test.ts` 与 `sharedSkillApi.test.ts`
+  共 13 个测试全部通过；测试确认 Agent 目录是真正的 symbolic link / junction，
+  `link.json` 不存在，透过链接能读到整包里的 `CONTINUITY.md` 和子目录 `SKILL.md`。
+- 本机真实数据复核：`canvas-agent` 下的 `awesome-seedance`、`seedance-2_0` 都是
+  `LinkType: Junction`，分别指向 `C:\Users\Administrator\.plume\skills\awesome-seedance`
+  和 `C:\Users\Administrator\.plume\skills\seedance-2.0`；文件数分别为 40 与 343。
+  `/api/agent/skills` 返回的 `sharedDir` 也指向这两个共享库目录。
 
 ### 遗留
 
@@ -265,7 +272,39 @@ Agent 插件自己的两条内置技能由后台端口 `ports.skillBootstrap.see
 `ctx.agent.skillBootstrap(...)` 是给画布插件用的同能力入口。两者最终写的是同一份启动任务
 清单，不要求 Agent 后台反向依赖画布插件上下文。
 
-已做的“共享技能库”与计划有一处差别：计划是整包复制进每个 Agent 的 `agent_state/skills/<key>/`；现在的实现是共享库只存一份，Agent 目录里放一个 `SKILL.md` 指路文件加 `link.json`，用 `read_file` 读真实内容。这是后续多 Agent 配置时改的口径。
+已做的“共享技能库”与计划有一处差别：原计划是整包复制进每个 Agent 的
+`agent_state/skills/<key>/`；现在的实现是共享库只存一份，Agent 目录用目录链接复用整包。
+Windows 上这条链接就是 `mklink /J` 的 junction，不是 `SKILL.md + link.json` 指路文件。
+旧版留下的指路目录会在初始化时自动迁移。
+
+### 文件与数据到底在哪
+
+仓库里的作者清单文件：
+
+| 内容 | 绝对路径 |
+| --- | --- |
+| JSON Schema | `D:\Code\Git\mini-canvas\docs\superpowers\skills-registry.schema.json` |
+| 示例清单 | `D:\Code\Git\mini-canvas\docs\superpowers\skills-registry.example.json` |
+| 本实施计划 | `D:\Code\Git\mini-canvas\docs\superpowers\plans\2026-12-04-agent-skill-registry-and-provider-skill-refs.md` |
+
+运行时的数据不在 Git 仓库里。本机当前运行的 8865 后台实际使用：
+
+| 内容 | 绝对路径 |
+| --- | --- |
+| 数据根 | `C:\Users\Administrator\.plume` |
+| 仓库里的数据入口 | `D:\Code\Git\mini-canvas\.plume`，它是指向数据根的目录 junction |
+| 共享技能库 | `C:\Users\Administrator\.plume\skills\<技能名>\` |
+| 共享技能元数据 | `C:\Users\Administrator\.plume\skills\.meta\<技能名>.json` |
+| Agent 挂载目录 | `C:\Users\Administrator\.plume\agent\plume-canvas\agents\<agentId>\agent_state\skills\<技能名规范化>\` |
+
+例如 `seedance-2.0` 在共享库里叫 `seedance-2.0`；挂到 `canvas-agent` 时目录名是
+`seedance-2_0`（SDK 只允许字母、数字、下划线、连字符），但这个目录本身是指向共享库
+`seedance-2.0` 的链接。用 PowerShell 可以看到：
+
+```powershell
+Get-Item C:\Users\Administrator\.plume\agent\plume-canvas\agents\canvas-agent\agent_state\skills\seedance-2_0 |
+  Format-List FullName,LinkType,Target
+```
 
 ## 后续可选项
 

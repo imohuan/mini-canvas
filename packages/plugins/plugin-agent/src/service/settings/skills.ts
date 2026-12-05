@@ -57,14 +57,14 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     }
   }
 
-  /** 把一个共享技能挂到当前 Agent（后端只写指路文件） */
+  /** 把一个共享技能挂到当前 Agent（后端建立目录链接） */
   async function linkSkill(name: string): Promise<void> {
     const r = await api.linkSkill(name)
     state.skills = (Array.isArray(r.skills) ? r.skills : []) as AgentServiceState['skills']
     await loadSharedSkills()
   }
 
-  /** 删除共享库技能（所有 Agent 的指路引用会被后端一并清掉） */
+  /** 删除共享库技能（所有 Agent 的目录链接会被后端一并清掉） */
   async function removeSharedSkill(name: string): Promise<void> {
     await api.removeSharedSkill(name)
     await deps.refresh()
@@ -147,7 +147,7 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
   async function runSkillBootstrap(id: string, owner: string): Promise<void> {
     await api.runSkillBootstrapTask(id, owner)
     await Promise.all([loadSkillBootstrap(), loadSkillStatus(), loadSharedSkills()])
-    // 任务成功后会在 Agent 目录写指路文件；重新拉一次会话配置，
+    // 任务成功后会在 Agent 目录建立目录链接；重新拉一次会话配置，
     // 让当前 Agent 的“已安装技能”立即出现，不用切页或刷新浏览器。
     await deps.refresh()
   }

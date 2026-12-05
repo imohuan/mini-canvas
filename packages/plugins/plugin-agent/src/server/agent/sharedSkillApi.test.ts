@@ -1,7 +1,7 @@
 /**
  * 共享技能接口（HTTP 面）：挂载 / 清单 / 删除。
  *
- * 为什么只锁这三条：多 Agent 的目录与指路文件逻辑在 sharedSkillLink.test 里钉死，
+ * 为什么只锁这三条：多 Agent 的目录链接逻辑在 sharedSkillLink.test 里钉死，
  * 这里锁「路由 → 服务」这一层不漂移（名字、返回形状、错误码）。
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
@@ -71,7 +71,7 @@ describe('共享技能接口', () => {
     expect(body.skills[0].sharedDir).toContain(path.join('skills', 'seedance-2.0'))
   })
 
-  it('DELETE /api/agent/skills/shared/:name：共享目录与指路引用一起消失', async () => {
+  it('DELETE /api/agent/skills/shared/:name：共享目录与 Agent 目录链接一起消失', async () => {
     await seedShared('seedance-2.0')
     await app.request('http://localhost/api/agent/skills/link', {
       method: 'POST',

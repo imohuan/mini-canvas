@@ -233,7 +233,7 @@ export function runtimeContextSection(ctx: AgentRuntimeContext): PromptSection {
     '- 后台功能脚本：' + slash(ctx.taskScriptsDir),
     '- Agent 状态目录：' + slash(ctx.agentStateDir) + '（放 AGENTS.md、skills/、memory/）',
     '- 技能目录：' + slash(ctx.skillsDir),
-    '- 共享技能库：' + slash(path.join(ctx.dataRoot, 'skills')) + '（技能真实文件只存这里一份；技能目录里的同名项可能只是指路文件）',
+    '- 共享技能库：' + slash(path.join(ctx.dataRoot, 'skills')) + '（技能真实文件只存这里一份；Agent 技能目录里的同名项是指向这里的目录链接）',
     '- 会话草稿目录：' + slash(ctx.scratchpadRoot) + '/<会话id>',
     '- 工作目录：每个画布一个，就是 Environment 那行的 CWD；文件类工具出不去它。',
     '',

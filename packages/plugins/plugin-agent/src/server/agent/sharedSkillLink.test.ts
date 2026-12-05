@@ -1,9 +1,9 @@
 /**
- * 共享技能「挂载」：真实文件只存一份，每个 Agent 只有指路文件。
+ * 共享技能「挂载」：真实文件只存一份，每个 Agent 用目录链接复用。
  *
  * 用户口径（2026-12-04）：多个 Agent 目录不能各复制一份整包技能；
- * 但 SDK 的技能目录必须是**真实目录**（快捷方式会被 isDirectory() 跳过），
- * 所以用一份小 SKILL.md 指路。
+ * Windows 用 junction（等同 `mklink /J`），其它系统用目录软链接。
+ * SDK 的 listInstalledSkills 会跳过链接，所以本服务另外补扫并注入提示词索引。
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -49,21 +49,36 @@ async function seedShared(name: string): Promise<string> {
   return root
 }
 
+function skillDirOf(agentId: string, name: string): string {
+  return path.join(
+    dir,
+    'agent',
+    'plume-canvas',
+    'agents',
+    agentId,
+    'agent_state',
+    'skills',
+    name.replace(/[^A-Za-z0-9_-]/g, '_'),
+  )
+}
+
 describe('共享技能挂载', () => {
-  it('只写一个指路 SKILL.md：共享目录和入口文件写清楚', async () => {
+  it('创建真正的目录链接：能透过链接读到整包，共享库仍是唯一真实副本', async () => {
     const shared = await seedShared('seedance-2.0')
     const list = await svc.linkSharedSkill('seedance-2.0')
     const row = list.find((s) => s.name === 'seedance-2.0')
-    expect(row?.sharedDir).toBe(shared)
+    const sharedReal = path.resolve(await fs.realpath(shared))
+    expect(path.resolve(row?.sharedDir ?? '')).toBe(sharedReal)
 
-    // SDK 的技能目录名只允许字母 / 数字 / _ / -：点会被换成下划线，原名记在 link.json 里
-    const skillDir = path.join(dir, 'agent', 'plume-canvas', 'agents', 'canvas-agent', 'agent_state', 'skills', 'seedance-2_0')
-    const text = await fs.readFile(path.join(skillDir, 'SKILL.md'), 'utf8')
-    expect(text).toContain(shared.replace(/\\/g, '/'))
-    // 只有「说明书 + 指路信息」两个文件：整包的子目录一个都没有
-    expect((await fs.readdir(skillDir)).sort()).toEqual(['SKILL.md', 'link.json'])
-    const link = JSON.parse(await fs.readFile(path.join(skillDir, 'link.json'), 'utf8'))
-    expect(link).toMatchObject({ sharedName: 'seedance-2.0' })
+    const skillDir = skillDirOf('canvas-agent', 'seedance-2.0')
+    expect((await fs.lstat(skillDir)).isSymbolicLink()).toBe(true)
+    expect(path.resolve(await fs.realpath(skillDir))).toBe(sharedReal)
+
+    // 访问者看到的就是整包，不是只有一份指路说明书。
+    expect(await fs.readFile(path.join(skillDir, 'CONTINUITY.md'), 'utf8')).toBe('keep me')
+    await expect(fs.access(path.join(skillDir, 'skills', 'sub-a', 'SKILL.md'))).resolves.toBeUndefined()
+    expect((await fs.readdir(skillDir)).sort()).toEqual(['CONTINUITY.md', 'SKILL.md', 'skills'])
+    await expect(fs.access(path.join(skillDir, 'link.json'))).rejects.toThrow()
   })
 
   it('挂载后仍能读出说明（SDK 的 frontmatter 解析必须认识它）', async () => {
@@ -103,29 +118,99 @@ describe('共享技能挂载', () => {
     // 当前编辑面是 canvas-agent；请求来自 writer
     await svc.linkSharedSkillForAgent('seedance-2.0', 'writer')
 
-    const skillDir = (agentId: string) =>
-      path.join(dir, 'agent', 'plume-canvas', 'agents', agentId, 'agent_state', 'skills', 'seedance-2_0')
-    await expect(fs.access(skillDir('writer'))).resolves.toBeUndefined()
-    await expect(fs.access(skillDir('canvas-agent'))).rejects.toThrow()
+    await expect(fs.access(skillDirOf('writer', 'seedance-2.0'))).resolves.toBeUndefined()
+    await expect(fs.access(skillDirOf('canvas-agent', 'seedance-2.0'))).rejects.toThrow()
     await expect(svc.linkSharedSkillForAgent('seedance-2.0', '../evil')).rejects.toThrow(/Agent 配置名不合法/)
   })
 
-  it('不同 Agent 各自挂一份指路文件，互不影响；卸一个不动共享库', async () => {
+  it('不同 Agent 各有一条目录链接，互不影响；卸一个不动共享库', async () => {
     const shared = await seedShared('seedance-2.0')
     await svc.linkSharedSkill('seedance-2.0')
     const aDir = svc.stateDir()
+    const aSkillDir = skillDirOf('canvas-agent', 'seedance-2.0')
     svc.setAgentId('writer')
     await svc.linkSharedSkill('seedance-2.0')
     const bDir = svc.stateDir()
+    const bSkillDir = skillDirOf('writer', 'seedance-2.0')
     expect(aDir).not.toBe(bDir)
+    expect((await fs.lstat(aSkillDir)).isSymbolicLink()).toBe(true)
+    expect((await fs.lstat(bSkillDir)).isSymbolicLink()).toBe(true)
     expect((await svc.skills()).length).toBe(1)
 
     svc.setAgentId('canvas-agent')
     await svc.removeSkill('seedance-2.0')
+    await expect(fs.access(aSkillDir)).rejects.toThrow()
     expect((await svc.skills()).length).toBe(0)
     // 另一个 Agent 的引用还在，共享库原封不动
     svc.setAgentId('writer')
     expect((await svc.skills()).length).toBe(1)
     expect(await fs.readFile(path.join(shared, 'CONTINUITY.md'), 'utf8')).toBe('keep me')
+  })
+
+  it('旧版 SKILL.md + link.json 指路目录会自动迁移成目录链接', async () => {
+    const shared = await seedShared('seedance-2.0')
+    await svc.skills()
+    const skillDir = skillDirOf('canvas-agent', 'seedance-2.0')
+    await fs.mkdir(skillDir, { recursive: true })
+    await fs.writeFile(
+      path.join(skillDir, 'SKILL.md'),
+      '---\nname: seedance-2.0\ndescription: 旧版指路\n---\n\n去 ' + shared,
+      'utf8',
+    )
+    await fs.writeFile(
+      path.join(skillDir, 'link.json'),
+      JSON.stringify({ sharedName: 'seedance-2.0', sharedDir: shared }),
+      'utf8',
+    )
+
+    // 切走再切回来会重置初始化状态，下一次读技能时执行旧数据迁移。
+    svc.setAgentId('writer')
+    svc.setAgentId('canvas-agent')
+    const list = await svc.skills()
+
+    expect(path.resolve(list.find((s) => s.name === 'seedance-2.0')?.sharedDir ?? '')).toBe(
+      path.resolve(await fs.realpath(shared)),
+    )
+    expect((await fs.lstat(skillDir)).isSymbolicLink()).toBe(true)
+    expect(path.resolve(await fs.realpath(skillDir))).toBe(path.resolve(await fs.realpath(shared)))
+    await expect(fs.access(path.join(skillDir, 'link.json'))).rejects.toThrow()
+  })
+
+  it('建会话前把链接技能补进临时 AGENTS.md，还原后原文不变', async () => {
+    await seedShared('seedance-2.0')
+    await svc.linkSharedSkill('seedance-2.0')
+    const agentsMd = path.join(svc.stateDir(), 'AGENTS.md')
+    const before = await fs.readFile(agentsMd, 'utf8').catch(() => '')
+
+    const restore = await svc.withSystemPrompt('临时模式提示词')
+    try {
+      const during = await fs.readFile(agentsMd, 'utf8')
+      expect(during).toContain('临时模式提示词')
+      expect(during).toContain('## Linked skills')
+      expect(during).toContain('seedance-2_0')
+    } finally {
+      await restore()
+    }
+    expect(await fs.readFile(agentsMd, 'utf8').catch(() => '')).toBe(before)
+  })
+
+  it('删除共享技能时先摘掉所有 Agent 链接，只删入口不伤其它技能', async () => {
+    await seedShared('seedance-2.0')
+    await seedShared('keep-me')
+    await svc.linkSharedSkill('seedance-2.0')
+    await svc.linkSharedSkill('keep-me')
+    svc.setAgentId('writer')
+    await svc.linkSharedSkill('seedance-2.0')
+
+    const canvasLink = skillDirOf('canvas-agent', 'seedance-2.0')
+    const writerLink = skillDirOf('writer', 'seedance-2.0')
+    await svc.removeSharedSkill('seedance-2.0')
+
+    await expect(fs.access(canvasLink)).rejects.toThrow()
+    await expect(fs.access(writerLink)).rejects.toThrow()
+    await expect(fs.access(path.join(dir, 'skills', 'seedance-2.0'))).rejects.toThrow()
+    expect(await fs.readFile(path.join(dir, 'skills', 'keep-me', 'SKILL.md'), 'utf8')).toContain('name: keep-me')
+    svc.setAgentId('canvas-agent')
+    expect((await svc.skills()).map((s) => s.name)).toEqual(['keep-me'])
   })
 })
