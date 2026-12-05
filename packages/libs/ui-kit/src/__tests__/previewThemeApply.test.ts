@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import {
+  BUTTON_ICON_SIZE_BY_COMPONENT_SIZE,
   DEFAULT_COMPONENT_CONFIG,
   componentConfig,
   resetComponentConfig,
@@ -27,7 +28,7 @@ const baseConfig: PreviewThemeConfig = {
   theme: 'neutral',
   font: 'inter',
   heading: 'inherit',
-  radius: 'large',
+  radius: 8,
   size: 'default',
   arrowVisible: false,
   gap: 8,
@@ -71,8 +72,11 @@ describe('预览页配置落到生效位置', () => {
     expect(map.get('--font-body')).toContain('Roboto')
     // 标题「跟随正文」写的是 var 引用，正文换了标题一起换
     expect(map.get('--font-heading-font')).toBe('var(--font-body)')
-    // 新的圆角档位：large = 8px = 0.5rem（原来一档就到 14px，太大）
-    expect(map.get('--radius')).toBe('0.5rem')
+    // 圆角是自由像素值：8 就写 8px，控件 / 浮层 / 面板四个出口同值
+    expect(map.get('--radius')).toBe('8px')
+    expect(map.get('--radius-control')).toBe('8px')
+    expect(map.get('--radius-open')).toBe('8px')
+    expect(map.get('--radius-panel')).toBe('8px')
   })
 
   it('切暗色会换成暗色那一套变量，而不是继续写亮色', () => {
@@ -83,13 +87,12 @@ describe('预览页配置落到生效位置', () => {
     expect(light.map.get('--background')).not.toBe(dark.map.get('--background'))
   })
 
-  it('旧值会被摘掉：从「大圆角」切回默认档不会留下上一条 --radius', () => {
+  it('旧值会被摘掉：从 16px 切回 4px 不会留下上一条 --radius', () => {
     const { el, map } = fakeRoot()
-    applyThemePreview({ ...baseConfig, radius: 'large' }, false, el)
-    expect(map.has('--radius')).toBe(true)
-    applyThemePreview({ ...baseConfig, radius: 'default' }, false, el)
-    // 新档位里 default 表示「中 6px」，不再是旧的 10px
-    expect(map.get('--radius')).toBe('0.375rem')
+    applyThemePreview({ ...baseConfig, radius: 16 }, false, el)
+    expect(map.get('--radius')).toBe('16px')
+    applyThemePreview({ ...baseConfig, radius: 4 }, false, el)
+    expect(map.get('--radius')).toBe('4px')
   })
 })
 
@@ -139,34 +142,39 @@ describe('预览页的接线（静态检查）', () => {
 
   it('预览样式直接读 --radius，不依赖构建期写死的 rounded-* 工具类', () => {
     const css = readFileSync(path.join(srcRoot, 'assets', 'index.css'), 'utf-8')
-    expect(css).toMatch(/\[data-slot='button'\][\s\S]{0,400}border-radius:[^;]{0,40}var\(--radius/)
-    expect(css).toMatch(/\[data-slot='card'\][\s\S]{0,300}border-radius:[^;]{0,40}var\(--radius/)
+    expect(css).toContain('border-radius: var(--plume-control-radius)')
+    // 滑块给多少就是多少：卡片 / 弹窗 / 浮层不再单独封顶
+    expect(css).not.toContain('min(var(--plume-control-radius)')
   })
 
-  it('按钮 / 输入框 / 下拉用同一个倍率（否则同 size 下圆角不一样）', () => {
+  it('按钮 / 输入框 / 下拉直接读同一档圆角，不再按倍率放大', () => {
     const css = readFileSync(path.join(srcRoot, 'assets', 'index.css'), 'utf-8')
-    const block = css.slice(css.indexOf("[data-slot='button'][data-variant]"), css.indexOf("[data-slot='card'],"))
-    // 用户口径 2026-11-04：主按钮比其它按钮圆 —— 因为漏了 data-variant 就走了默认 2.6×
-    const multipliers = [...block.matchAll(/\*\s*([\d.]+)\)/g)].map((m) => m[1])
-    expect(multipliers.length).toBeGreaterThan(0)
-    expect(new Set(multipliers).size, '控件倍率必须一致：' + multipliers.join('/')).toBe(1)
-    expect(multipliers[0]).toBe('2.6')
+    // 用户口径 2026-12-05：顶部选「小（4px）」时，按钮 / 输入框 / 卡片都应真的是 4px，
+    // 不能再被 2.6 倍放大成 10.4px。真实应用一直是原值，两边必须同义。
+    expect(css).toMatch(/--plume-control-radius:\s*var\(/)
+    expect(css).toContain('border-radius: var(--plume-control-radius)')
+    expect(css).not.toMatch(/border-radius:\s*calc\(var\(--radius/)
   })
 
-  it('圆角档位足够细，且标签里不再出现“默认”', async () => {
-    const { RADIUS_OPTIONS } = await import('../theme/fonts')
-    // 用户口径 2026-11-04：每一档都太圆，要求多分几档
-    expect(RADIUS_OPTIONS.length).toBeGreaterThanOrEqual(5)
-    for (const option of RADIUS_OPTIONS) {
-      expect(option.label).not.toContain('默认')
+  it('真实应用与预览页都把页签和数字框圆角接到同一个 token', () => {
+    const preview = readFileSync(path.join(srcRoot, 'assets', 'index.css'), 'utf-8')
+    const host = readFileSync(path.join(srcRoot, 'styles', 'host.css'), 'utf-8')
+    for (const css of [preview, host]) {
+      expect(css).toContain('[data-slot=\'tabs-list\']')
+      expect(css).toContain('[data-slot=\'checkbox\']')
+      expect(css).toContain('[data-slot=\'decrement\']')
+      expect(css).toContain('[data-slot=\'increment\']')
+      expect(css).toContain('var(--plume-control-radius)')
     }
-    // 第一档是无圆角；所有固定档不超过 12px（再大就都是「很圆」）
-    expect(RADIUS_OPTIONS[0]!.value).toBe('0rem')
-    const maxPx = Math.max(...RADIUS_OPTIONS.map((r) => Number.parseFloat(r.value) * 16))
-    expect(maxPx).toBeLessThanOrEqual(12)
-    // 用户口径 2026-11-04 二次反馈：全圆没有实际场景，已删除
-    expect(RADIUS_OPTIONS.map((r) => r.id)).not.toContain('full')
-    expect(RADIUS_OPTIONS.length).toBe(5)
+  })
+
+  it('圆角是 0–24px 滑块，不再使用固定档位', () => {
+    const bar = readFileSync(path.join(srcRoot, 'theme/ThemeConfigBar.vue'), 'utf-8')
+    expect(bar).toContain('<Slider')
+    expect(bar).toContain('RADIUS_PX_MIN')
+    expect(bar).toContain('RADIUS_PX_MAX')
+    expect(bar).not.toContain('RADIUS_OPTIONS')
+    expect(bar).not.toContain('RadiusPreview')
   })
 
   it('浮层组件案例按组件名逐项列出（不是一张配色表）', () => {
@@ -202,7 +210,10 @@ describe('预览页的接线（静态检查）', () => {
     // 2. 加载 / 禁用 / 图标按钮都有
     expect(app).toMatch(/animate-spin/)
     expect(app).toMatch(/生成中/)
-    expect(readFileSync(path.join(srcRoot, 'theme/cards/BasicsCard.vue'), 'utf-8')).toMatch(/size="icon-sm"/)
+    const basics = readFileSync(path.join(srcRoot, 'theme/cards/BasicsCard.vue'), 'utf-8')
+    expect(basics).not.toMatch(/size="icon-sm"/)
+    expect(basics).toContain('BUTTON_ICON_SIZE_BY_COMPONENT_SIZE[componentConfig.size]')
+    expect(basics).toContain(':size="iconButtonSize"')
     // 3. 用户口径 2026-11-04：两张卡片里的多行文本都删掉（Textarea 自带 resize-none，拖不动）
     for (const card of ['GenerateCard.vue', 'BasicsCard.vue']) {
       expect(readFileSync(path.join(srcRoot, 'theme/cards', card), 'utf-8'), card).not.toContain('Textarea')
@@ -232,14 +243,6 @@ describe('预览页的接线（静态检查）', () => {
     }
   })
 
-  it('圆角预览按真实像素画弧（不是把 100 单位整体缩放）', () => {
-    const svg = readFileSync(path.join(srcRoot, 'theme/RadiusPreview.vue'), 'utf-8')
-    // viewBox 必须跟显示尺寸一致，否则 12px 的弧会缩成不到 1px
-    expect(svg).toMatch(/:viewBox="'0 0 ' \+ box \+ ' ' \+ box"/)
-    // 只看模板里的实际写法，注释里描述旧做法不算
-    expect(svg).not.toMatch(/:viewBox="'0 0 100/)
-  })
-
   it('默认配置没被预览页偷偷改掉', () => {
     expect(DEFAULT_COMPONENT_CONFIG.gap).toBe(8)
     expect(DEFAULT_COMPONENT_CONFIG.arrowVisible).toBe(false)
@@ -253,20 +256,35 @@ describe('预览页的接线（静态检查）', () => {
  * 之前各写各的（Button h-8/9/10、Input 写死 h-9、TabsList 写死 h-9、NumberField 写死 h-9），
  * 全局改尺寸时只有按钮变，其它原地不动。
  *
- * 这里做静态检查：每类控件的三档高度都来自同一张表，不允许再写死单档。
+ * 这里做静态检查：每类控件的五档高度都来自同一张表，不允许再写死单档。
  */
 describe('尺寸档位一致性', () => {
   const read = (rel: string) => readFileSync(path.join(srcRoot, rel), 'utf-8')
 
-  it('Button 的三档高度是 8 / 9 / 10', () => {
+  it('图标按钮的五档尺寸与普通按钮一一对应', () => {
+    expect(BUTTON_ICON_SIZE_BY_COMPONENT_SIZE).toEqual({
+      '2xs': 'icon-2xs',
+      'xs': 'icon-xs',
+      'sm': 'icon-sm',
+      'default': 'icon',
+      'lg': 'icon-lg',
+    })
+  })
+
+  it('Button 的五档高度是 6 / 7 / 8 / 9 / 10', () => {
     const src = read('components/ui/button/index.ts')
+    expect(src).toMatch(/'2xs':\s*'h-6/)
+    expect(src).toMatch(/'xs':\s*'h-7/)
+    expect(src).toMatch(/'icon-xs':\s*'size-7/)
     expect(src).toMatch(/'sm':\s*'h-8/)
     expect(src).toMatch(/'default':\s*'h-9/)
     expect(src).toMatch(/'lg':\s*'h-10/)
   })
 
-  it('数字输入框走 cva 变体，三档与 Button 对齐', () => {
+  it('数字输入框走 cva 变体，五档与 Button 对齐', () => {
     const src = read('components/ui/number-field/index.ts')
+    expect(src).toMatch(/'2xs':\s*'h-6/)
+    expect(src).toMatch(/'xs':\s*'h-7/)
     expect(src).toMatch(/sm:\s*'h-8/)
     expect(src).toMatch(/default:\s*'h-9/)
     expect(src).toMatch(/lg:\s*'h-10/)
@@ -276,11 +294,60 @@ describe('尺寸档位一致性', () => {
     )
   })
 
+  it('极小 / 小档也保持 14px，控件变小后文字不会显得过小', () => {
+    const button = read('components/ui/button/index.ts')
+    expect(button).toMatch(/'2xs':\s*'h-6[^']*text-sm/)
+    expect(button).toMatch(/'xs':\s*'h-7[^']*text-sm/)
+
+    const input = read('components/ui/input/Input.vue')
+    expect(input).toMatch(/'2xs':\s*'h-6[^']*text-sm/)
+    expect(input).toMatch(/'xs':\s*'h-7[^']*text-sm/)
+
+    expect(read('components/ui/select/SelectTrigger.vue')).toMatch(
+      /data-\[size=2xs\]:text-sm/,
+    )
+    expect(read('components/ui/tabs/TabsTrigger.vue')).toMatch(
+      /group-data-\[size=2xs\]\/tabs-list:text-sm/,
+    )
+  })
+
+  it('菜单项 / Slider 也声明 size，菜单项五档高度和字号一起变', () => {
+    const menuSize = read('components/ui/menuItemSize.ts')
+    for (const height of ['min-h-6', 'min-h-7', 'min-h-8', 'min-h-9', 'min-h-10']) {
+      expect(menuSize, height).toContain(height)
+    }
+    expect(menuSize).toContain('text-sm')
+
+    const itemFiles = [
+      'components/ui/select/SelectItem.vue',
+      'components/ui/dropdown-menu/DropdownMenuItem.vue',
+      'components/ui/dropdown-menu/DropdownMenuRadioItem.vue',
+      'components/ui/dropdown-menu/DropdownMenuCheckboxItem.vue',
+      'components/ui/dropdown-menu/DropdownMenuSubTrigger.vue',
+      'components/ui/context-menu/ContextMenuItem.vue',
+      'components/ui/command/CommandItem.vue',
+    ]
+    for (const file of itemFiles) {
+      const source = read(file)
+      expect(source, file).toMatch(/size\?:\s*MenuItemSize/)
+      expect(source, file).toContain('menuItemSizeVariants({ size: props.size })')
+      expect(source, file).toContain(':data-size="props.size"')
+    }
+
+    const slider = read('components/ui/slider/Slider.vue')
+    expect(slider).toMatch(/size\?:\s*'2xs'\s*\|\s*'xs'\s*\|\s*'sm'\s*\|\s*'default'\s*\|\s*'lg'/)
+    expect(slider).toContain('trackSizeClass[props.size]')
+    expect(slider).toContain('thumbSizeClass[props.size]')
+    expect(slider).toContain(':data-size="props.size"')
+  })
+
   it('下拉触发器与页签列表也有 lg 档（不能只到 default）', () => {
     expect(read('components/ui/select/SelectTrigger.vue')).toMatch(/data-\[size=lg\]:h-10/)
     const tabs = read('components/ui/tabs/index.ts')
-    expect(tabs).toMatch(/sm:\s*'group-data-horizontal\/tabs:h-8'/)
-    expect(tabs).toMatch(/lg:\s*'group-data-horizontal\/tabs:h-10'/)
+    expect(tabs).toContain("'sm': 'group-data-horizontal/tabs:h-8")
+    expect(tabs).toContain("'lg': 'group-data-horizontal/tabs:h-10")
+    expect(tabs).toContain("'2xs': 'group-data-horizontal/tabs:h-6")
+    expect(tabs).toContain("'xs': 'group-data-horizontal/tabs:h-7")
   })
 
   it('页签列表不再写死 group-data-horizontal/tabs:h-9', () => {
