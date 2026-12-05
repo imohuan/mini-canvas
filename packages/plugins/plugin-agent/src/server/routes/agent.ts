@@ -396,6 +396,31 @@ export function agentRoutes(
     return c.json({ ok: true, mcpServers: r.value })
   })
 
+  app.put('/api/agent/mcp', async (c) => {
+    const body = await safeJson(c)
+    if (!body) return c.json({ ok: false, error: 'body 不是合法 JSON' }, 400)
+    const kind = String(body.kind ?? 'http')
+    if (kind !== 'stdio' && kind !== 'http' && kind !== 'sse') {
+      return c.json({ ok: false, error: 'kind 只能是 stdio / http / sse' }, 400)
+    }
+    const permission = body.permission
+    const r = await guard(() =>
+      config.updateMcpServer({
+        name: String(body.name ?? ''),
+        kind: kind as 'stdio' | 'http' | 'sse',
+        ...(typeof body.originalName === 'string' && body.originalName.trim() ? { originalName: body.originalName } : {}),
+        ...(typeof body.command === 'string' ? { command: body.command } : {}),
+        ...(Array.isArray(body.args) ? { args: body.args.map(String) } : {}),
+        ...(typeof body.url === 'string' ? { url: body.url } : {}),
+        ...(permission === 'auto' || permission === 'r' || permission === 'rw'
+          ? { permission: permission as 'auto' | 'r' | 'rw' }
+          : {}),
+      }),
+    )
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, mcpServers: r.value })
+  })
+
   app.get('/api/agent/tools', async (c) => c.json({ ok: true, ...(await config.resolvedTools()) }))
 
   /**

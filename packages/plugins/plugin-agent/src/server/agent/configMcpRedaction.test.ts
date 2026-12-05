@@ -84,4 +84,32 @@ describe('MCP 配置回显', () => {
     expect(text).not.toContain('../evil')
     expect((user?.config as { headers?: Record<string, unknown> }).headers).toEqual({ 'x-custom': 'keep' })
   })
+
+  it('updateMcpServer 能改配置和名字，不撞同名', async () => {
+    const svc = new AgentConfigService(dir, { kv: memoryKv() })
+    await svc.addMcpServer({ name: 'one', kind: 'http', url: 'http://127.0.0.1:9001/mcp' })
+    await svc.addMcpServer({ name: 'two', kind: 'http', url: 'http://127.0.0.1:9002/mcp' })
+
+    await expect(
+      svc.updateMcpServer({ name: 'two', originalName: 'one', kind: 'http', url: 'http://127.0.0.1:9003/mcp' }),
+    ).rejects.toThrow(/已有同名/)
+
+    const rows = await svc.updateMcpServer({
+      name: 'one-new',
+      originalName: 'one',
+      kind: 'stdio',
+      command: 'node',
+      args: ['server.js'],
+      permission: 'rw',
+    })
+    expect(rows.find((m) => m.name === 'one')).toBeUndefined()
+    expect(rows.find((m) => m.name === 'one-new')).toMatchObject({
+      permission: 'rw',
+      config: { command: 'node', args: ['server.js'] },
+    })
+    expect(rows.find((m) => m.name === 'two')).toBeDefined()
+    await expect(svc.updateMcpServer({ name: 'nope', kind: 'http', url: 'http://127.0.0.1:9004/mcp' })).rejects.toThrow(
+      /没有名为/,
+    )
+  })
 })

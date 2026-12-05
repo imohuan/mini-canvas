@@ -79,12 +79,17 @@ describe('MCP 页', () => {
 })
 
 describe('Agent 设置页签', () => {
-  it('页签改为 chips（2026-12-05 重构）：不再用 overflow 滚动，且区分全局 / 当前配置两组', () => {
+  it('页签统一使用组件库 Tabs，并区分全局 / 当前配置两组', () => {
     const src = read('../ui/settings/AgentSettingsPage.vue')
-    // 配置切换必须是 chips（点击明确动作），不再是 Select 下拉（用户实测：下拉无法切换）
-    expect(src).toContain('asp-chip-row')
-    expect(src).toContain('pickProfile(p.id)')
-    expect(src).not.toContain('SelectTrigger')
+    // 配置切换与设置分类都走同一个 Tabs 家族，不再手写一组 chip 按钮。
+    expect(src).toContain("useUiComponent('Tabs')")
+    expect(src).toContain("useUiComponent('TabsList')")
+    expect(src).toContain("useUiComponent('TabsTrigger')")
+    expect(src).toContain('pickProfile(String($event))')
+    expect(src).not.toContain('asp-chip-row')
+    // 下拉只用于「当前画布绑定哪套配置」，不能再出现原生 select。
+    expect(src).toContain('pickCanvasProfile')
+    expect(src).not.toMatch(/<select\b/)
     // 全局（项目共享）与当前配置两组页签分开，标签写清楚归属
     expect(src).toContain('全局 · 项目共享')
     expect(src).toContain('当前配置 ·')
@@ -94,6 +99,8 @@ describe('Agent 设置页签', () => {
     expect(src).toContain("{ key: 'models', label: '模型接入'")
     expect(src).toContain("{ key: 'title', label: '标题模型'")
     expect(src).toContain("{ key: 'skills', label: '技能'")
+    // 配置页签带徽章，按钮本身 22px；列表不能再加纵向内边距，否则极小档会变 26px。
+    expect(src).toMatch(/\.asp-profile-list\s*\{[^}]*padding-block:\s*0/)
   })
 })
 
@@ -174,6 +181,14 @@ describe('模型 / MCP 的检测与自定义模型（用户 2026-11-11 续）', 
     expect(mcp).toContain('agent.probeMcpDraft')
     expect(mcp).toContain('检测配置')
     expect(mcp).toContain('不会保存')
+  })
+
+  it('MCP 自建服务能进入编辑二级页，保存走 PUT 更新', () => {
+    expect(mcp).toContain('function openEdit')
+    expect(mcp).toContain('agent.updateMcp')
+    expect(mcp).toContain('originalName')
+    expect(mcp).toContain('编辑 MCP 服务')
+    expect(mcp).toContain('保存')
   })
 
   it('MCP 检测结果挂在对应服务行下面，可折叠，不再堆在页面最底部', () => {

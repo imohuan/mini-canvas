@@ -307,6 +307,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     restoreTemplate: prompts.restoreTemplate,
     removeSkill: skills.removeSkill,
     addMcp: mcp.addMcp,
+    updateMcp: mcp.updateMcp,
     removeMcp: mcp.removeMcp,
     probeMcp: mcp.probeMcp,
     probeMcpDraft: mcp.probeMcpDraft,

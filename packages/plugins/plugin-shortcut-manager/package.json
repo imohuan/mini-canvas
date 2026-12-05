@@ -31,6 +31,7 @@
     "@plume-canvas/canvas-render": "workspace:*",
     "@plume-canvas/kernel": "workspace:*",
     "@vitejs/plugin-vue": "^6.0.6",
+    "lucide-vue-next": "^1.0.0",
     "typescript": "~6.0.2",
     "vite": "^8.0.12",
     "vite-plugin-css-injected-by-js": "^3.5.2",
@@ -40,6 +41,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "lucide-vue-next": "^1.0.0"
   },
   "files": [
     "dist",

@@ -11,6 +11,11 @@ export function createMcpDomain(ctx: AgentServiceContext, deps: AgentServiceDeps
     await deps.refresh()
   }
 
+  async function updateMcp(body: Record<string, unknown>): Promise<void> {
+    await api.updateMcp(body)
+    await deps.refresh()
+  }
+
   async function removeMcp(name: string): Promise<void> {
     await api.removeMcp(name)
     await deps.refresh()
@@ -66,6 +71,7 @@ export function createMcpDomain(ctx: AgentServiceContext, deps: AgentServiceDeps
 
   return {
     addMcp,
+    updateMcp,
     removeMcp,
     probeMcp,
     probeMcpDraft,

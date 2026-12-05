@@ -472,6 +472,8 @@ export interface AgentService {
   createProfile(agentId: string): Promise<void>
   bindCanvasProfile(agentId: string): Promise<void>
   addMcp(body: Record<string, unknown>): Promise<void>
+  /** 编辑一个已有 MCP 服务；originalName 用来支持改名 */
+  updateMcp(body: Record<string, unknown>): Promise<void>
   removeMcp(name: string): Promise<void>
   /** 主动连一次 MCP 并列出可用工具（「检查连接」按钮） */
   probeMcp(names?: string[]): Promise<McpProbeResult>

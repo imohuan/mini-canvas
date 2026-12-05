@@ -156,6 +156,11 @@ export interface AddMcpInput {
   permission?: 'auto' | 'r' | 'rw'
 }
 
+export interface UpdateMcpInput extends AddMcpInput {
+  /** 要更新的现有服务名；改名字时用它找到旧条目 */
+  originalName?: string
+}
+
 /** 一套「模式系统提示词」（全能创作 / 剧本创编 / 用户自建…） */
 export interface PromptPreset {
   /** 稳定 id（内置的两条固定为 general / script） */

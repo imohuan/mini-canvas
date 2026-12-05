@@ -457,6 +457,10 @@ export class AgentApi {
     return this.json('/api/agent/mcp', { method: 'POST', body: JSON.stringify(body) })
   }
 
+  updateMcp(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/mcp', { method: 'PUT', body: JSON.stringify(body) })
+  }
+
   removeMcp(name: string): Promise<Record<string, unknown>> {
     return this.json('/api/agent/mcp', { method: 'DELETE', body: JSON.stringify({ name }) })
   }

@@ -38,6 +38,7 @@ import {
   walk,
   writeSystemConfig,
 } from './configTools.js'
+import { createDirectoryLink } from './directoryLink.js'
 
 /**
  * 共享技能名必须是**单个普通目录名**。
@@ -806,7 +807,7 @@ export class AgentConfigBase {
         await fs.rm(linkPath, { force: true })
       }
     }
-    await fs.symlink(wanted, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
+    await createDirectoryLink(target, linkPath)
   }
 
   /** 把旧版 SKILL.md + link.json 指路目录迁移成目录联接 */

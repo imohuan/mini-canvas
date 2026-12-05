@@ -39,6 +39,7 @@ import type {
   AgentProviderView,
   AgentModelProbe,
   UpsertModelInput,
+  UpdateMcpInput,
 } from './configTypes.js'
 import {
   assertHttpUrl,
@@ -766,6 +767,12 @@ export class AgentConfigService extends AgentConfigBase {
     return this.mcpServers()
   }
 
+  async updateMcpServer(input: UpdateMcpInput): Promise<AgentMcpView[]> {
+    await this.ensureInit()
+    await this.withConfigLock(() => this.writeUpdateMcpServer(input))
+    return this.mcpServers()
+  }
+
   /** addMcpServer 的落盘部分（调用方已持配置写锁） */
   private async writeAddMcpServer(input: AddMcpInput): Promise<void> {
     const entry = this.buildMcpEntry(input)
@@ -775,6 +782,26 @@ export class AgentConfigService extends AgentConfigBase {
     const cfg = await loadSystemConfig(this.sdkRoot, this.getAgentId())
     const existing = cfg.tools?.mcpServers ?? []
     const next = [...existing.filter((e) => e.name !== name), entry]
+    await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } }, this.getAgentId())
+  }
+
+  private async writeUpdateMcpServer(input: UpdateMcpInput): Promise<void> {
+    const targetName = (input.originalName ?? input.name).trim()
+    const cfg = await loadSystemConfig(this.sdkRoot, this.getAgentId())
+    const existing = cfg.tools?.mcpServers ?? []
+    const current = existing.find((e) => e.name === targetName)
+    if (!current) throw new Error('没有名为「' + targetName + '」的 MCP 服务')
+    // 保留名始终保护：即使这台服务暂时关闭内置 MCP，也不能让旧条目被编辑/改名。
+    if (targetName === this.BUILTIN_CANVAS_MCP) {
+      throw new Error('「' + this.BUILTIN_CANVAS_MCP + '」是自带画布 MCP，不能修改')
+    }
+    const entry = this.buildMcpEntry(input)
+    resolveMCPServer(entry as never)
+    const conflicting = existing.some(
+      (e) => e.name === entry.name && e.name !== targetName,
+    )
+    if (conflicting) throw new Error('已有同名 MCP 服务：' + entry.name)
+    const next = existing.map((e) => (e.name === targetName ? entry : e))
     await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } }, this.getAgentId())
   }
 
@@ -1060,4 +1087,5 @@ export type {
   AgentSkillView,
   PromptPreset,
   UpsertModelInput,
+  UpdateMcpInput,
 } from './configTypes.js'
