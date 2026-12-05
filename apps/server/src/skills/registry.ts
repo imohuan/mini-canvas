@@ -8,7 +8,7 @@
  */
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { SkillRegistryEntry } from './installer.js'
+import { isSafeSkillKey, type SkillRegistryEntry } from './installer.js'
 
 /** 内置种子：计划里定的两条 */
 export const BUILTIN_SKILLS: Record<string, SkillRegistryEntry> = {
@@ -60,6 +60,25 @@ export interface SkillsRegistryOptions {
   log?: (message: string, extra?: unknown) => void
   /** 离线：只读缓存，不联网（测试 / 无网部署） */
   offline?: boolean
+}
+
+/**
+ * 远程清单地址只允许 http / https。
+ *
+ * 这里不做“只许 GitHub”的限制：作者清单可以放在自己的静态站或对象存储。
+ * 但必须挡住 `file:`、`javascript:`、带账号密码的 URL 这类会被当成别的东西执行的输入。
+ */
+export function isSafeRegistryUrl(raw: string): boolean {
+  const value = raw.trim()
+  if (!value || value.length > 2048) return false
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+    if (url.username || url.password) return false
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** 校验一条清单项（宁可跳过一条坏数据，也不要整份清单作废） */
@@ -121,7 +140,9 @@ function parseEntry(raw: unknown): SkillRegistryEntry | undefined {
 export class SkillsRegistry {
   private state: RegistryState
   private readonly cacheFile: string
-  private readonly url: string
+  private url: string
+  /** true = URL 来自显式配置（包括用户清空为空串），不要再回落到缓存里的旧 URL */
+  private urlWasSet: boolean
   private readonly timeoutMs: number
   private readonly fetchImpl: typeof fetch
   private readonly log: (message: string, extra?: unknown) => void
@@ -130,6 +151,7 @@ export class SkillsRegistry {
   constructor(opts: SkillsRegistryOptions) {
     this.cacheFile = path.resolve(opts.cacheFile)
     this.url = (opts.url ?? '').trim()
+    this.urlWasSet = opts.url !== undefined
     this.timeoutMs = opts.timeoutMs ?? 15_000
     this.fetchImpl = opts.fetchImpl ?? fetch
     this.log = opts.log ?? ((m, extra) => console.log('[skills-registry] ' + m, extra ?? ''))
@@ -147,6 +169,22 @@ export class SkillsRegistry {
     return this.state.skills[key]
   }
 
+  /** 设置远程清单地址；空串表示只用内置种子。 */
+  setUrl(url: string): void {
+    const next = url.trim()
+    this.url = next
+    this.urlWasSet = true
+    const nextState: RegistryState = {
+      ...this.state,
+      url: next,
+      fromCache: false,
+      ...(next ? {} : { skills: { ...BUILTIN_SKILLS } }),
+    }
+    delete nextState.error
+    if (!next) delete nextState.checkedAt
+    this.state = nextState
+  }
+
   /** 启动时读缓存（不联网；第一次也很快） */
   async loadCache(): Promise<void> {
     const raw = await fs.readFile(this.cacheFile, 'utf8').catch(() => '')
@@ -159,12 +197,12 @@ export class SkillsRegistry {
       }
       const merged: Record<string, SkillRegistryEntry> = { ...BUILTIN_SKILLS }
       for (const [key, value] of Object.entries(parsed.skills ?? {})) {
-        if (!/^[a-z0-9._-]{1,64}$/.test(key) || key.includes('..')) continue
+        if (!isSafeSkillKey(key)) continue
         const entry = parseEntry(value)
         if (entry) merged[key] = entry
       }
       this.state = {
-        url: this.url || parsed.url || '',
+        url: this.urlWasSet ? this.url : parsed.url || '',
         ...(typeof parsed.checkedAt === 'number' ? { checkedAt: parsed.checkedAt } : {}),
         fromCache: true,
         skills: merged,
@@ -194,7 +232,7 @@ export class SkillsRegistry {
       const body = (await res.json()) as { skills?: Record<string, unknown> }
       const merged: Record<string, SkillRegistryEntry> = { ...BUILTIN_SKILLS }
       for (const [key, value] of Object.entries(body.skills ?? {})) {
-        if (!/^[a-z0-9._-]{1,64}$/.test(key) || key.includes('..')) continue
+        if (!isSafeSkillKey(key)) continue
         const entry = parseEntry(value)
         if (entry) merged[key] = entry
       }

@@ -24,6 +24,23 @@ import type { McpToolDef } from '../serverFramework/mcp.js'
 import type { CanvasDocResolver } from '../mcp/server.js'
 import type { ProviderReadonlyView } from '../mcp/server.js'
 
+type SkillsPort = NonNullable<Parameters<typeof createCanvasMcpServer>[9]>
+
+/**
+ * 把本次 MCP 请求的 Agent 身份绑到技能安装口上。
+ *
+ * 内置画布 MCP 的配置里会写 `x-agent-id`；请求进来时按这个头取身份。
+ * 没有头（老配置 / 外部客户端）就保持旧行为：挂到宿主当前 Agent。
+ */
+export function skillsForAgent(skills: SkillsPort | undefined, agentId?: string): SkillsPort | undefined {
+  const id = (agentId ?? '').trim()
+  if (!skills || !id) return skills
+  return {
+    ...skills,
+    ensure: (ref, opts) => skills.ensure(ref, { ...opts, agentId: id }),
+  }
+}
+
 /**
  * @param pluginTools 取「当前插件注册的 MCP 工具」的函数。
  *   为什么传函数而不是数组：MCP server 是**每请求新建**的（stateless），
@@ -50,6 +67,7 @@ export function mcpRoutes(
   const app = new Hono()
   app.all('/mcp', async (c) => {
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+    const requestSkills = skillsForAgent(skills, c.req.header('x-agent-id'))
     const server = createCanvasMcpServer(
       doc,
       registry,
@@ -60,7 +78,7 @@ export function mcpRoutes(
       dataRoot,
       agentFilesDir,
       providerView,
-      skills,
+      requestSkills,
     )
     await server.connect(transport)
     const response = await transport.handleRequest(c.req.raw)

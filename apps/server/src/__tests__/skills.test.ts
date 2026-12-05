@@ -13,8 +13,16 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { SkillsInstaller, githubTarballUrl, isSafeSkillKey, parseSkillFrontmatter, recipeOf, planFromRef } from '../skills/installer'
-import { SkillsRegistry, BUILTIN_SKILLS, extractSkillMarks, stripSkillMarks } from '../skills/registry'
+import {
+  SkillsInstaller,
+  githubTarballUrl,
+  isSafeSkillKey,
+  parseSkillFrontmatter,
+  parseNpxSkillCommand,
+  recipeOf,
+  planFromRef,
+} from '../skills/installer'
+import { SkillsRegistry, BUILTIN_SKILLS, extractSkillMarks, isSafeRegistryUrl, stripSkillMarks } from '../skills/registry'
 import { dedupeTasks, readBootstrapTasks, removeBootstrapTasks, upsertBootstrapTask, type AgentSkillBootstrapTask } from '../skills/bootstrap'
 import { skillRefsOfAction, skillHintOf } from '../skills/refs'
 import type { ActionDef, Provider } from '../providers/types'
@@ -66,6 +74,8 @@ function installerWith(tarball: Uint8Array, opts: { maxFiles?: number } = {}) {
 describe('技能 key 与 URL', () => {
   it('只接受白名单 key，拒绝路径穿越', () => {
     expect(isSafeSkillKey('seedance-2.0')).toBe(true)
+    expect(isSafeSkillKey('.meta')).toBe(false)
+    expect(isSafeSkillKey('.backup')).toBe(false)
     expect(isSafeSkillKey('../evil')).toBe(false)
     expect(isSafeSkillKey('a/b')).toBe(false)
     expect(isSafeSkillKey('..')).toBe(false)
@@ -78,6 +88,13 @@ describe('技能 key 与 URL', () => {
     )
     expect(() => githubTarballUrl('https://evil.com/x')).toThrow()
     expect(() => githubTarballUrl('a/b/c')).toThrow()
+  })
+
+  it('远程清单地址只允许 http / https', () => {
+    expect(isSafeRegistryUrl('https://example.com/skills.json')).toBe(true)
+    expect(isSafeRegistryUrl('http://127.0.0.1:8080/skills.json')).toBe(true)
+    expect(isSafeRegistryUrl('file:///etc/passwd')).toBe(false)
+    expect(isSafeRegistryUrl('https://user:pass@example.com/x')).toBe(false)
   })
 })
 
@@ -256,6 +273,38 @@ describe('清单', () => {
     expect(await fs.readFile(cacheFile, 'utf8')).toContain('custom')
   })
 
+  it('清空 URL 后不会从缓存把旧地址捡回来', async () => {
+    const cacheFile = path.join(skillsDir, '.registry.json')
+    await fs.mkdir(skillsDir, { recursive: true })
+    await fs.writeFile(cacheFile, JSON.stringify({ schemaVersion: 1, url: 'http://old', skills: {} }))
+    const reg = new SkillsRegistry({ cacheFile })
+    reg.setUrl('')
+    await reg.loadCache()
+    expect(reg.get().url).toBe('')
+  })
+
+  it('清单忽略内部目录和其它非法 key', async () => {
+    const reg = new SkillsRegistry({
+      cacheFile: path.join(skillsDir, '.registry.json'),
+      url: 'http://x',
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            skills: {
+              '.meta': { source: { kind: 'git', repo: 'a/meta' } },
+              '.backup': { source: { kind: 'git', repo: 'a/backup' } },
+              ok: { source: { kind: 'git', repo: 'a/ok' } },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch,
+    })
+    await reg.refresh()
+    expect(reg.lookup('.meta')).toBeUndefined()
+    expect(reg.lookup('.backup')).toBeUndefined()
+    expect(reg.lookup('ok')?.source).toMatchObject({ repo: 'a/ok' })
+  })
+
   it('frontmatter 解析', () => {
     expect(parseSkillFrontmatter('---\nname: a\ndescription: "b c"\n---\n')).toEqual({ name: 'a', description: 'b c' })
   })
@@ -292,6 +341,18 @@ describe('启动任务', () => {
       { id: 'b', owner: 'q', ref: { key: 'x' } },
     ]
     expect(dedupeTasks(tasks)).toHaveLength(1)
+  })
+
+  it('并发登记不会互相覆盖', async () => {
+    const kv = memKv()
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        upsertBootstrapTask(kv, { id: 'p/' + i, owner: 'p', ref: { key: 'skill-' + i } }),
+      ),
+    )
+    const list = await readBootstrapTasks(kv)
+    expect(list).toHaveLength(20)
+    expect(new Set(list.map((t) => t.id)).size).toBe(20)
   })
 })
 
@@ -335,11 +396,44 @@ describe('Provider 技能引用', () => {
     expect(extractSkillMarks('[skill:a] [skill:a] [skill:b]')).toEqual(['a', 'b'])
   })
 
+  it('platform skillRefs 在 action / 参数都没写时生效', () => {
+    const platform: Provider = {
+      ...provider,
+      description: '平台说明 [skill:from-platform-desc]',
+      skillRefs: [{ key: 'platform-structured' }],
+    }
+    expect(skillRefsOfAction({ id: 'p:e', title: 'E' }, platform)).toEqual([
+      { key: 'platform-structured' },
+    ])
+  })
+
   it('github 引用能生成安装计划', () => {
     const plan = planFromRef({ github: { repo: 'a/b', subdir: 'skills/x' } }, () => undefined)
     expect(plan.key).toBe('b')
     expect(plan.entry.source).toMatchObject({ repo: 'a/b', layout: { mode: 'subdir', root: 'skills/x' } })
     expect(recipeOf(plan.entry)).toContain('subdir')
+  })
+
+  it('npx 引用只解析固定的 skills add 命令', () => {
+    expect(parseNpxSkillCommand('npx -y skills add Emily2040/seedance-2.0')).toEqual({
+      kind: 'git',
+      source: 'Emily2040/seedance-2.0',
+    })
+    expect(parseNpxSkillCommand('npx skills@1.10.0 add @scope/skill --copy')).toEqual({
+      kind: 'npm',
+      source: '@scope/skill',
+    })
+    expect(parseNpxSkillCommand('npx -y skills add https://github.com/a/b')).toEqual({
+      kind: 'git',
+      source: 'a/b',
+    })
+    expect(() => parseNpxSkillCommand('npx -y skills add a/b && rm -rf /')).toThrow()
+    expect(() => parseNpxSkillCommand('npx -y skills add a/b | cat')).toThrow()
+    expect(() => parseNpxSkillCommand('npx -y skills add a/b --unknown')).toThrow()
+
+    const plan = planFromRef({ npx: 'npx -y skills add Emily2040/seedance-2.0' }, () => undefined)
+    expect(plan.key).toBe('seedance-2.0')
+    expect(plan.entry.source).toMatchObject({ kind: 'git', repo: 'Emily2040/seedance-2.0' })
   })
 })
 

@@ -75,6 +75,39 @@ describe('共享技能挂载', () => {
   it('共享库里没有的 / 非法名字，明确报错（不建半截目录）', async () => {
     await expect(svc.linkSharedSkill('nope')).rejects.toThrow(/共享库里没有/)
     await expect(svc.linkSharedSkill('../evil')).rejects.toThrow(/不合法/)
+    await expect(svc.linkSharedSkill('.')).rejects.toThrow(/不合法/)
+    await expect(svc.linkSharedSkill('..')).rejects.toThrow(/不合法/)
+  })
+
+  /**
+   * ★ 删除共享技能不能越界。
+   *
+   * 旧正则放过 `.` / `..`：`removeSharedSkill('..')` 会从数据根递归删除。
+   * 这里放一份哨兵文件，确认所有非法名字都被挡住、磁盘一个字节都没动。
+   */
+  it('★ 删除共享技能拒绝 . / .. / 分隔符 / 绝对路径，磁盘不变', async () => {
+    const sentinel = path.join(dir, 'SENTINEL.txt')
+    await fs.writeFile(sentinel, 'keep me', 'utf8')
+    const before = (await fs.readdir(dir)).sort()
+
+    for (const bad of ['.', '..', '../evil', 'a/b', 'a\\b', path.resolve(dir, 'outside'), '.hidden', 'con']) {
+      await expect(svc.removeSharedSkill(bad), bad).rejects.toThrow(/不合法/)
+    }
+
+    expect(await fs.readFile(sentinel, 'utf8')).toBe('keep me')
+    expect((await fs.readdir(dir)).sort()).toEqual(before)
+  })
+
+  it('按请求身份挂到指定 Agent：不跟设置页当前配置走', async () => {
+    await seedShared('seedance-2.0')
+    // 当前编辑面是 canvas-agent；请求来自 writer
+    await svc.linkSharedSkillForAgent('seedance-2.0', 'writer')
+
+    const skillDir = (agentId: string) =>
+      path.join(dir, 'agent', 'plume-canvas', 'agents', agentId, 'agent_state', 'skills', 'seedance-2_0')
+    await expect(fs.access(skillDir('writer'))).resolves.toBeUndefined()
+    await expect(fs.access(skillDir('canvas-agent'))).rejects.toThrow()
+    await expect(svc.linkSharedSkillForAgent('seedance-2.0', '../evil')).rejects.toThrow(/Agent 配置名不合法/)
   })
 
   it('不同 Agent 各自挂一份指路文件，互不影响；卸一个不动共享库', async () => {

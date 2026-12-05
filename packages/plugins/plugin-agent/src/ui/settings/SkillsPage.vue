@@ -22,6 +22,7 @@ const agent = useAgent()
 const s = agent.state
 const feedback = useCanvasContextOrRender().ctx.tryGet<FeedbackService>('feedback')
 const dir = ref('')
+const registryUrl = ref('')
 const busy = ref(false)
 
 onMounted(async () => {
@@ -34,6 +35,7 @@ onMounted(async () => {
     agent.loadSkillBootstrap(),
     agent.loadSkillRefs(),
   ])
+  registryUrl.value = s.skillRegistry?.url ?? ''
 })
 
 /** 把共享库里的一个技能挂到当前 Agent（只写指路文件，真实内容仍只有一份） */
@@ -99,6 +101,20 @@ async function refreshRegistry(): Promise<void> {
   busy.value = true
   try {
     await agent.refreshSkillRegistry()
+    registryUrl.value = s.skillRegistry?.url ?? registryUrl.value
+  } catch (err) {
+    s.error = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 保存清单地址，保存成功后服务端会立即刷新一次 */
+async function saveRegistryUrl(): Promise<void> {
+  busy.value = true
+  try {
+    await agent.saveSkillRegistryUrl(registryUrl.value.trim())
+    registryUrl.value = s.skillRegistry?.url ?? registryUrl.value.trim()
   } catch (err) {
     s.error = err instanceof Error ? err.message : String(err)
   } finally {
@@ -111,6 +127,18 @@ async function removeBootstrap(id: string, owner: string): Promise<void> {
   busy.value = true
   try {
     await agent.removeSkillBootstrap(id, owner)
+  } catch (err) {
+    s.error = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 重跑一条启动任务：装完会挂到当前 Agent，失败原因会留在任务上 */
+async function runBootstrap(id: string, owner: string): Promise<void> {
+  busy.value = true
+  try {
+    await agent.runSkillBootstrap(id, owner)
   } catch (err) {
     s.error = err instanceof Error ? err.message : String(err)
   } finally {
@@ -141,10 +169,20 @@ function timeText(ms: number | null | undefined): string {
         <span class="ap-tag">{{ s.skillRegistry?.count ?? 0 }} 条</span>
         <span class="ap-tag">{{ s.skillRegistry?.fromCache ? '使用缓存' : '已是最新' }}</span>
         <span class="ap-tag">{{ timeText(s.skillRegistry?.checkedAt) }}</span>
+      </ShadcnSettingsRow>
+      <div class="ap-registry-form">
+        <Input
+          v-model="registryUrl"
+          aria-label="技能清单地址"
+          placeholder="https://example.com/skills-registry.json"
+        />
+        <Button variant="outline" size="sm" type="button" :disabled="busy" @click="saveRegistryUrl">
+          保存并刷新
+        </Button>
         <Button variant="outline" size="sm" type="button" :disabled="busy" @click="refreshRegistry">
           刷新
         </Button>
-      </ShadcnSettingsRow>
+      </div>
       <p v-if="s.skillRegistry?.error" class="ap-hint">上次刷新失败：{{ s.skillRegistry.error }}</p>
     </ShadcnSettingsSection>
 
@@ -157,8 +195,27 @@ function timeText(ms: number | null | undefined): string {
         v-for="t in s.skillBootstrap"
         :key="t.owner + '/' + t.id"
         :label="t.id"
-        :description="'来源：' + t.owner + ' · ' + (t.optional === false ? '失败会拦启动' : '失败不拦启动')"
+        :description="
+          '来源：' + t.owner +
+          ' · ' + (t.optional === false ? '失败会拦启动' : '失败不拦启动') +
+          (t.lastState === 'ready'
+            ? ' · 已装'
+            : t.lastState === 'failed'
+              ? ' · 失败：' + (t.lastError || '未知原因')
+              : ' · 还没运行') +
+          (t.lastAttemptAt ? ' · ' + timeText(t.lastAttemptAt) : '')
+        "
       >
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          :disabled="busy"
+          :aria-label="'重跑启动任务 ' + t.id"
+          @click="runBootstrap(t.id, t.owner)"
+        >
+          {{ t.lastState === 'failed' ? '重试' : '立即安装' }}
+        </Button>
         <Button
           variant="destructive"
           size="sm"
@@ -302,4 +359,6 @@ function timeText(ms: number | null | undefined): string {
 <style scoped>
 .ap-skill-form { padding: 10px 0; }
 .ap-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ap-registry-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; }
+.ap-registry-form :deep(input) { min-width: 220px; flex: 1; }
 </style>

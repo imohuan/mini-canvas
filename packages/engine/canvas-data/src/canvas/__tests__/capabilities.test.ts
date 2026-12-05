@@ -49,6 +49,37 @@ async function boot(plugins: PluginModule[]): Promise<{
 
 const mk = (name: string, apply: (c: PluginScope) => void): PluginModule => ({ name, apply })
 
+describe('ctx.agent.skillBootstrap（插件注册启动任务）', () => {
+  it('登记时补 owner，插件卸载时只删自己那条', async () => {
+    const ctx = new Context()
+    const seen: string[] = []
+    ctx.inject('agentSkillBootstrap', {
+      async list() {
+        return []
+      },
+      async upsert(task: { owner: string; id: string }) {
+        seen.push('upsert:' + task.owner + '/' + task.id)
+        return [task]
+      },
+      async remove(owner: string, id?: string) {
+        seen.push('remove:' + owner + '/' + (id ?? '*'))
+        return []
+      },
+    })
+    ctx.plugin(
+      mk('demo', (c) => {
+        c.agent.skillBootstrap({ id: 'seed', ref: { key: 'seedance-2.0' } })
+      }),
+    )
+    await ctx.start()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(seen).toContain('upsert:demo/seed')
+    await ctx.stopAsync()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(seen).toContain('remove:demo/seed')
+  })
+})
+
 describe('插件 ctx 能力段收口（ctx.nodes/theme/commands/slots）', () => {
   it('ctx.nodes.register 一次注册节点(数据+展示)，setup 期间可用', async () => {
     const { nodeStore, nodeRegistry } = await boot([

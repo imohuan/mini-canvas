@@ -2,7 +2,8 @@
  * skillsRefs —— 从 Provider 声明里聚合「这个模型要用哪些技能」。
  *
  * 优先级（与计划一致）：
- *   action.skillRefs → action.description 的 [skill:key] 标记 → fields[].description 的标记 → provider.description 的标记
+ *   action.skillRefs → action.description 的 [skill:key] 标记 → fields[].description 的标记
+ *   → provider.skillRefs → provider.description 的标记
  *
  * 只认 [skill:key] 这一种轻量写法；GitHub / npx 必须用结构化字段。
  * 返回的 description 已把标记去掉（界面不显示 `[skill:...]`）。
@@ -32,6 +33,8 @@ export function skillRefsOfAction(action: ActionDef, provider?: Provider): Skill
   for (const field of action.fields ?? []) {
     for (const key of extractSkillMarks(field.description)) push({ key })
   }
+  if (out.length) return out
+  for (const ref of provider?.skillRefs ?? []) push(ref)
   if (out.length) return out
   for (const key of extractSkillMarks(provider?.description)) push({ key })
   return out

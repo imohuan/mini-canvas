@@ -10,8 +10,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createSkillsHost } from '../skills/host'
-import { readBootstrapTasks } from '../skills/bootstrap'
+import { createSkillsHost, SKILL_REGISTRY_URL_KEY } from '../skills/host'
+import { readBootstrapTasks, upsertBootstrapTask } from '../skills/bootstrap'
+import { recipeOf } from '../skills/installer'
+import { BUILTIN_SKILLS } from '../skills/registry'
 import type { Provider } from '../providers/types'
 
 let root = ''
@@ -34,8 +36,17 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true }).catch(() => undefined)
 })
 
-function hostWith(providers: Provider[] = []) {
-  return createSkillsHost({ dataDir: root, kv, providers: () => providers, log: () => undefined })
+function hostWith(
+  providers: Provider[] = [],
+  extra: Partial<Parameters<typeof createSkillsHost>[0]> = {},
+) {
+  return createSkillsHost({
+    dataDir: root,
+    kv,
+    providers: () => providers,
+    log: () => undefined,
+    ...extra,
+  })
 }
 
 describe('技能宿主', () => {
@@ -94,6 +105,41 @@ describe('技能宿主', () => {
     expect(body.count).toBeGreaterThanOrEqual(2)
   })
 
+  it('保存清单 URL 并持久化，启动时能读回来', async () => {
+    const host = hostWith()
+    const url = 'https://example.com/skills-registry.json'
+    const res = await host.routes.request('/api/agent/skills/registry', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url, refresh: false }),
+    })
+    const body = (await res.json()) as { ok: boolean; url: string }
+    expect(body.ok).toBe(true)
+    expect(body.url).toBe(url)
+    expect(await kv.get('config', SKILL_REGISTRY_URL_KEY)).toBe(url)
+
+    const restarted = createSkillsHost({
+      dataDir: root,
+      kv,
+      providers: () => [],
+      offline: true,
+      log: () => undefined,
+    })
+    await restarted.bootstrap()
+    expect(restarted.registry.get().url).toBe(url)
+  })
+
+  it('非法清单 URL 返回 400，不覆盖原设置', async () => {
+    const host = hostWith()
+    const res = await host.routes.request('/api/agent/skills/registry', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'file:///tmp/skills.json', refresh: false }),
+    })
+    expect(res.status).toBe(400)
+    expect(await kv.get('config', SKILL_REGISTRY_URL_KEY)).toBeUndefined()
+  })
+
   it('安装接口对未知 key 返回失败而不是崩', async () => {
     const host = hostWith()
     const res = await host.routes.request('/api/agent/skills/install', {
@@ -105,6 +151,127 @@ describe('技能宿主', () => {
     expect(body.ok).toBe(false)
     expect(body.status.state).toBe('failed')
     expect(body.status.error).toContain('清单里没有')
+  })
+
+  it('status 同时给出缺失技能和失败记录', async () => {
+    const brokenDir = path.join(root, 'skills', 'broken')
+    await fs.mkdir(brokenDir, { recursive: true })
+    await fs.mkdir(path.join(root, 'skills', '.meta'), { recursive: true })
+    await fs.writeFile(
+      path.join(root, 'skills', '.meta', 'broken.json'),
+      JSON.stringify({ key: 'broken', state: 'failed', recipe: 'git:x/y@main#', error: '下载失败' }),
+    )
+
+    const rows = await hostWith().port.status()
+    expect(rows.find((r) => r.key === 'broken')).toMatchObject({ state: 'failed', error: '下载失败' })
+    expect(rows.find((r) => r.key === 'seedance-2.0')).toMatchObject({ state: 'missing' })
+  })
+
+  it('按需安装已就绪后挂到当前 Agent，并回报 linkedToAgent', async () => {
+    const skillDir = path.join(root, 'skills', 'seedance-2.0')
+    await fs.mkdir(skillDir, { recursive: true })
+    await fs.writeFile(path.join(skillDir, 'SKILL.md'), '---\nname: seedance-2.0\n---\n')
+    await fs.mkdir(path.join(root, 'skills', '.meta'), { recursive: true })
+    await fs.writeFile(
+      path.join(root, 'skills', '.meta', 'seedance-2.0.json'),
+      JSON.stringify({
+        key: 'seedance-2.0',
+        state: 'ready',
+        recipe: recipeOf(BUILTIN_SKILLS['seedance-2.0']!),
+        source: 'git:Emily2040/seedance-2.0@main',
+      }),
+    )
+
+    const linked: string[] = []
+    const host = hostWith([], {
+      linkToAgent: async (key) => {
+        linked.push(key)
+      },
+    })
+    const status = await host.port.ensure({ key: 'seedance-2.0' }, { link: true })
+    expect(status).toMatchObject({ key: 'seedance-2.0', state: 'ready', linkedToAgent: true })
+    expect(linked).toEqual(['seedance-2.0'])
+  })
+
+  it('启动任务装完后挂到当前 Agent，并记下执行结果', async () => {
+    const skillDir = path.join(root, 'skills', 'seedance-2.0')
+    await fs.mkdir(skillDir, { recursive: true })
+    await fs.writeFile(path.join(skillDir, 'SKILL.md'), '---\nname: seedance-2.0\n---\n')
+    await fs.mkdir(path.join(root, 'skills', '.meta'), { recursive: true })
+    await fs.writeFile(
+      path.join(root, 'skills', '.meta', 'seedance-2.0.json'),
+      JSON.stringify({
+        key: 'seedance-2.0',
+        state: 'ready',
+        recipe: recipeOf(BUILTIN_SKILLS['seedance-2.0']!),
+        source: 'git:Emily2040/seedance-2.0@main',
+      }),
+    )
+    await upsertBootstrapTask(kv, {
+      id: 'agent/builtin/seedance-2.0',
+      owner: 'agent',
+      ref: { key: 'seedance-2.0' },
+    })
+
+    const linked: string[] = []
+    const host = hostWith([], {
+      offline: true,
+      linkToAgent: async (key) => {
+        linked.push(key)
+      },
+    })
+    await host.bootstrap()
+
+    expect(linked).toEqual(['seedance-2.0'])
+    const task = (await readBootstrapTasks(kv)).find((t) => t.id === 'agent/builtin/seedance-2.0')
+    expect(task).toMatchObject({ lastState: 'ready' })
+    expect(task?.lastError).toBeUndefined()
+  })
+
+  it('启动任务失败时把原因写进任务和状态列表', async () => {
+    await upsertBootstrapTask(kv, {
+      id: 'plugin-x/missing',
+      owner: 'plugin-x',
+      ref: { key: 'no-such-skill' },
+    })
+    const host = hostWith([], { offline: true })
+    await host.bootstrap()
+
+    const task = (await readBootstrapTasks(kv)).find((t) => t.id === 'plugin-x/missing')
+    expect(task?.lastState).toBe('failed')
+    expect(task?.lastError).toContain('清单里没有')
+    expect((await host.port.status()).find((s) => s.key === 'no-such-skill')).toMatchObject({
+      state: 'failed',
+    })
+  })
+
+  it('★ 内置种子装完后也挂到当前 Agent', async () => {
+    for (const key of Object.keys(BUILTIN_SKILLS)) {
+      const skillDir = path.join(root, 'skills', key)
+      await fs.mkdir(skillDir, { recursive: true })
+      await fs.writeFile(path.join(skillDir, 'SKILL.md'), '---\nname: ' + key + '\n---\n')
+    }
+    await fs.mkdir(path.join(root, 'skills', '.meta'), { recursive: true })
+    for (const [key, entry] of Object.entries(BUILTIN_SKILLS)) {
+      await fs.writeFile(
+        path.join(root, 'skills', '.meta', key + '.json'),
+        JSON.stringify({ key, state: 'ready', recipe: recipeOf(entry), source: 'test' }),
+      )
+    }
+
+    const linked: string[] = []
+    const host = hostWith([], {
+      linkToAgent: async (key) => {
+        linked.push(key)
+      },
+    })
+    await host.bootstrap()
+    // seedBuiltins 在 bootstrap 里是后台任务：等它跑完
+    const deadline = Date.now() + 3000
+    while (linked.length < 2 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    expect(linked.sort()).toEqual(['awesome-seedance', 'seedance-2.0'])
   })
 })
 

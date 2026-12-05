@@ -102,8 +102,25 @@ export interface AgentSkillLibraryPort {
       installedAt?: number
     }>
   >
+  /** 全部状态：已装 + 失败记录 + 清单里还没装的 key */
+  status(): Promise<
+    Array<{
+      key: string
+      title?: string
+      description?: string
+      state: string
+      dir?: string
+      source?: string
+      error?: string
+      installedAt?: number
+      linkedToAgent?: boolean
+    }>
+  >
   read(key: string): Promise<string | undefined>
-  ensure(ref: unknown, opts?: { force?: boolean }): Promise<{ key: string; state: string; dir?: string; error?: string }>
+  ensure(
+    ref: unknown,
+    opts?: { force?: boolean; link?: boolean },
+  ): Promise<{ key: string; state: string; dir?: string; error?: string; linkedToAgent?: boolean }>
   dirOf(key: string): string
 }
 

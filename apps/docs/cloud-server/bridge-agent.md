@@ -188,7 +188,7 @@ export class MyAgentApi {
 | `/api/agent/canvases/:id/sessions/…` | 会话：列表/新建/发送（SSE 流式）/队列/目标 |
 | `/api/agent/models`、`/models/default`、`/models/vision`、`/models/bulk` | 模型渠道管理（密钥掩码回显，明文不回传） |
 | `/api/agent/skills/`、`/skills/sources`、`/skills/import` | 技能扫描与导入 |
-| `/api/agent/skills/registry`、`/registry/refresh`、`/skills/install`、`/skills/status`、`/skills/bootstrap` | 技能清单、按 key 安装、启动任务 |
+| `/api/agent/skills/registry`（GET/PUT）、`/registry/refresh`、`/skills/install`、`/skills/status`、`/skills/bootstrap` | 技能清单、保存清单地址、按 key 安装、启动任务 |
 | `/api/skills/refs` | 模型声明的技能引用（按平台 / 模型分组） |
 | `/api/agent/mcp`、`/mcp/probe` | MCP 服务配置与主动探测（连没连上、拿到哪些工具） |
 | `/api/agent/prompts`、`/system-prompt`、`/title-model` | 提示词与标题模型 |
@@ -207,9 +207,21 @@ Agent 在 `generation_actions` 里看到 `skillRefs` 后：
 
 用户说「这次不需要技能」时可以跳过，不会强制安装。
 
-设置页的「技能」页能看到四块：技能清单（来源 / 上次检查 / 刷新）、启动任务、
+设置页的「技能」页能看到四块：技能清单（来源地址 / 上次检查 / 保存并刷新）、启动任务、
 全部技能状态、模型引用的技能。真实文件只存一份在 `<数据根>/skills/<key>/`，
 挂给某个 Agent 时只写一个指路文件。
+
+清单地址保存在数据根的 `settings.json` 的 `config.agent-skill-registry-url` 里。
+留空就只用内置技能；地址只接受 `http` / `https`，保存后会立即刷新一次。
+
+Provider 也可以用 `npx` 引用技能，但只接受固定形式：
+
+```json
+{ "npx": "npx -y skills add owner/repo", "key": "my-skill" }
+```
+
+后台会先解析成 `owner/repo` 或 npm 包名，再交给安装器；`&&`、管道、重定向和任意
+额外命令都会被拒绝。
 
 内置两条技能（`seedance-2.0`、`awesome-seedance`）首次启动自动安装，之后以清单缓存为准；
 用户删掉启动任务后不会每次回来。

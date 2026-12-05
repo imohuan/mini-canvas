@@ -28,6 +28,8 @@ async function boot(): Promise<{ port: number }> {
   srv = await createCloudServer({
     dir,
     port: 0,
+    agent: false,
+    builtinCanvasMcp: false,
     watchProviders: false,
     adminAuth: true,
     adminToken: TOKEN,
@@ -62,6 +64,8 @@ describe('port: 0 时 Host 白名单跟着真实端口走（M2）', () => {
       dir,
       port: 0,
       hostname: '0.0.0.0',
+      agent: false,
+      builtinCanvasMcp: false,
       watchProviders: false,
       adminAuth: true,
       adminToken: TOKEN,
@@ -77,7 +81,7 @@ describe('port: 0 时 Host 白名单跟着真实端口走（M2）', () => {
       body: JSON.stringify({ update: [] }),
     })
     expect(res.status).toBe(200)
-  })
+  }, 15_000)
 
   /**
    * trustedOrigins 写成大写 scheme / 带尾斜杠时，预检也要回 ACAO。
@@ -90,6 +94,8 @@ describe('port: 0 时 Host 白名单跟着真实端口走（M2）', () => {
     srv = await createCloudServer({
       dir,
       port: 0,
+      agent: false,
+      builtinCanvasMcp: false,
       watchProviders: false,
       adminAuth: true,
       adminToken: TOKEN,
@@ -123,6 +129,114 @@ describe('port: 0 时 Host 白名单跟着真实端口走（M2）', () => {
 })
 
 describe('写操作的审计成对：attempt → ok / rejected（M3）', () => {
+  it('★ /mcp skill_ensure 会下载写盘，必须带管理令牌', async () => {
+    const { port } = await boot()
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'skill_ensure', arguments: { key: 'no-such-skill' } },
+    })
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    }
+    const denied = await fetch('http://127.0.0.1:' + port + '/mcp', {
+      method: 'POST',
+      headers,
+      body,
+    })
+    expect(denied.status).toBe(403)
+    await denied.text()
+
+    const allowed = await fetch('http://127.0.0.1:' + port + '/mcp', {
+      method: 'POST',
+      headers: { ...headers, 'x-admin-token': TOKEN },
+      body,
+    })
+    expect(allowed.status).toBeLessThan(500)
+    await allowed.text()
+
+    const lines = await readAudit()
+    const mine = lines.filter((l) => l.path === '/mcp#skill_ensure')
+    expect(mine.some((l) => l.result === 'rejected' && l.reason === 'missing-admin-token')).toBe(true)
+    expect(mine.filter((l) => l.result === 'attempt').length).toBeGreaterThanOrEqual(2)
+  }, 15_000)
+
+  /**
+   * ★ JSON-RPC 批量数组不能绕过 skill_ensure 的令牌检查。
+   *
+   * 审查实测：批量包一层数组后，旧中间件只认单个对象，tool 变成 undefined，
+   * 不带令牌也返回 200。这里锁定「批量里任意一条 skill_ensure 都整包 403」。
+   */
+  it('★ 批量 JSON-RPC 里带 skill_ensure 也必须带管理令牌', async () => {
+    const { port } = await boot()
+    const body = JSON.stringify([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'skill_status', arguments: {} },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'skill_ensure', arguments: { key: 'no-such-skill' } },
+      },
+    ])
+    const denied = await fetch('http://127.0.0.1:' + port + '/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body,
+    })
+    expect(denied.status).toBe(403)
+    await denied.text()
+
+    const allowed = await fetch('http://127.0.0.1:' + port + '/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'x-admin-token': TOKEN,
+      },
+      body,
+    })
+    expect(allowed.status).toBeLessThan(500)
+    await allowed.text()
+  }, 15_000)
+
+  /**
+   * 嵌套数组不是合法 JSON-RPC 批量；即使没带令牌也直接拒绝，不能让解析层
+   * 因为「数组里又套数组」再次漏掉里面的 skill_ensure。
+   */
+  it('★ 嵌套批量数组按高风险处理，不带令牌直接 403', async () => {
+    const { port } = await boot()
+    const body = JSON.stringify([
+      [
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'skill_ensure', arguments: { key: 'no-such-skill' } },
+        },
+      ],
+    ])
+    const res = await fetch('http://127.0.0.1:' + port + '/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body,
+    })
+    expect(res.status).toBe(403)
+    await res.text()
+  }, 15_000)
+
   it('带令牌的成功写记 attempt + ok，动作能归类到 canvas/write', async () => {
     const { port } = await boot()
     await fetch('http://127.0.0.1:' + port + '/api/canvas/nodes', {
@@ -148,6 +262,24 @@ describe('写操作的审计成对：attempt → ok / rejected（M3）', () => {
     expect(lines.filter((l) => l.action === 'auth-failed').map((l) => l.result)).toEqual(['rejected'])
     expect(lines.some((l) => l.result === 'attempt')).toBe(false)
   })
+
+  it('技能库写接口也要管理令牌（路由不能挂得太早绕过鉴权）', async () => {
+    const { port } = await boot()
+    const url = 'http://127.0.0.1:' + port + '/api/agent/skills/registry'
+    const denied = await fetch(url, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: '', refresh: false }),
+    })
+    expect(denied.status).toBe(403)
+
+    const allowed = await fetch(url, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-admin-token': TOKEN },
+      body: JSON.stringify({ url: '', refresh: false }),
+    })
+    expect(allowed.status).toBe(200)
+  }, 15_000)
 
   it('令牌对但业务 400：attempt 有结局，结局是 rejected 带状态码', async () => {
     const { port } = await boot()
@@ -296,7 +428,7 @@ describe('任务令牌只能写本节点的产物字段（M1）', () => {
 
   it('update 自己的产物字段放行；夹带 uiHtml / 改别的节点 / add 一律拒', async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'security-wiring-'))
-    srv = await createCloudServer({ dir, watchProviders: false })
+    srv = await createCloudServer({ dir, agent: false, builtinCanvasMcp: false, watchProviders: false })
     const tokens = srv.ctx.tryGet<{ issue(c: string, n: string): string }>('taskTokens')!
     const verify = srv.ctx.tryGet<Verify>('verifyTaskWrite')!
     const token = tokens.issue('c1', 'n1')

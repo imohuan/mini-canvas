@@ -41,7 +41,19 @@ const PROVIDERS: ProviderReadonlyView[] = [
   },
 ]
 
-function registryWith(providers: Array<{ id: string; title?: string; actions: Array<{ id: string; title: string; nodeTypes?: string[] }> }>): ProviderRegistry {
+function registryWith(
+  providers: Array<{
+    id: string
+    title?: string
+    actions: Array<{
+      id: string
+      title: string
+      nodeTypes?: string[]
+      description?: string
+      fields?: Array<{ key: string; type: string; description?: string }>
+    }>
+  }>,
+): ProviderRegistry {
   const r = new ProviderRegistry()
   for (const p of providers) r.add({ ...p, async submit() { return { done: true } } } as Provider)
   return r
@@ -74,6 +86,35 @@ describe('generation_actions（只读，带平台信息与开关过滤）', () =
   it('每条动作带所属平台与来源', async () => {
     const r = await callTool(server, 'generation_actions', {})
     expect(r.actions[0]).toMatchObject({ providerId: 'p1', providerTitle: '平台一', providerOrigin: 'builtin' })
+  })
+
+  it('参数说明里的 [skill:key] 会变成结构化引用并从显示文案里去掉', async () => {
+    const withFields = registryWith([
+      {
+        id: 'p3',
+        actions: [
+          {
+            id: 'p3:a',
+            title: '模型 D',
+            fields: [{ key: 'image', type: 'image', description: '参考图说明 [skill:field-skill]' }],
+          },
+        ],
+      },
+    ])
+    const s = createCanvasMcpServer(
+      {} as never,
+      withFields,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => [],
+    )
+    const r = await callTool(s, 'generation_actions', {})
+    expect(r.actions[0].fields[0].description).toBe('参考图说明')
+    expect(r.actions[0].skillRefs).toEqual([{ key: 'field-skill' }])
   })
 })
 

@@ -51,6 +51,25 @@ import {
 } from './configTools.js'
 import { probeToolRows } from './probeTools.js'
 
+/**
+ * MCP 配置返回给设置页前去掉会泄密的请求头。
+ *
+ * 内置画布 MCP 的 headers 里放管理令牌与请求方 Agent id，任何 GET / 添加 /
+ * 删除的响应都不能回显。即使这次启动关掉了内置 MCP（`builtinCanvasUrl` 为空），
+ * 磁盘上遗留的条目也要按敏感头处理 —— 不能因为开关状态不同就漏出去。
+ */
+function mcpConfigForView(rawConfig: Record<string, unknown>, builtin: boolean): Record<string, unknown> {
+  const rawHeaders = rawConfig.headers
+  if (!rawHeaders || typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) return rawConfig
+  const headers = Object.entries(rawHeaders as Record<string, unknown>).filter(
+    ([key]) => !builtin && !/^(x-admin-token|x-agent-id)$/i.test(key),
+  )
+  if (headers.length === Object.keys(rawHeaders).length) return rawConfig
+  const rest = { ...rawConfig }
+  delete rest.headers
+  return headers.length ? { ...rest, headers: Object.fromEntries(headers) } : rest
+}
+
 export class AgentConfigService extends AgentConfigBase {
   /**
    * SDK 支持的客户端协议清单。
@@ -720,16 +739,20 @@ export class AgentConfigService extends AgentConfigBase {
     return entries.map((e) => {
       try {
         const resolved = resolveMCPServer(e as never)
+        const rawConfig = e.config as Record<string, unknown>
+        const config = mcpConfigForView(rawConfig, isBuiltin(e.name))
         return {
           name: e.name,
-          config: e.config as Record<string, unknown>,
+          // 内置画布 MCP 的 headers 里放管理令牌，设置页 / GET 接口一律不回显。
+          config,
           permission: resolved.permission ?? 'auto',
           ...(isBuiltin(e.name) ? { builtin: true } : {}),
         }
       } catch (err) {
+        const rawConfig = e.config as Record<string, unknown>
         return {
           name: e.name,
-          config: e.config as Record<string, unknown>,
+          config: mcpConfigForView(rawConfig, isBuiltin(e.name)),
           invalid: describe(err),
           ...(isBuiltin(e.name) ? { builtin: true } : {}),
         }
@@ -811,6 +834,8 @@ export class AgentConfigService extends AgentConfigBase {
    * （b）在清单缺了它时补回来。关掉开关的实例不补、也不锁 —— 否则测试隔离就没法做了。
    */
   private builtinCanvasUrl = ''
+  /** 内置画布 MCP 每次请求要带的管理令牌（不返回给设置页）。 */
+  private builtinCanvasHeaders: Record<string, string> = {}
 
   /**
    * 把**自身的画布 MCP** 写进 Agent 的 MCP 清单（默认携带，用户零配置）。
@@ -821,22 +846,46 @@ export class AgentConfigService extends AgentConfigBase {
    * 幂等：只补 / 纠正名为 `canvas` 的那一条，不动用户自己配的（如 smart）。
    * URL 变了（换端口）也会更新。
    */
-  async ensureBuiltinCanvasMcp(url: string): Promise<void> {
+  async ensureBuiltinCanvasMcp(url: string, headers?: Record<string, string>): Promise<void> {
     await this.ensureInit()
+    const agentId = this.getAgentId()
     const trimmed = (url ?? '').trim()
     if (!trimmed) return
     this.builtinCanvasUrl = trimmed
+    this.builtinCanvasHeaders = Object.fromEntries(
+      Object.entries(headers ?? {}).filter(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === 'string' && !/^x-agent-id$/i.test(entry[0]),
+      ),
+    )
     await this.withConfigLock(async () => {
-      const cfg = await loadSystemConfig(this.sdkRoot, this.getAgentId())
+      // 每条 Agent 的请求头都要带自己的 id：MCP 工具安装技能时靠它决定挂给谁。
+      const requestHeaders = { ...this.builtinCanvasHeaders, 'x-agent-id': agentId }
+      const cfg = await loadSystemConfig(this.sdkRoot, agentId)
       const existing = cfg.tools?.mcpServers ?? []
       const current = existing.find((e) => e.name === this.BUILTIN_CANVAS_MCP)
-      if (current && (current.config as { url?: unknown }).url === trimmed && (current.config as { type?: unknown }).type === 'http') {
+      const sameHeaders =
+        JSON.stringify((current?.config as { headers?: unknown } | undefined)?.headers ?? {}) ===
+        JSON.stringify(requestHeaders)
+      if (
+        current &&
+        (current.config as { url?: unknown }).url === trimmed &&
+        (current.config as { type?: unknown }).type === 'http' &&
+        sameHeaders
+      ) {
         return // 已经是它，别白写一次（写会触发 kv 变更广播）
       }
-      const entry = { name: this.BUILTIN_CANVAS_MCP, config: { type: 'http' as const, url: trimmed } }
+      const entry = {
+        name: this.BUILTIN_CANVAS_MCP,
+        config: {
+          type: 'http' as const,
+          url: trimmed,
+          headers: requestHeaders,
+        },
+      }
       resolveMCPServer(entry as never)
       const next = [...existing.filter((e) => e.name !== this.BUILTIN_CANVAS_MCP), entry]
-      await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } }, this.getAgentId())
+      await writeSystemConfig(this.sdkRoot, { ...cfg, tools: { ...(cfg.tools ?? {}), mcpServers: next } }, agentId)
     })
   }
 
@@ -850,24 +899,31 @@ export class AgentConfigService extends AgentConfigBase {
   private async healBuiltinCanvasMcp(cfg: SystemConfigLike): Promise<SystemConfigLike> {
     const url = this.builtinCanvasUrl
     if (!url) return cfg // 这台服务没启用自带件（测试隔离），不补也不锁
+    const agentId = this.getAgentId()
+    const headers = { ...this.builtinCanvasHeaders, 'x-agent-id': agentId }
+    const sameHeaders = (entry?: { config: Record<string, unknown> }) =>
+      JSON.stringify((entry?.config as { headers?: unknown } | undefined)?.headers ?? {}) === JSON.stringify(headers)
     const existing = cfg.tools?.mcpServers ?? []
     const current = existing.find((e) => e.name === this.BUILTIN_CANVAS_MCP)
-    if (current && (current.config as { url?: unknown }).url === url) return cfg
+    if (current && (current.config as { url?: unknown }).url === url && sameHeaders(current)) return cfg
     // 落盘要排队：这段是「读整份 → 改 → 写回」，与设置页保存并发时会把刚存的条目盖掉。
     // 排在队里之后**重新读一次**再改，用的就不是外面这份可能已过期的快照。
     return this.withConfigLock(async () => {
-      const fresh = await loadSystemConfig(this.sdkRoot, this.getAgentId())
+      const fresh = await loadSystemConfig(this.sdkRoot, agentId)
       const list = fresh.tools?.mcpServers ?? []
       const now = list.find((e) => e.name === this.BUILTIN_CANVAS_MCP)
-      if (now && (now.config as { url?: unknown }).url === url) return fresh
+      if (now && (now.config as { url?: unknown }).url === url && sameHeaders(now)) return fresh
       // 补这一条时保持**原有顺序**：已有就原地纠正地址，没有才追加在末尾
-      const entry = { name: this.BUILTIN_CANVAS_MCP, config: { type: 'http' as const, url } }
+      const entry = {
+        name: this.BUILTIN_CANVAS_MCP,
+        config: { type: 'http' as const, url, headers },
+      }
       const next = now
         ? list.map((e) => (e.name === this.BUILTIN_CANVAS_MCP ? entry : e))
         : [...list, entry]
       const healed = { ...fresh, tools: { ...(fresh.tools ?? {}), mcpServers: next } }
       // 写回磁盘（幂等、尽力而为）：下次启动也在；写失败不拦读，仍把补好的这份返回给界面
-      await writeSystemConfig(this.sdkRoot, healed, this.getAgentId()).catch((err) =>
+      await writeSystemConfig(this.sdkRoot, healed, agentId).catch((err) =>
         console.warn('[agent] 自动补回画布 MCP 落盘失败：' + String(err)),
       )
       return healed

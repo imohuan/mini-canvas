@@ -10,12 +10,30 @@
  */
 import type { PluginScope } from '@plume-canvas/kernel'
 
+/** 技能布局（与后台安装器同形；这里只描述形状，避免 canvas-data 反向依赖 server） */
+export interface SkillBootstrapLayout {
+  mode: 'whole-repo' | 'children' | 'subdir'
+  root?: string
+}
+
+export interface SkillBootstrapIndex {
+  enabled?: boolean
+  title?: string
+  description?: string
+}
+
 /** 技能引用（与后台安装器同形；这里只描述形状，避免 canvas-data 反向依赖 server） */
 export type SkillBootstrapRef =
   | { key: string; optional?: boolean }
   | { npx: string; key?: string; optional?: boolean }
   | {
-      github: { repo: string; ref?: string; subdir?: string }
+      github: {
+        repo: string
+        ref?: string
+        subdir?: string
+        layout?: SkillBootstrapLayout
+        index?: SkillBootstrapIndex
+      }
       key?: string
       optional?: boolean
     }
@@ -73,6 +91,8 @@ export function createSkillBootstrapScope(
   store: SkillBootstrapStore,
 ): SkillBootstrapScope {
   const owner = ownerOf(pluginName)
+  /** 每个任务最近一次写入；卸载清理要排在它后面，否则会先删、后写回来。 */
+  const pendingWrites = new Map<string, Promise<unknown>>()
   return {
     skillBootstrap(task, opts) {
       const id = String(task.id ?? '').trim()
@@ -83,12 +103,17 @@ export function createSkillBootstrapScope(
       const order = opts?.order ?? task.order ?? 100
       // 写盘是异步的；这里不能 await（apply 必须同步返回）。
       // 失败只记日志：一条技能没排上，不该让插件装载失败。
-      void store
+      const writing = store
         .upsert({ ...task, id, owner, order })
         .catch((err) => console.warn('[agentSkillBootstrap] 写入失败：' + String(err)))
+      pendingWrites.set(id, writing)
+      void writing.finally(() => {
+        if (pendingWrites.get(id) === writing) pendingWrites.delete(id)
+      })
       // 卸载时按 owner + id 清掉自己那条
       ctx.effect(() => () => {
-        void store.remove(owner, id).catch(() => undefined)
+        const beforeRemove = pendingWrites.get(id) ?? Promise.resolve()
+        void beforeRemove.finally(() => store.remove(owner, id)).catch(() => undefined)
       })
     },
     list: () => store.list(),

@@ -101,4 +101,14 @@ describe('应用装配层级', () => {
     expect(ready).toContain("'plugin-manager'")
     expect(ready).toContain('bindManager(host.manager)')
   })
+
+  /**
+   * 画布插件通过 `ctx.agent.skillBootstrap(...)` 登记的启动任务必须真的能写到后台。
+   * 少了这个端口，插件只会看到「宿主没有提供 agentSkillBootstrap」的警告。
+   */
+  it('Provider 给画布插件接上技能启动任务端口', () => {
+    expect(provider).toContain("ctx.inject('agentSkillBootstrap'")
+    expect(provider).toContain('/api/agent/skills/bootstrap')
+    expect(provider).toContain('revokeSkillBootstrap()')
+  })
 })

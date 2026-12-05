@@ -208,16 +208,16 @@ type SkillRef =
 - `local` 相对路径不作为 v1 的 Provider 引用方式；本地技能继续走现有“按目录导入”界面。
 - `npx skills` 固定在 `1.10.0`；Node 低于 22.20 或 npx 失败时自动使用内置下载器。
 
-## 当前实现对照（2026-12-04，已完成）
+## 当前实现对照（2026-12-04 完成，2026-12-05 审查修复）
 
 | 计划项 | 现状 | 证据 |
 | --- | --- | --- |
 | 作者技能清单 schema / 示例 JSON | 已完成 | [skills-registry.schema.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.schema.json)、[skills-registry.example.json](D:/Code/Git/mini-canvas/docs/superpowers/skills-registry.example.json) |
 | 远程清单拉取、缓存、刷新 | 已完成 | [registry.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/registry.ts)：失败回退缓存，离线可用 |
-| 共享技能库 `.plume/skills/<key>/` | **部分做了**：目录存在，技能页能列出、挂载、删除 | [agentPaths.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/agentPaths.ts:127)、[configShared.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/configShared.ts:630) |
-| 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 已完成 | [installer.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/installer.ts)：三种布局、大小/文件数限制、失败保留旧版本 |
-| 内置播种 seedance-2.0 / awesome-seedance | 已完成 | 真实启动实测：seedance 343 个文件、awesome-seedance 40 个文件 |
-| `ctx.agent.skillBootstrap(task, opts)` | 已完成 | [agentSkillBootstrap.ts](D:/Code/Git/mini-canvas/packages/engine/canvas-data/src/canvas/agentSkillBootstrap.ts)，随插件卸载按 owner 清理 |
+| 共享技能库 `.plume/skills/<key>/` | 已完成 | 共享库只存一份，技能页能列出、挂载、删除；Agent 目录写 `SKILL.md` 指路文件和 `link.json`，不复制整包。[configShared.ts](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/server/agent/configShared.ts:630) |
+| 安装器（npx skills / GitHub tarball / 原子替换 / 元数据） | 已完成 | [installer.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/installer.ts)：npx、GitHub tarball、三种布局、大小/文件数/路径检查、失败保留旧版本 |
+| 内置播种 seedance-2.0 / awesome-seedance | 已完成 | 启动任务装完会挂到当前 Agent。真实启动实测：seedance 343 个文件、awesome-seedance 40 个文件 |
+| `ctx.agent.skillBootstrap(task, opts)` | 已完成 | 能力层在 [agentSkillBootstrap.ts](D:/Code/Git/mini-canvas/packages/engine/canvas-data/src/canvas/agentSkillBootstrap.ts)；浏览器宿主的 HTTP 端口在 [AppProvider.vue](D:/Code/Git/mini-canvas/apps/web/src/AppProvider.vue) 注入 |
 | `agent-skill-bootstrap` 等 KV | 已完成 | [bootstrap.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/bootstrap.ts) |
 | `Provider.skillRefs` / `ActionDef.skillRefs` | 已完成 | [types.ts](D:/Code/Git/mini-canvas/apps/server/src/providers/types.ts:141) 和 :321 |
 | `[skill:key]` 标记与 `skillHint` | 已完成 | [refs.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/refs.ts)，优先级与去重有单测 |
@@ -225,27 +225,50 @@ type SkillRef =
 | 设置页：清单状态 / 启动任务 / Provider 引用 | 已完成 | [SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue)，Chrome 实测通过 |
 | 新增接口 `/skills/registry`、`/skills/install`、`/skills/refs` | 已完成 | [host.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/host.ts) |
 
+### 2026-12-05 审查修复
+
+| 审查发现 | 修复 | 证据 |
+| --- | --- | --- |
+| 启动任务只装进共享库，没挂到当前 Agent | `runOneTask()` 统一用 `{ link: true }`，装完写指路文件；新注册任务立即排队 | [host.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/host.ts) |
+| 启动任务失败没有记录，设置页看不到原因 | 任务上写 `lastState / lastError / lastAttemptAt`；unknown key 也写一份失败 `.meta`；新增重试接口与按钮 | [bootstrap.ts](D:/Code/Git/mini-canvas/apps/server/src/skills/bootstrap.ts)、[SkillsPage.vue](D:/Code/Git/mini-canvas/packages/plugins/plugin-agent/src/ui/settings/SkillsPage.vue) |
+| 参数说明里的 `[skill:key]` 仍会露给 AI / 用户 | `generation_actions` 现在逐字段去掉标记 | [mcp/server.ts](D:/Code/Git/mini-canvas/apps/server/src/mcp/server.ts) |
+| 浏览器插件没有 `agentSkillBootstrap` 端口，`ctx.agent.skillBootstrap` 只会报错 | AppProvider 注入 HTTP 端口（列表 / 登记 / 删除） | [AppProvider.vue](D:/Code/Git/mini-canvas/apps/web/src/AppProvider.vue) |
+| `SkillBootstrapRef.github` 缺少 `layout / index` | 类型补齐，插件可以登记完整 GitHub 安装配方 | [agentSkillBootstrap.ts](D:/Code/Git/mini-canvas/packages/engine/canvas-data/src/canvas/agentSkillBootstrap.ts) |
+
 ### 验证记录
 
-- 单测：`skills.test.ts` 18 个 + `skillsHost.test.ts` 5 个，全绿。
-- 真实服务：`pnpm -C apps/server dev` 启动后，两个内置技能从 GitHub 实际安装成功；
-  `/api/agent/skills/status`、`/api/agent/skills/bootstrap`、`/api/skills/refs` 返回正确。
-- Chrome：设置 → 智能助手 → 技能，看到技能清单（2 条）、两条启动任务、两条已装技能；
-  点「刷新」后清单检查时间更新。
+- 单测：`skills.test.ts`、`skillsHost.test.ts` 12 个、`securityWiring.test.ts` 15 个、
+  `mcpServer.test.ts`、`mcpProviderDiscovery.test.ts` 9 个共 73 个通过；canvas-data
+  488 个通过；plugin-agent 的共享技能与 headers 脱敏测试 12 个通过；apps/web
+  `appCanvasProvider.test.ts` 10 个通过。`skillBootstrapRefresh.test.ts` 验证重试成功后
+  会重新读取当前 Agent 配置，技能页不用切页就能看到新挂载项。
+- 类型检查：`apps/server`、`apps/web`、`plugin-agent` 的 `typecheck` 全绿。
+- 构建：`plugin-agent`、`apps/server`、`apps/docs` 均构建成功；`apps/server` 启动日志
+  的 MCP 工具清单包含 `skill_status`、`skill_ensure`。
+- 真实服务：两个内置技能从 GitHub 实际安装成功，并挂到当前 `canvas-agent`；
+  `/api/agent/skills/status` 返回 2 个 ready，`/api/agent/skills/bootstrap` 返回 2 个
+  lastState=ready，`/api/agent/skills/shared` 返回 2 个共享技能，MCP `skill_status`
+  返回 200。
+- Chrome：设置 → 智能助手 → `canvas-agent` → 技能，看到技能清单、两条“已装”启动任务、
+  两个已装技能和两个“已挂载”共享技能；点「刷新」和「保存并刷新」都会更新时间，
+  控制台没有 error / warn。
 
 ### 遗留
 
 - 远程作者清单仓库还没建，默认 URL 为空，目前只用内置两条。
-- `npx` 形式的技能引用暂未实现（会明确报错），GitHub 与 key 两种可用。
+- 启动任务会在执行时挂到“当前 Agent”；新建或切换到另一套 Agent 配置后，不会自动补挂
+  内置技能，仍可在共享技能库里手动挂载。
 - `apps/server` 完整测试套件里有几个与本功能无关的老失败（`agentChatTask` 等），
   已用 `git stash` 对照确认改动前同样失败。
 
+Agent 插件自己的两条内置技能由后台端口 `ports.skillBootstrap.seed(...)` 登记；通用的
+`ctx.agent.skillBootstrap(...)` 是给画布插件用的同能力入口。两者最终写的是同一份启动任务
+清单，不要求 Agent 后台反向依赖画布插件上下文。
+
 已做的“共享技能库”与计划有一处差别：计划是整包复制进每个 Agent 的 `agent_state/skills/<key>/`；现在的实现是共享库只存一份，Agent 目录里放一个 `SKILL.md` 指路文件加 `link.json`，用 `read_file` 读真实内容。这是后续多 Agent 配置时改的口径。
 
-## 下一步
+## 后续可选项
 
-按计划顺序做：先落清单与安装器，再接 `skillBootstrap` 和 Provider 引用，最后补设置页与文档。动手前先确认计划里的两条假设：
-
-1. 远程清单仓库还没有，默认清单 URL 是否继续留空、只靠内置两条 GitHub 源兜底？
-2. `npx skills` 固定在 `1.10.0`，Node 低于 22.20 回退内置下载器，是否按此执行？
+1. 建好远程作者清单仓库后，在设置页填入 URL，再验一次刷新与缓存回退。
+2. 需要发布时再按实际 diff 选择 npm 包；本次没有发布或推送。
 

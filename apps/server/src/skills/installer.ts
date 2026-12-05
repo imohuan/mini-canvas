@@ -20,7 +20,8 @@ import path from 'node:path'
 const KEY_RE = /^[a-z0-9._-]{1,64}$/
 
 export function isSafeSkillKey(key: string): boolean {
-  return KEY_RE.test(key) && !key.includes('..')
+  // 以点开头的是内部目录（.meta / .backup / .incoming），不能当技能 key。
+  return KEY_RE.test(key) && !key.startsWith('.') && !key.includes('..')
 }
 
 /** 三种布局：整仓库 / 子目录当根 / 把子目录下的每个子文件夹当根 */
@@ -85,6 +86,8 @@ export interface SkillStatusView {
   /** 文件数 / 总字节（诊断用） */
   fileCount?: number
   bytes?: number
+  /** 这次安装后是否已挂到当前 Agent（MCP 按需安装用） */
+  linkedToAgent?: boolean
 }
 
 /** 元数据落点：`<skills>/.meta/<key>.json` */
@@ -125,6 +128,12 @@ const DEFAULTS = {
 export interface SkillInstallPlan {
   key: string
   entry: SkillRegistryEntry
+}
+
+export interface ParsedNpxSkillCommand {
+  kind: 'git' | 'npm'
+  /** git: owner/name；npm: 包名（可带版本） */
+  source: string
 }
 
 /** 已装技能的元数据文件名 */
@@ -184,6 +193,30 @@ async function inspectTree(
   }
   await walk(base)
   return { files, bytes }
+}
+
+/**
+ * 从 `tar -tvzf --numeric-owner` 一行里取类型和原始大小。
+ *
+ * GNU tar 是 `mode owner/group size YYYY-MM-DD HH:MM name`；
+ * Windows / macOS 的 bsdtar 多是 `mode owner group size Mon DD HH:MM name`。
+ * 时间列前一个若是 ISO 日期，大小在前两格；否则大小在前三格。
+ */
+function parseTarVerboseRow(row: string): { kind: string; size: number } | undefined {
+  const tokens = row.trim().split(/\s+/)
+  const mode = tokens[0] ?? ''
+  if (mode.length < 9) return undefined
+  const kind = mode[0]!
+  const timeIndex = tokens.findIndex((t) => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(t))
+  let sizeIndex = process.platform === 'win32' || process.platform === 'darwin' ? 4 : 2
+  if (timeIndex >= 2) {
+    sizeIndex = /^\d{4}-\d{2}-\d{2}$/.test(tokens[timeIndex - 1] ?? '')
+      ? timeIndex - 2
+      : timeIndex - 3
+  }
+  const size = Number(tokens[sizeIndex])
+  if (!Number.isSafeInteger(size) || size < 0) return undefined
+  return { kind, size }
 }
 
 /** 递归复制（不跟随符号链接） */
@@ -259,7 +292,7 @@ export class SkillsInstaller {
   private readonly runNpx: (args: string[], cwd: string) => Promise<void>
   private readonly fetchImpl: typeof fetch
   /** 同一 key 的并发安装合并成一次 */
-  private readonly inflight = new Map<string, Promise<SkillStatusView>>()
+  private readonly inflight = new Map<string, { recipe: string; promise: Promise<SkillStatusView> }>()
 
   constructor(opts: SkillsInstallerOptions) {
     this.skillsDir = path.resolve(opts.skillsDir)
@@ -292,33 +325,75 @@ export class SkillsInstaller {
     }
   }
 
-  /** 列全部已装技能（读 .meta；目录存在但没 meta 的也列成 ready，来源未知） */
+  /**
+   * 记一条「还没进入安装流程就失败」的状态。
+   *
+   * 典型场景：启动任务写了 `{ key: 'xxx' }`，但作者清单里没有这个 key。
+   * 这时安装器拿不到 entry，写不了 `.meta`；设置页就只剩一条没有原因的任务。
+   * 这里补一份最小失败记录，让状态列表和任务行都能显示原因。
+   */
+  async recordFailure(key: string, error: string): Promise<void> {
+    if (!isSafeSkillKey(key)) return
+    const existing = await this.metaOf(key)
+    const failed: SkillMeta = {
+      ...(existing ?? { key }),
+      key,
+      state: 'failed',
+      recipe: existing?.recipe ?? 'ref:unknown',
+      ...(existing?.source ? { source: existing.source } : {}),
+      error,
+    }
+    await this.writeMeta(key, failed).catch(() => undefined)
+  }
+
+  /** 列全部技能状态（已装目录 + 失败记录；不会把缺 SKILL.md 的目录算成 ready） */
   async list(): Promise<SkillStatusView[]> {
+    const byKey = new Map<string, SkillStatusView>()
+    let metaFiles: string[]
+    try {
+      metaFiles = await fs.readdir(path.join(this.skillsDir, '.meta'))
+    } catch {
+      metaFiles = []
+    }
+    for (const file of metaFiles) {
+      if (!file.endsWith('.json')) continue
+      const key = file.slice(0, -5)
+      if (!isSafeSkillKey(key)) continue
+      const meta = await this.metaOf(key)
+      if (!meta) continue
+      const dir = path.join(this.skillsDir, key)
+      const hasSkill = await this.hasRootSkill(dir)
+      if (hasSkill) {
+        byKey.set(key, { ...meta, state: 'ready', dir })
+      } else {
+        byKey.set(key, {
+          ...meta,
+          state: 'failed',
+          error: meta.error || '技能目录不完整：缺少根 SKILL.md',
+        })
+      }
+    }
     let entries: Array<import('node:fs').Dirent>
     try {
       entries = await fs.readdir(this.skillsDir, { withFileTypes: true })
     } catch {
-      return []
+      return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key))
     }
-    const out: SkillStatusView[] = []
     for (const e of entries) {
       if (!e.isDirectory() || e.name.startsWith('.')) continue
       if (!isSafeSkillKey(e.name)) continue
       const dir = path.join(this.skillsDir, e.name)
-      const hasSkill = await fs
-        .stat(path.join(dir, 'SKILL.md'))
-        .then((s) => s.isFile())
-        .catch(() => false)
+      const hasSkill = await this.hasRootSkill(dir)
       if (!hasSkill) continue
       const meta = await this.metaOf(e.name)
       if (meta) {
-        out.push({ ...meta, state: 'ready', dir })
+        byKey.set(e.name, { ...meta, state: 'ready', dir })
         continue
       }
       // 手动放进来的：不写 meta，读一次 SKILL.md 的 frontmatter 就够显示
       const text = await fs.readFile(path.join(dir, 'SKILL.md'), 'utf8').catch(() => '')
       const fm = parseSkillFrontmatter(text)
-      out.push({
+      byKey.set(e.name, {
         key: e.name,
         ...(fm.name ? { title: fm.name } : {}),
         ...(fm.description ? { description: fm.description } : {}),
@@ -327,7 +402,7 @@ export class SkillsInstaller {
         source: 'manual',
       })
     }
-    return out.sort((a, b) => a.key.localeCompare(b.key))
+    return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key))
   }
 
   /** 读一个技能包里的 SKILL.md（给 Agent 导入 / 预览用） */
@@ -353,9 +428,12 @@ export class SkillsInstaller {
       if (ok) return { ...existing, state: 'ready', dir: path.join(this.skillsDir, key) }
     }
     const running = this.inflight.get(key)
-    if (running) return running
+    if (running) {
+      if (running.recipe === recipe) return running.promise
+      return { key, state: 'failed', error: '同一技能正在安装另一份来源，请稍后重试' }
+    }
     const task = this.install(plan, recipe).finally(() => this.inflight.delete(key))
-    this.inflight.set(key, task)
+    this.inflight.set(key, { recipe, promise: task })
     return task
   }
 
@@ -377,6 +455,9 @@ export class SkillsInstaller {
       const fetched = await this.fetch(entry, temp)
       const staged = await this.stage(entry, fetched, staging)
       const stats = await inspectTree(staged, this.limits)
+      if (!(await this.hasRootSkill(staged))) {
+        throw new Error('技能包缺少根 SKILL.md（子技能索引也没有生成）')
+      }
       // 原子替换：先把旧目录挪走，再 rename；失败时把旧的放回来
       const finalDir = path.join(this.skillsDir, key)
       const backup = path.join(this.skillsDir, '.' + key + '.backup')
@@ -439,6 +520,13 @@ export class SkillsInstaller {
     })
   }
 
+  private async hasRootSkill(dir: string): Promise<boolean> {
+    return fs
+      .stat(path.join(dir, 'SKILL.md'))
+      .then((s) => s.isFile())
+      .catch(() => false)
+  }
+
   /** 抓取到临时目录，返回「解压后的仓库根」 */
   private async fetch(entry: SkillRegistryEntry, temp: string): Promise<string> {
     if (entry.source.kind === 'git') {
@@ -483,31 +571,71 @@ export class SkillsInstaller {
   private async download(url: string, dest: string): Promise<void> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.timeoutMs)
+    let file: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
       const res = await this.fetchImpl(url, { signal: controller.signal, redirect: 'follow' })
       if (!res.ok) throw new Error('下载失败：HTTP ' + res.status + '（' + url + '）')
-      const buf = Buffer.from(await res.arrayBuffer())
-      if (buf.byteLength > this.limits.maxTotalBytes) throw new Error('下载内容超过大小上限')
-      await fs.writeFile(dest, buf)
+      const declared = Number(res.headers.get('content-length') ?? '')
+      if (Number.isFinite(declared) && declared > this.limits.maxTotalBytes) {
+        throw new Error('下载内容超过大小上限')
+      }
+      const reader = res.body?.getReader()
+      if (!reader) throw new Error('下载响应没有内容')
+      file = await fs.open(dest, 'w')
+      let total = 0
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > this.limits.maxTotalBytes) {
+          await reader.cancel().catch(() => undefined)
+          throw new Error('下载内容超过大小上限')
+        }
+        await file.write(value)
+      }
     } finally {
       clearTimeout(timer)
+      await file?.close().catch(() => undefined)
     }
   }
 
-  /** 解包 tar.gz（系统 tar；先列目录拒绝越界条目） */
+  /** 解包 tar.gz（系统 tar；先校验路径、文件类型和合计大小，再做有超时的解包） */
   private async extract(tgz: string, dest: string): Promise<void> {
     const { execFile } = await import('node:child_process')
     const { promisify } = await import('node:util')
     const run = promisify(execFile)
-    const listing = await run('tar', ['-tzf', tgz], { maxBuffer: 32 * 1024 * 1024 })
+    const opts = { maxBuffer: 32 * 1024 * 1024, timeout: this.timeoutMs }
+    const [listing, verbose] = await Promise.all([
+      run('tar', ['-tzf', tgz], opts),
+      run('tar', ['-tvzf', tgz, '--numeric-owner'], opts),
+    ])
     const entries = listing.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
     if (entries.length > this.limits.maxFiles) throw new Error('压缩包文件数超过上限')
     for (const name of entries) {
-      if (path.isAbsolute(name) || name.split('/').includes('..')) {
+      const normalized = name.replace(/\\/g, '/')
+      if (
+        path.isAbsolute(name) ||
+        /^[A-Za-z]:/.test(name) ||
+        normalized.startsWith('/') ||
+        normalized.split('/').includes('..')
+      ) {
         throw new Error('压缩包含越界路径：' + name)
       }
     }
-    await run('tar', ['-xzf', tgz, '-C', dest, '--strip-components=1'], { maxBuffer: 32 * 1024 * 1024 })
+    const rows = verbose.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    let total = 0
+    for (const row of rows) {
+      const parsed = parseTarVerboseRow(row)
+      if (!parsed) throw new Error('看不懂压缩包条目，已拒绝解包：' + row)
+      if (parsed.kind === 'l' || parsed.kind === 'h') throw new Error('压缩包包含链接，已拒绝解包')
+      if (parsed.kind !== '-' && parsed.kind !== 'd' && parsed.kind !== 'x' && parsed.kind !== 'g') {
+        throw new Error('压缩包包含特殊文件，已拒绝解包：' + row)
+      }
+      if (parsed.size > this.limits.maxFileBytes) throw new Error('压缩包里有文件超过单文件大小上限')
+      total += parsed.size
+      if (total > this.limits.maxTotalBytes) throw new Error('解包内容超过总大小上限')
+    }
+    await run('tar', ['-xzf', tgz, '-C', dest, '--strip-components=1'], opts)
   }
 
   /** 按布局把仓库内容整理成技能包根目录（staging） */
@@ -596,7 +724,8 @@ export function recipeOf(entry: SkillRegistryEntry): string {
     const l = s.layout ?? { mode: 'whole-repo' as SkillLayoutMode }
     return 'git:' + s.repo + '@' + (s.ref ?? 'main') + '#' + l.mode + ':' + (l.root ?? '')
   }
-  return 'npm:' + s.package + '@' + (s.version ?? 'latest')
+  const l = s.layout ?? { mode: 'whole-repo' as SkillLayoutMode }
+  return 'npm:' + s.package + '@' + (s.version ?? 'latest') + '#' + l.mode + ':' + (l.root ?? '')
 }
 
 /** 来源描述（给人看） */
@@ -609,6 +738,70 @@ export function sourceOf(entry: SkillRegistryEntry): string {
 function entryTitleSlug(entry: SkillRegistryEntry, title: string): string {
   const base = entry.title?.trim() || title
   return base.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 64) || 'skill-index'
+}
+
+/**
+ * 解析 `npx -y skills add <source>`。
+ *
+ * 只接受一条固定的 `npx skills add` 命令，不把原字符串交给 shell。
+ * 允许 `--copy` / `--yes` / `--full-depth` 这几个安装选项，它们由我们的安装器统一处理；
+ * 其它选项、重定向、管道、分号、命令替换一律拒绝。
+ */
+export function parseNpxSkillCommand(input: string): ParsedNpxSkillCommand {
+  const raw = input.trim()
+  if (!raw || raw.length > 2048) throw new Error('npx 技能命令为空或过长')
+  if (/[;&|<>`$()'"\\\r\n]/.test(raw)) throw new Error('npx 技能命令不能包含 shell 字符')
+  const tokens = raw.split(/\s+/)
+  if (tokens[0] !== 'npx' && tokens[0] !== 'npx.cmd') throw new Error('只支持 npx 技能命令')
+  let i = 1
+  if (tokens[i] === '-y' || tokens[i] === '--yes') i += 1
+  if (tokens[i] !== 'skills' && tokens[i] !== 'skills@1.10.0') {
+    throw new Error('只支持 skills@1.10.0 的 add 命令')
+  }
+  i += 1
+  if (tokens[i] !== 'add') throw new Error('只支持 npx skills add')
+  i += 1
+  const source = tokens[i]
+  if (!source || source.startsWith('-')) throw new Error('npx skills add 缺少来源')
+  i += 1
+  const allowedFlags = new Set(['--copy', '--yes', '-y', '--full-depth'])
+  for (; i < tokens.length; i += 1) {
+    if (!allowedFlags.has(tokens[i]!)) throw new Error('不支持的 npx skills 选项：' + tokens[i])
+  }
+  return parseNpxSource(source)
+}
+
+/** 把 npx 来源归一成 git owner/name 或 npm 包名。 */
+function parseNpxSource(source: string): ParsedNpxSkillCommand {
+  let value = source.trim()
+  if (value.startsWith('npm:')) value = value.slice(4)
+  const npm = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+(@[a-z0-9._-]+)?$/i
+  if (npm.test(value) && !value.includes('/') ) {
+    return { kind: 'npm', source: value }
+  }
+  if (npm.test(value) && value.startsWith('@')) {
+    return { kind: 'npm', source: value }
+  }
+  const github = parseGithubSource(value)
+  if (github) return { kind: 'git', source: github }
+  throw new Error('npx 技能来源必须是 owner/name 或 npm 包名')
+}
+
+function parseGithubSource(value: string): string | undefined {
+  let path = value
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value)
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
+      if (url.hostname !== 'github.com' && url.hostname !== 'www.github.com') return undefined
+      if (url.username || url.password || url.search || url.hash) return undefined
+      path = url.pathname.replace(/^\/+|\/+$/g, '')
+    } catch {
+      return undefined
+    }
+  }
+  const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(path)
+  return m ? m[1] + '/' + m[2] : undefined
 }
 
 /** 把 Provider 里的一条 SkillRef 翻成安装计划（key 引用需要清单查表） */
@@ -637,9 +830,20 @@ export function planFromRef(
     }
   }
   if ('npx' in ref && ref.npx) {
-    const key = (ref.key ?? '').toLowerCase()
+    const parsed = parseNpxSkillCommand(ref.npx)
+    const sourceKey = parsed.kind === 'git' ? parsed.source.split('/').pop() : parsed.source.replace(/^@[^/]+\//, '').replace(/@.*$/, '')
+    const key = (ref.key ?? fallbackKey ?? sourceKey ?? '').toLowerCase()
     if (!isSafeSkillKey(key)) throw new Error('npx 引用必须给一个合法的 key')
-    throw new Error('npx 形式的技能引用暂未实现：' + ref.npx)
+    return {
+      key,
+      entry:
+        parsed.kind === 'git'
+          ? {
+              title: key,
+              source: { kind: 'git', repo: parsed.source, layout: { mode: 'whole-repo' } },
+            }
+          : { title: key, source: { kind: 'npm', package: parsed.source } },
+    }
   }
   throw new Error('无法识别的技能引用')
 }

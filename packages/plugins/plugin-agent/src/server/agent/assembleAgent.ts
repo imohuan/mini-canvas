@@ -67,7 +67,9 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
    * 只在第一次写（seeded 标记由宿主维护），用户删掉后不会每次回来。
    */
   if (ports.skillBootstrap) {
-    void ports.skillBootstrap
+    // 必须等登记落盘：agentReady 一 resolve，宿主就立刻跑技能 bootstrap；
+    // 以前这里用 void，首次启动偶尔读到空数组，技能要等下一次重启才装。
+    await ports.skillBootstrap
       .seed([
         { id: 'agent/builtin/seedance-2.0', ref: { key: 'seedance-2.0' }, optional: true, order: 100 },
         { id: 'agent/builtin/awesome-seedance', ref: { key: 'awesome-seedance' }, optional: true, order: 110 },

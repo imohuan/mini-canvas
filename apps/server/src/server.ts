@@ -362,7 +362,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       out.push({
         id: p.id,
         ...(p.title ? { title: p.title } : {}),
-        ...(p.description ? { description: p.description } : {}),
+        ...(p.description ? { description: displayDescription(p.description) } : {}),
         origin: src?.origin ?? 'user',
         ...(src?.owner ? { owner: src.owner } : {}),
         enabled: true,
@@ -404,7 +404,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       out.push({
         id: s.id,
         ...(snap?.title ? { title: snap.title } : {}),
-        ...(snap?.description ? { description: snap.description } : {}),
+        ...(snap?.description ? { description: displayDescription(snap.description) } : {}),
         origin: s.origin,
         ...(s.owner ? { owner: s.owner } : {}),
         enabled: false,
@@ -575,6 +575,18 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         dataDir,
         kv: kvStore,
         providers: () => registry.listProviders(),
+        linkToAgent: async (key, agentId) => {
+          const services = tryAgentServices()
+          if (!services) throw new Error('Agent 服务未启用或尚未装配')
+          if (!agentId) {
+            await services.config.linkSharedSkill(key)
+            return
+          }
+          // 只允许挂到真实存在的 Agent 配置，避免请求头把目录名带到任意路径。
+          const ids = (await agentProfiles.list()).map((p) => p.id)
+          if (!ids.includes(agentId)) throw new Error('Agent 配置不存在：' + agentId)
+          await services.config.linkSharedSkillForAgent(key, agentId)
+        },
         // 单测会反复建服务：联网拉清单 / 装种子会把用例拖超时（实测 5s 超时）。
         // 生产启动才后台联网；测试里要验安装就走 install 接口显式触发。
         ...(process.env.VITEST ? { offline: true } : {}),
@@ -661,9 +673,6 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   // 服务组由插件装配（`host.start()` 之后才就绪），所以这里只登记**读口子**，
   // 真正绑定的时刻在下面的 ⑥ 段 —— 这里提前调用会撞「Agent 还没装配」。
   const app = host.app
-
-  // 技能库的路由（挂在 agentPorts 之前，顺序不影响 Hono 的匹配；必须在 start() 之前）
-  app.route('/', skillsHostReady.routes)
 
   // ---- 装配阶段（顺序即匹配优先级；全部必须在 start() 之前完成，Hono 首次 fetch 后冻结）----
   // ① 跨域：**必须最先**（实测：cors 后注册对已注册路由不生效）。
@@ -885,6 +894,10 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    // ①.5 本地 test 模型端点（用户口径 2026-10-09）：一个假的 OpenAI 兼容端点，
    //      命中「test模型」时由它就地伪造回复，完全不请求真实后台。
    //      必须排在 ui 静态兜底（⑤ 的 get('*')）之前，否则会被通配吃掉。
+   // 技能库的路由同理：必须排在管理令牌等中间件之后（写接口要被令牌拦）、
+   // ui 静态兜底之前。Hono 按注册顺序匹配：先挂的路由会吃掉请求，
+   // 后挂的中间件（实测）对它们一律不执行 —— 2026-12-05 审查发现挂早了会绕过鉴权。
+   app.route('/', skillsHostReady.routes)
    app.route('/', testModelRoutes({ dataRoot: dataDir }))
    // 启动时就把场景素材写好（图片 / 多工具场景要用 read_file 真读它们）。
    // 素材落在 <数据根>/agent 下 —— Agent 关闭时不许碰这个目录（见 agentDisabled 测试），
@@ -1304,32 +1317,65 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   const mcpEnabled = opts.mcp !== false
   if (mcpEnabled) {
     /**
-     * `/mcp` 没有令牌（首版取舍：SDK transport 只认 Host/Origin）。
-     * 那就至少留一条审计：谁在什么时候调了哪个工具。
+     * `/mcp` 的大多数读工具没有令牌（首版取舍：SDK transport 只认 Host/Origin）。
+     * 会下载并写盘的 `skill_ensure` 必须带管理令牌；内置画布 MCP 自己的配置里会带上它。
+     * 同时留一条审计：谁在什么时候调了哪个工具。
      *
      * 读工具名要碰 body，但 transport 还要用同一个请求 —— 所以 clone 一份来解析，
      * 原请求原样往下交。克隆失败（不是 JSON-RPC、例如 GET 的 SSE 流）就只记路径。
      */
     app.use('/mcp', async (c, next) => {
       const method = c.req.method.toUpperCase()
-      let tool: string | undefined
+      const calledTools: string[] = []
+      let nestedBatch = false
       if (method === 'POST') {
         try {
-          const body = (await c.req.raw.clone().json()) as { method?: unknown; params?: { name?: unknown } }
-          if (body?.method === 'tools/call' && typeof body.params?.name === 'string') tool = body.params.name
+          const body = (await c.req.raw.clone().json()) as unknown
+          /*
+           * JSON-RPC 允许批量数组。以前只解析单个对象，数组里的 tools/call
+           * 会让 tool 变成 undefined，于是 skill_ensure 绕过了管理令牌（实测 200）。
+           * 这里把单条和批量都展开；再有一层数组就按高风险处理（fail closed）。
+           */
+          const items = Array.isArray(body) ? body : [body]
+          for (const item of items) {
+            if (Array.isArray(item)) {
+              nestedBatch = true
+              continue
+            }
+            if (!item || typeof item !== 'object') continue
+            const msg = item as { method?: unknown; params?: { name?: unknown } }
+            if (msg.method === 'tools/call' && typeof msg.params?.name === 'string') {
+              calledTools.push(msg.params.name)
+            }
+          }
         } catch {
           /* 不是 JSON-RPC：不记工具名 */
         }
       }
+      const tool = calledTools.length === 1 ? calledTools[0] : undefined
       const base = {
         action: 'mcp/call' as const,
         method,
-        path: tool ? '/mcp#' + tool : '/mcp',
+        path: tool ? '/mcp#' + tool : calledTools.length > 1 ? '/mcp#' + calledTools.join(',') : '/mcp',
         token: 'disabled' as const,
         ...(c.req.header('origin') ? { origin: c.req.header('origin')! } : {}),
         ...(c.req.header('host') ? { host: c.req.header('host')! } : {}),
       }
+      // 批量里只要有一条会写盘，就整包要求令牌；嵌套数组一律按高风险处理。
+      const needsAdminToken =
+        adminAuthEnabled && method === 'POST' && (nestedBatch || calledTools.includes('skill_ensure'))
       await audit.append({ ...base, result: 'attempt' })
+      if (needsAdminToken && adminAuth.verify(c.req.header('x-admin-token')) !== 'ok') {
+        await audit.append({ ...base, result: 'rejected', reason: 'missing-admin-token' })
+        return c.json(
+          {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32001, message: 'skill_ensure 需要管理令牌（x-admin-token）' },
+          },
+          403,
+        )
+      }
       try {
         await next()
       } catch (err) {
@@ -1374,8 +1420,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         // 技能库：Agent 用 skill_status / skill_ensure 按需安装（用户口径 2026-12-04）
         {
           list: () => skillsHostReady.port.list(),
+          status: () => skillsHostReady.port.status(),
           read: (key: string) => skillsHostReady.port.read(key),
-          ensure: (ref: unknown) => skillsHostReady.port.ensure(ref as never),
+          ensure: (ref: unknown, o?: { link?: boolean }) => skillsHostReady.port.ensure(ref as never, o),
         },
       ),
     )
@@ -1534,8 +1581,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       // 这里先用**请求的**端口写一次；真实端口在 start() 的 listen 回调里再纠正。
       // 失败只记日志，不拦启动 —— 用户可能根本没用 Agent。
       if (mcpEnabled && opts.builtinCanvasMcp !== false) {
+        const mcpHeaders = adminAuthEnabled ? { 'x-admin-token': adminAuth.token } : undefined
         await agentServices().config
-          .ensureBuiltinCanvasMcp(`http://${opts.hostname ?? '127.0.0.1'}:${port}/mcp`)
+          .ensureBuiltinCanvasMcp(`http://${opts.hostname ?? '127.0.0.1'}:${port}/mcp`, mcpHeaders)
           .catch((err) => console.warn('[agent] 内置画布 MCP 写入失败：' + String(err)))
       }
     } else {
@@ -1800,8 +1848,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
             const services = tryAgentServices()
             if (!services) return
             if (mcpEnabled && opts.builtinCanvasMcp !== false) {
+              const mcpHeaders = adminAuthEnabled ? { 'x-admin-token': adminAuth.token } : undefined
               await services.config
-                .ensureBuiltinCanvasMcp(`http://${hostname}:${info.port}/mcp`)
+                .ensureBuiltinCanvasMcp(`http://${hostname}:${info.port}/mcp`, mcpHeaders)
                 .catch((err) => console.warn('[agent] 内置画布 MCP 地址纠正失败：' + String(err)))
             }
             await ensureTestModel(`http://${hostname}:${info.port}`).catch((err) =>

@@ -20,6 +20,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { skillsForAgent } from '../routes/mcp'
 
 describe('MCP 工具清单', () => {
   /**
@@ -82,6 +83,30 @@ describe('MCP 工具清单', () => {
     for (const n of ['generation_actions', 'generation_create', 'generation_status']) {
       expect(names).toContain(n)
     }
+  })
+
+  it('技能工具在清单里（Provider 技能按需安装）', () => {
+    const names = listTools().map((t) => t.name)
+    expect(names).toContain('skill_status')
+    expect(names).toContain('skill_ensure')
+  })
+
+  it('★ MCP 请求头里的 Agent id 会传给技能安装口', async () => {
+    const seen: Array<{ key: string; agentId?: string; link?: boolean }> = []
+    const port = {
+      list: async () => [],
+      read: async () => undefined,
+      ensure: async (ref: unknown, opts?: { link?: boolean; agentId?: string }) => {
+        seen.push({ key: (ref as { key: string }).key, ...opts })
+        return { key: (ref as { key: string }).key, state: 'ready' }
+      },
+    }
+    const bound = skillsForAgent(port, 'writer')
+    expect(bound).not.toBe(port)
+    await bound!.ensure({ key: 'seedance-2.0' }, { link: true })
+    expect(seen).toEqual([{ key: 'seedance-2.0', link: true, agentId: 'writer' }])
+    // 没头的旧配置：原样使用，回落当前 Agent
+    expect(skillsForAgent(port, '')).toBe(port)
   })
 
   it('每个工具都有非空描述（AI 靠描述决定用哪个）', () => {
@@ -150,7 +175,22 @@ describe('MCP 工具清单', () => {
         history: new HistoryStore(dir),
         resolveResourceUrl: async (_c, ref) => ref,
       })
-      const server = createCanvasMcpServer(doc, registry, tasks)
+      const server = createCanvasMcpServer(
+        doc,
+        registry,
+        tasks,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          list: async () => [],
+          read: async () => undefined,
+          ensure: async () => ({ key: 'demo', state: 'ready' }),
+        },
+      )
       // SDK 内部把已注册工具放在 _registeredTools；用它核对清单没有"列了却没注册"的落空项
       const registered = Object.keys(
         (server as unknown as { _registeredTools?: Record<string, unknown> })._registeredTools ?? {},

@@ -212,6 +212,8 @@ export const TOOL_LIST: McpTool[] = [
   { name: 'generation_quote', description: '按当前参数和素材估算这次生成的档位摘要与人民币价格（只读、不扣费）' },
   { name: 'generation_create', description: '提交一次生成任务（不开页面也能干活）；结果写回指定节点' },
   { name: 'generation_status', description: '查一次生成任务的状态与产物' },
+  { name: 'skill_status', description: '查看技能库里哪些技能已安装、缺失或失败，以及失败原因' },
+  { name: 'skill_ensure', description: '按 key 或 GitHub / npx 引用安装技能；装好后读返回目录里的 SKILL.md' },
 ]
 
 /** 列出所有工具 */
@@ -298,8 +300,12 @@ export function createCanvasMcpServer(
    */
   skills?: {
     list(): Promise<Array<{ key: string; title?: string; description?: string; state: string; dir?: string; source?: string; error?: string }>>
+    status?(): Promise<Array<{ key: string; title?: string; description?: string; state: string; dir?: string; source?: string; error?: string }>>
     read(key: string): Promise<string | undefined>
-    ensure(ref: unknown): Promise<{ key: string; state: string; dir?: string; error?: string }>
+    ensure(
+      ref: unknown,
+      opts?: { link?: boolean; agentId?: string },
+    ): Promise<{ key: string; state: string; dir?: string; error?: string; linkedToAgent?: boolean }>
   },
 ): McpServer {
   const server = new McpServer({ name: 'plume-canvas', version: '0.0.0' })
@@ -831,7 +837,7 @@ export function createCanvasMcpServer(
       },
       async (args) => {
         try {
-          const rows = await skills.list()
+          const rows = await (skills.status ? skills.status() : skills.list())
           const filtered = args.key ? rows.filter((r) => r.key === args.key) : rows
           return toText({ ok: true, skills: filtered })
         } catch (err) {
@@ -853,9 +859,23 @@ export function createCanvasMcpServer(
                 repo: z.string().describe('owner/name'),
                 ref: z.string().optional().describe('分支 / tag，缺省 main'),
                 subdir: z.string().optional().describe('仓库内的子目录'),
+                layout: z
+                  .object({
+                    mode: z.enum(['whole-repo', 'children', 'subdir']),
+                    root: z.string().optional().describe('children / subdir 使用的仓库内目录'),
+                  })
+                  .optional(),
+                index: z
+                  .object({
+                    enabled: z.boolean().optional(),
+                    title: z.string().optional(),
+                    description: z.string().optional(),
+                  })
+                  .optional()
+                  .describe('根目录没有 SKILL.md 时生成的索引'),
               })
               .optional(),
-            npx: z.string().optional().describe('npx skills 的包名（暂不支持）'),
+            npx: z.string().optional().describe('固定形式：npx -y skills add owner/repo 或 npm 包名'),
           })
           .optional()
           .describe('结构化引用（没有 key 时用）'),
@@ -864,7 +884,8 @@ export function createCanvasMcpServer(
         const ref = args.key ? { key: args.key } : args.ref ? { ...args.ref, key: args.key } : undefined
         if (!ref) return toText({ ok: false, error: '需要 key 或 ref' })
         try {
-          const status = await skills.ensure(ref)
+          // 装完必须挂到当前 Agent；只返回共享库绝对路径时，Agent 的文件工具可能读不到。
+          const status = await skills.ensure(ref, { link: true })
           return toText({
             ok: status.state !== 'failed',
             ...status,
@@ -910,9 +931,16 @@ export function createCanvasMcpServer(
           if (model && model.enabled === false) return []
           const skillRefs = skillRefsOfAction(a, provider)
           const skillHint = skillHintOf(skillRefs)
+          // `fields` 里也可能写 [skill:key]（老 Provider 的轻量写法）；
+          // 直接展开 `...a` 会把标记原样带给 AI，用户看到的参数说明里也会留着。
+          const fields = a.fields?.map((f) => ({
+            ...f,
+            ...(f.description ? { description: displayDescription(f.description) } : {}),
+          }))
           return [
             {
               ...a,
+              ...(fields ? { fields } : {}),
               // 界面显示用的描述去掉 [skill:key] 标记；结构化引用单独给
               ...(a.description ? { description: displayDescription(a.description) } : {}),
               providerId: provider?.id ?? '',

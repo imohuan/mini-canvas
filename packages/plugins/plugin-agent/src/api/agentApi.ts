@@ -407,6 +407,14 @@ export class AgentApi {
     return this.json('/api/agent/skills/registry/refresh', { method: 'POST' })
   }
 
+  /** 保存作者清单 URL；空串表示只用内置技能 */
+  saveSkillRegistryUrl(url: string, refresh = true): Promise<Record<string, unknown>> {
+    return this.json('/api/agent/skills/registry', {
+      method: 'PUT',
+      body: JSON.stringify({ url, refresh }),
+    })
+  }
+
   /** 全部技能状态（已装 + 清单里没装的） */
   skillStatus(): Promise<Record<string, unknown>> {
     return this.json('/api/agent/skills/status')
@@ -420,6 +428,14 @@ export class AgentApi {
   /** 启动任务列表 */
   skillBootstrapTasks(): Promise<Record<string, unknown>> {
     return this.json('/api/agent/skills/bootstrap')
+  }
+
+  /** 手动重跑一条启动任务 */
+  runSkillBootstrapTask(id: string, owner: string): Promise<Record<string, unknown>> {
+    return this.json(
+      '/api/agent/skills/bootstrap/' + encodeURIComponent(id) + '/run?owner=' + encodeURIComponent(owner),
+      { method: 'POST' },
+    )
   }
 
   /** 删一条启动任务 */

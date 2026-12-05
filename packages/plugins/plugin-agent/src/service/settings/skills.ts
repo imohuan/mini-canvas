@@ -98,6 +98,18 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     }
   }
 
+  /** 保存远程清单 URL（空串 = 只用内置技能） */
+  async function saveSkillRegistryUrl(url: string): Promise<void> {
+    try {
+      await api.saveSkillRegistryUrl(url)
+      await loadSkillRegistry()
+      await loadSkillStatus()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      throw err
+    }
+  }
+
   /** 全部技能状态（已装 + 清单里没装的） */
   async function loadSkillStatus(): Promise<void> {
     try {
@@ -131,6 +143,15 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     await loadSkillBootstrap()
   }
 
+  /** 重跑一条启动任务（装完会挂到当前 Agent） */
+  async function runSkillBootstrap(id: string, owner: string): Promise<void> {
+    await api.runSkillBootstrapTask(id, owner)
+    await Promise.all([loadSkillBootstrap(), loadSkillStatus(), loadSharedSkills()])
+    // 任务成功后会在 Agent 目录写指路文件；重新拉一次会话配置，
+    // 让当前 Agent 的“已安装技能”立即出现，不用切页或刷新浏览器。
+    await deps.refresh()
+  }
+
   /** Provider 引用的技能 */
   async function loadSkillRefs(): Promise<void> {
     try {
@@ -151,9 +172,11 @@ export function createSkillDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     removeSharedSkill,
     loadSkillRegistry,
     refreshSkillRegistry,
+    saveSkillRegistryUrl,
     loadSkillStatus,
     installSkillRef,
     loadSkillBootstrap,
+    runSkillBootstrap,
     removeSkillBootstrap,
     loadSkillRefs,
   }

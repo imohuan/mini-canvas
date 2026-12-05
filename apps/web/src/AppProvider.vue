@@ -8,10 +8,32 @@
  */
 import { RenderProvider } from '@plume-canvas/vue-render'
 import { Context } from '@plume-canvas/canvas-data'
-import { createCanvasBaseAppPlugin } from '@plume-canvas/plugin-sdk'
+import { createCanvasBaseAppPlugin, withAdminToken } from '@plume-canvas/plugin-sdk'
 import { createPluginManager } from '@plume-canvas/canvas-render'
 import { setReadyHost } from './composables/ui/hostRuntime'
 import { createDefaultStorageAdapter, resolveAppPlugins } from './assembly'
+
+/**
+ * 技能启动任务的浏览器端口（`ctx.agent.skillBootstrap` 的落点）。
+ *
+ * 任务本身由后台执行（下载 / 解压 / 挂到 Agent 都要写磁盘），界面只负责登记与查看。
+ * 为什么不放在插件里：启动任务的 KV 在 cloud-server，画布插件拿不到磁盘；
+ * 统一由宿主提供端口，任何插件都能用同一套 API。
+ */
+async function skillBootstrapRequest(url: string, init?: RequestInit): Promise<unknown[]> {
+  const headers = withAdminToken({
+    ...(init?.body ? { 'content-type': 'application/json' } : {}),
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  })
+  const res = await fetch(url, { ...init, headers })
+  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; tasks?: unknown[]; error?: string }
+  if (!res.ok || body.ok === false) {
+    throw new Error(body.error || '技能启动任务接口失败：HTTP ' + res.status)
+  }
+  return Array.isArray(body.tasks) ? body.tasks : []
+}
+
+const BOOTSTRAP_URL = '/api/agent/skills/bootstrap'
 
 async function bootstrap() {
   const ctx = new Context({ dev: import.meta.env.DEV })
@@ -30,6 +52,32 @@ async function bootstrap() {
    */
   const appManager = createPluginManager(ctx, { hiddenPlugins: [appBase.name] })
   const revokeAppManager = ctx.inject('appPluginManager', appManager)
+  const revokeSkillBootstrap = ctx.inject('agentSkillBootstrap', {
+    list: () => skillBootstrapRequest(BOOTSTRAP_URL),
+    upsert: (task: { owner?: string }) => {
+      if (!task.owner) return Promise.reject(new Error('技能启动任务缺少 owner'))
+      return skillBootstrapRequest(BOOTSTRAP_URL, { method: 'POST', body: JSON.stringify(task) })
+    },
+    remove: async (owner: string, id?: string) => {
+      if (id) {
+        return skillBootstrapRequest(
+          BOOTSTRAP_URL + '/' + encodeURIComponent(id) + '?owner=' + encodeURIComponent(owner),
+          { method: 'DELETE' },
+        )
+      }
+      // 只给 owner：逐条删（后台没有「按 owner 批量删」的 HTTP 口）。
+      const tasks = (await skillBootstrapRequest(BOOTSTRAP_URL)) as Array<{ id?: string; owner?: string }>
+      let latest: unknown[] = tasks
+      for (const t of tasks) {
+        if (t.owner !== owner || !t.id) continue
+        latest = await skillBootstrapRequest(
+          BOOTSTRAP_URL + '/' + encodeURIComponent(t.id) + '?owner=' + encodeURIComponent(owner),
+          { method: 'DELETE' },
+        )
+      }
+      return latest
+    },
+  })
   // 所有插件只登记一次：不依赖 doc 的立刻启动，依赖 doc 的停在 PENDING 等画布。
   for (const plugin of await resolveAppPlugins()) ctx.plugin(plugin)
   // build 版本：界面包不含任何插件，改为从 cloud-server 的清单装载。
@@ -63,6 +111,7 @@ async function bootstrap() {
     dispose: async () => {
       await appBase.services.save.flush()
       revokeAppManager()
+      revokeSkillBootstrap()
       appBase.services.settingsPersist?.dispose()
       appBase.services.resources.dispose()
       setReadyHost(undefined)

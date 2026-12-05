@@ -19,6 +19,7 @@ import {
   defaultSystemConfig,
 } from '@prismshadow/penguin-core'
 import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentSkillSources, sharedSkillsDir } from './agentPaths.js'
+import { isSafeAgentId } from './profiles.js'
 import type { AgentKvPort, AgentPromptSectionView, AgentSkillLibraryPort } from '../ports.js'
 import {
   agentContextPlaceholders,
@@ -37,6 +38,33 @@ import {
   walk,
   writeSystemConfig,
 } from './configTools.js'
+
+/**
+ * 共享技能名必须是**单个普通目录名**。
+ *
+ * 旧校验 `/^[A-Za-z0-9_.-]+$/` 放过了 `.` 和 `..`；`removeSharedSkill('..')`
+ * 会解析到数据根并递归删除。这里和安装器的白名单对齐，并额外挡住点开头、
+ * 连续点、尾点、原型键名与 Windows 设备名。
+ */
+export function isSafeSharedSkillName(name: string): boolean {
+  if (name.length < 1 || name.length > 64) return false
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return false
+  if (name.includes('..') || name.endsWith('.')) return false
+  if (name === '__proto__' || name === 'constructor' || name === 'prototype') return false
+  return !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(name)
+}
+
+/** 解析共享技能目录，并再按 path.relative 做一次边界检查。 */
+function sharedSkillPathOf(dataRoot: string, name: string): string {
+  if (!isSafeSharedSkillName(name)) throw new Error('技能名不合法：' + name)
+  const root = path.resolve(sharedSkillsDir(dataRoot))
+  const target = path.resolve(root, name)
+  const rel = path.relative(root, target)
+  if (!rel || rel !== name || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error('技能名不合法：' + name)
+  }
+  return target
+}
 
 export class AgentConfigBase {
   /**
@@ -646,8 +674,33 @@ export class AgentConfigBase {
    */
   async linkSharedSkill(name: string): Promise<AgentSkillView[]> {
     await this.ensureInit()
-    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new Error('技能名不合法：' + name)
-    const sharedDir = path.join(sharedSkillsDir(this.dataRoot), name)
+    await this.installSharedSkillLink(name, this.agentId)
+    return this.skills()
+  }
+
+  /**
+   * 把共享技能挂到**指定的** Agent，而不是设置页当前正在编辑的那个。
+   *
+   * MCP 请求来自哪个 Agent，由内置画布 MCP 的 `x-agent-id` 头带过来：
+   * 不按请求身份挂载时，用户一边在设置页看 writer、一边让 canvas-agent 调工具，
+   * 技能会被挂到 writer，当前干活的 Agent 反而看不到。
+   */
+  async linkSharedSkillForAgent(name: string, agentId: string): Promise<void> {
+    if (!isSafeAgentId(agentId)) throw new Error('Agent 配置名不合法：' + agentId)
+    if (agentId === this.agentId) await this.ensureInit()
+    else {
+      await loadAgentState({
+        agentId,
+        projectId: AGENT_PROJECT_ID,
+        root: this.sdkRoot,
+        init: {},
+      })
+    }
+    await this.installSharedSkillLink(name, agentId)
+  }
+
+  private async installSharedSkillLink(name: string, agentId: string): Promise<void> {
+    const sharedDir = sharedSkillPathOf(this.dataRoot, name)
     const raw = await fs.readFile(path.join(sharedDir, 'SKILL.md'), 'utf8').catch(() => '')
     if (!raw) throw new Error('共享库里没有这个技能：' + name)
     const meta = parseSkillFrontmatter(raw)
@@ -673,12 +726,11 @@ export class AgentConfigBase {
       '不要把这个目录当成本技能的副本：本目录只有这份指路文件。',
     ].join('\n')
     const linkId = AgentConfigBase.linkIdOf(name)
-    await installSkill(this.sdkRoot, AGENT_PROJECT_ID, this.agentId, {
+    await installSkill(this.sdkRoot, AGENT_PROJECT_ID, agentId, {
       name: linkId,
       content: front + body,
       files: { 'link.json': JSON.stringify({ sharedName: name, sharedDir }, null, 2) },
     })
-    return this.skills()
   }
 
   /** 列出共享技能库（设置页「把技能挂给这个 Agent」的下拉） */
@@ -727,8 +779,7 @@ export class AgentConfigBase {
    * Agent 还挂着一个死人链接」的中间态。
    */
   async removeSharedSkill(name: string): Promise<void> {
-    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new Error('技能名不合法：' + name)
-    const shared = path.join(sharedSkillsDir(this.dataRoot), name)
+    const shared = sharedSkillPathOf(this.dataRoot, name)
     const st = await fs.stat(shared).catch(() => null)
     if (!st?.isDirectory()) throw new Error('共享库里没有这个技能：' + name)
 

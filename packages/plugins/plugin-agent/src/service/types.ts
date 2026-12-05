@@ -215,7 +215,17 @@ export interface AgentServiceState {
     installedAt?: number
   }>
   /** 插件注册的启动任务 */
-  skillBootstrap: Array<{ id: string; owner: string; order?: number; ref: unknown; optional?: boolean; createdAt?: number }>
+  skillBootstrap: Array<{
+    id: string
+    owner: string
+    order?: number
+    ref: unknown
+    optional?: boolean
+    createdAt?: number
+    lastState?: 'ready' | 'failed'
+    lastError?: string
+    lastAttemptAt?: number
+  }>
   /** Provider 引用的技能（按平台 / 模型分组） */
   skillRefs: Array<{
     providerId: string
@@ -441,12 +451,16 @@ export interface AgentService {
   loadSkillRegistry(): Promise<void>
   /** 手动刷新远程清单 */
   refreshSkillRegistry(): Promise<void>
+  /** 保存远程清单 URL（空串 = 只用内置技能） */
+  saveSkillRegistryUrl(url: string): Promise<void>
   /** 全部技能状态（已装 + 清单里没装的） */
   loadSkillStatus(): Promise<void>
   /** 按 key / ref 安装一个技能 */
   installSkillRef(body: { key?: string; ref?: unknown; force?: boolean }): Promise<void>
   /** 插件注册的启动任务 */
   loadSkillBootstrap(): Promise<void>
+  /** 重跑一条启动任务（装完会挂到当前 Agent） */
+  runSkillBootstrap(id: string, owner: string): Promise<void>
   /** 删一条启动任务 */
   removeSkillBootstrap(id: string, owner?: string): Promise<void>
   /** Provider 引用的技能 */
