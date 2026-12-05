@@ -10,6 +10,10 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { isSafeSkillKey, type SkillRegistryEntry } from './installer.js'
 
+/** 官方作者清单仓库：新增技能只需改这里，不必重新发布 Agent 插件。 */
+export const DEFAULT_SKILL_REGISTRY_URL =
+  'https://raw.githubusercontent.com/imohuan/plume-canvas-skills/main/skills-registry.json'
+
 /** 内置种子：计划里定的两条 */
 export const BUILTIN_SKILLS: Record<string, SkillRegistryEntry> = {
   'seedance-2.0': {
@@ -150,7 +154,7 @@ export class SkillsRegistry {
 
   constructor(opts: SkillsRegistryOptions) {
     this.cacheFile = path.resolve(opts.cacheFile)
-    this.url = (opts.url ?? '').trim()
+    this.url = (opts.url ?? DEFAULT_SKILL_REGISTRY_URL).trim()
     this.urlWasSet = opts.url !== undefined
     this.timeoutMs = opts.timeoutMs ?? 15_000
     this.fetchImpl = opts.fetchImpl ?? fetch

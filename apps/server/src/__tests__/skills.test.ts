@@ -22,7 +22,14 @@ import {
   recipeOf,
   planFromRef,
 } from '../skills/installer'
-import { SkillsRegistry, BUILTIN_SKILLS, extractSkillMarks, isSafeRegistryUrl, stripSkillMarks } from '../skills/registry'
+import {
+  SkillsRegistry,
+  BUILTIN_SKILLS,
+  DEFAULT_SKILL_REGISTRY_URL,
+  extractSkillMarks,
+  isSafeRegistryUrl,
+  stripSkillMarks,
+} from '../skills/registry'
 import { dedupeTasks, readBootstrapTasks, removeBootstrapTasks, upsertBootstrapTask, type AgentSkillBootstrapTask } from '../skills/bootstrap'
 import { skillRefsOfAction, skillHintOf } from '../skills/refs'
 import type { ActionDef, Provider } from '../providers/types'
@@ -235,6 +242,11 @@ describe('清单', () => {
   it('内置两条种子始终在', async () => {
     const reg = new SkillsRegistry({ cacheFile: path.join(skillsDir, '.registry.json') })
     expect(Object.keys(reg.get().skills).sort()).toEqual(Object.keys(BUILTIN_SKILLS).sort())
+  })
+
+  it('未显式配置时使用公开作者清单仓库', () => {
+    const reg = new SkillsRegistry({ cacheFile: path.join(skillsDir, '.registry.json') })
+    expect(reg.get().url).toBe(DEFAULT_SKILL_REGISTRY_URL)
   })
 
   it('远程失败时继续用缓存', async () => {

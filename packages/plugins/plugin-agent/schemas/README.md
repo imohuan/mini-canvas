@@ -9,6 +9,10 @@
 
 公开地址：
 
+- 技能数据仓库：
+  `https://github.com/imohuan/plume-canvas-skills`
+- 远程清单：
+  `https://raw.githubusercontent.com/imohuan/plume-canvas-skills/main/skills-registry.json`
 - GitHub：
   `https://github.com/imohuan/mini-canvas/tree/main/packages/plugins/plugin-agent/schemas`
 - Schema raw：
@@ -21,5 +25,7 @@
 边界：
 
 - Schema 跟着插件版本走，保证离线安装的插件也有校验定义。
-- 技能作者清单（例如 `skills-registry.json`）放在独立仓库，Agent 启动时拉取并缓存。
+- 技能作者清单放在
+  [`imohuan/plume-canvas-skills`](https://github.com/imohuan/plume-canvas-skills)，
+  Agent 默认拉取并缓存。
 - 插件包不内置第三方技能文件。

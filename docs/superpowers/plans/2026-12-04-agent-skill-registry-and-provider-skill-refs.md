@@ -28,12 +28,14 @@
 
 新增 `skills-registry.schema.json` 和示例 `skills-registry.example.json`。清单顶层是 `skills` 映射，key 是稳定技能名，不是 URL：
 
-这两个文件放在 Agent 插件包里，作为唯一来源：
+这两个文件放在 Agent 插件包里，作为规则定义的唯一来源：
 
 - `packages/plugins/plugin-agent/schemas/skills-registry.schema.json`
 - `packages/plugins/plugin-agent/schemas/skills-registry.example.json`
 
-它们会随 npm 包发布。真正的技能目录数据放在单独的公开清单仓库，新增技能不需要重新发布 Agent 插件。
+它们会随 npm 包发布。真正的技能目录数据放在
+[`imohuan/plume-canvas-skills`](https://github.com/imohuan/plume-canvas-skills)，
+新增技能不需要重新发布 Agent 插件。
 
 ```json
 {
@@ -211,7 +213,9 @@ type SkillRef =
 - 技能包整包落盘，不在 npm 包里内置技能文件。
 - 远程清单的 `repo` 只写 `owner/name`，完整 GitHub URL 仅用于 Provider 引用。
 - 远程清单不执行任意脚本；只使用内置声明式安装器。这是“扩展版 npx skills”的安全边界。
-- 当前还没有作者清单仓库；先交付 schema 和示例，默认清单 URL 留空，用内置两条 GitHub 源兜底。仓库建好后在设置里填 URL 即可。
+- 作者清单仓库为 `imohuan/plume-canvas-skills`，默认地址是
+  `https://raw.githubusercontent.com/imohuan/plume-canvas-skills/main/skills-registry.json`；
+  拉取失败继续使用缓存和内置两条 GitHub 源。
 - `local` 相对路径不作为 v1 的 Provider 引用方式；本地技能继续走现有“按目录导入”界面。
 - `npx skills` 固定在 `1.10.0`；Node 低于 22.20 或 npx 失败时自动使用内置下载器。
 
@@ -296,6 +300,8 @@ Windows 上这条链接就是 `mklink /J` 的 junction，不是 `SKILL.md + link
 
 公网地址：
 
+- 技能数据仓库：`https://github.com/imohuan/plume-canvas-skills`
+- 远程清单：`https://raw.githubusercontent.com/imohuan/plume-canvas-skills/main/skills-registry.json`
 - GitHub 目录：`https://github.com/imohuan/mini-canvas/tree/main/packages/plugins/plugin-agent/schemas`
 - Schema：`https://raw.githubusercontent.com/imohuan/mini-canvas/main/packages/plugins/plugin-agent/schemas/skills-registry.schema.json`
 - 示例：`https://raw.githubusercontent.com/imohuan/mini-canvas/main/packages/plugins/plugin-agent/schemas/skills-registry.example.json`
@@ -322,6 +328,6 @@ Get-Item C:\Users\Administrator\.plume\agent\plume-canvas\agents\canvas-agent\ag
 
 ## 后续可选项
 
-1. 远程作者清单数据单独放公开仓库；Schema 和示例继续留在 Agent 插件包里。
+1. 以后只改 `imohuan/plume-canvas-skills` 的 `skills-registry.json` 即可新增技能。
 2. 发布 Agent 插件后复核 unpkg 地址，确保 npm 包包含 `schemas/`。
 
