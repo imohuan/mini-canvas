@@ -17,6 +17,7 @@ import { useCanvasRender, useUiComponent } from '@plume-canvas/canvas-render'
 import { ThumbCache, type ThumbResourcePort, type TierImage } from './thumbCanvas'
 import { makeThumbRef, thumbRefParam } from './thumbKey'
 import { readThumbTiers, resolveThumbTier, thumbTargetFor, thumbTierKeys, type ThumbTierConfig } from './thumbTier'
+import { displayMaxSideFor, displayVariantUrl } from './displayVariant'
 import { endEdit, isEditing } from './cropSession'
 import { isPainting } from './paintSession'
 import { clearImageBroken, isImageBroken, markImageBroken } from './imageStatus'
@@ -120,6 +121,18 @@ const zoom = computed(() => Math.max((flow.viewport.value?.zoom ?? 1) || 1, 0.01
 const canvasMinZoom = computed(() => ctx?.get<{ get(k: string): unknown }>('settings')?.get('minZoom'))
 const tier = computed(() => resolveThumbTier(zoom.value, tierCfg.value, canvasMinZoom.value))
 
+/** 变体地址请求失败一次就回退原图；换图后重置。 */
+const variantFailed = ref(false)
+const variantSrc = computed(() => {
+  if (editing.value || variantFailed.value) return ''
+  return (
+    displayVariantUrl(imageUrl.value, {
+      maxSide: displayMaxSideFor(tier.value, tierCfg.value),
+      quality: Math.round(tierCfg.value.quality * 100),
+    }) ?? ''
+  )
+})
+
 /**
  * 本节点的小图缓存 + 当前展示地址。
  *
@@ -132,7 +145,11 @@ const tier = computed(() => resolveThumbTier(zoom.value, tierCfg.value, canvasMi
  */
 const thumbCache = new ThumbCache()
 const tierImage = ref<TierImage | null>(null)
-const displaySrc = computed(() => (editing.value ? imageUrl.value : tierImage.value?.url || imageUrl.value))
+const displaySrc = computed(() => {
+  if (editing.value) return imageUrl.value
+  if (variantSrc.value) return variantSrc.value
+  return tierImage.value?.url || imageUrl.value
+})
 
 /**
  * 按当前档位取（或生成）小图。
@@ -151,12 +168,18 @@ watch(
   // （2026-10-15 用户实测：「重新设置了最大宽高……它依然使用的是之前的图片」）。
   // 质量同理：它变了也得重新编码一份。
   [tier, imageUrl, editing, () => tierCfg.value.tier2Width, () => tierCfg.value.tier2Height,
-   () => tierCfg.value.tier3Width, () => tierCfg.value.tier3Height, () => tierCfg.value.quality],
+   () => tierCfg.value.tier3Width, () => tierCfg.value.tier3Height,
+   () => tierCfg.value.displayMaxSide, () => tierCfg.value.quality],
   () => {
     const wantTier = tier.value
     const src = imageUrl.value
+    // 云端资源已有服务端变体：不再让浏览器为了缩略图去解码原图。
+    if (editing.value || !src || variantSrc.value) {
+      tierImage.value = null
+      return
+    }
     const box = thumbTargetFor(wantTier, tierCfg.value)
-    if (editing.value || !src || !box) {
+    if (!box) {
       tierImage.value = null
       return
     }
@@ -207,6 +230,7 @@ function thumbResources(): ThumbResourcePort | undefined {
 watch(imageUrl, (prev) => {
   if (prev) thumbCache.clearSource(prev)
   tierImage.value = null
+  variantFailed.value = false
   clearImageBroken(props.id)
 })
 
@@ -220,6 +244,11 @@ const ops = createImageOps(ctx)
  * （见上面 watch 里的 made 判空），所以没有"小图 404 被误报成图片失效"这条路。
  */
 function onImgError(): void {
+  // 变体失败一次就回退原图；原图也失败才算图片失效。
+  if (variantSrc.value && displaySrc.value === variantSrc.value) {
+    variantFailed.value = true
+    return
+  }
   markImageBroken(props.id)
 }
 
@@ -232,7 +261,7 @@ function onImgLoad(e: Event): void {
   // 画布上为了省内存可能垫的是等比缩小的缩略图（displaySrc 指向 tierImage）：
   // 用它算**卡片比例**没问题（比例一样），但把它当成原图宽高写进 data 就错了 ——
   // 标题上的「1280×720」和裁剪框的像素换算都读这份数据。
-  const showingOriginal = !tierImage.value || editing.value
+  const showingOriginal = editing.value || displaySrc.value === imageUrl.value
   if (!showingOriginal) return
   // 加载完就按原图比例把卡片尺寸对一遍（用户 2026-11-15 确认的口径）：
   // 拿到原始宽高 → 走最短边/最长边规则算目标尺寸 → 与当前不一致就写回。
@@ -395,7 +424,7 @@ onBeforeUnmount(() => {
   <div class="image-node">
     <div class="frame">
       <img
-        v-if="imageUrl && !broken"
+        v-if="displaySrc && !broken"
         :src="displaySrc"
         alt="节点图片"
         class="img"
@@ -404,6 +433,7 @@ onBeforeUnmount(() => {
         @error="onImgError"
         @load="onImgLoad"
       />
+      <div v-else-if="imageUrl && !broken" class="empty is-loading">图片加载中…</div>
       <!-- 失效也算空态的一种：只换语义色，布局/图标仍是默认件 -->
       <NodeEmptyState
         v-else-if="broken && NodeEmptyState"
@@ -481,5 +511,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   padding: 8px;
   text-align: center;
+}
+
+.empty.is-loading {
+  color: var(--canvas-node-text-muted, #9ca3af);
+  font-size: 12px;
 }
 </style>

@@ -16,7 +16,7 @@ import {
   DEFAULT_IMAGE_CARD_LIMITS, IMAGE_CARD_LIMIT_KEYS, isMediaCardLimitKey,
 } from '@plume-canvas/plugin-sdk'
 import type { DocService } from '@plume-canvas/canvas-data'
-import { thumbTierFields, thumbTierKeys } from './thumbTier'
+import { repairLegacyTierZooms, thumbTierFields, thumbTierKeys } from './thumbTier'
 import { imageTitleExtra } from './imageNodeData'
 import { cardSizePatch, followedCardSizePatch, readImageFitLimits } from './imageFit'
 import { resolveImageSrc } from './imageRefs'
@@ -229,6 +229,16 @@ export const IMAGE_THUMB_KEYS = thumbTierKeys('image')
 
 export function apply(ctx: Context) {
   // 1. 构造即上架 'image' 服务（super(ctx,'image') → ctx.provide，随插件 scope 回收）
+  // 旧版本把两个阈值写成 2 / 2，正常缩放永远落在第三档；启动时修一次。
+  const tierSettings = ctx.tryGet<{ get(key: string): unknown; set?(key: string, value: unknown): void }>('settings')
+  if (tierSettings?.set) {
+    repairLegacyTierZooms(
+      'image',
+      (key) => tierSettings.get(key),
+      (key, value) => tierSettings.set?.(key, value),
+    )
+  }
+
   const image = new ImageService(ctx)
 
   // 1.5 本包**不接触底栏**（用户口径 2026-10-29）。

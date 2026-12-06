@@ -96,9 +96,9 @@ describe('三档判定：边界', () => {
   })
 })
 
-describe('目标框：第一档不生成', () => {
-  it('第一档 null（原图，不该画一张同尺寸的图）', () => {
-    expect(thumbTargetFor(1)).toBeNull()
+describe('目标框：第一档走显示变体', () => {
+  it('第一档给 displayMaxSide 的框（云端走压缩变体，本地仍会跳过）', () => {
+    expect(thumbTargetFor(1)).toEqual({ width: 1080, height: 1080 })
   })
 
   it('第二三档给配置的框', () => {
@@ -150,8 +150,13 @@ describe('配置：按前缀读、坏值各自回落', () => {
 })
 
 describe('组件回落：任何环境都不留空 src', () => {
-  it('SSR（没有 canvas）→ 显示原图地址', async () => {
-    expect(await imgSrc(await render('n1', DATA, 0.1))).toBe(SRC)
+  it('SSR（没有 canvas）→ 云端资源直接走压缩变体地址', async () => {
+    expect(await imgSrc(await render('n1', DATA, 0.1))).toBe(
+      SRC + '?variant=display&max=160&q=80&format=webp',
+    )
+    expect(await imgSrc(await render('n1', DATA, 1))).toBe(
+      SRC + '?variant=display&max=1080&q=80&format=webp',
+    )
   })
 
   it('裁剪中 → 显示原图（浮层按原图像素算框）', async () => {

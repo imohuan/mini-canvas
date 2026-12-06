@@ -120,7 +120,25 @@ export function resolveThumbTier(
 export function thumbTargetFor(tier: ThumbTier, cfg: ThumbTierConfig = DEFAULT_THUMB_TIERS): { width: number; height: number } | null {
   if (tier === 3) return { width: cfg.tier3Width, height: cfg.tier3Height }
   if (tier === 2) return { width: cfg.tier2Width, height: cfg.tier2Height }
-  return null
+  return { width: cfg.displayMaxSide, height: cfg.displayMaxSide }
+}
+
+/**
+ * 修复历史版本留下的坏阈值（用户实测出现过 2 / 2，导致正常缩放永远进第三档）。
+ *
+ * 只在明显异常（>= 1.9）时写回默认 0.45 / 0.3；一般配置一律不动。
+ */
+export function repairLegacyTierZooms(
+  prefix: string,
+  get: (key: string) => unknown,
+  set: (key: string, value: number) => void,
+): boolean {
+  const tier2 = Number(get(prefix + 'Tier2Zoom'))
+  const tier3 = Number(get(prefix + 'Tier3Zoom'))
+  if (!(tier2 >= 1.9 || tier3 >= 1.9)) return false
+  set(prefix + 'Tier2Zoom', DEFAULT_THUMB_TIERS.tier2Zoom)
+  set(prefix + 'Tier3Zoom', DEFAULT_THUMB_TIERS.tier3Zoom)
+  return true
 }
 
 /** 一条设置字段（内核 SettingSchema 用到的那几项） */

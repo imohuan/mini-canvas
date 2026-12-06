@@ -41,6 +41,7 @@ function renderCtx(): CanvasRenderContext {
     ctx: { get: (name: string) => services[name], registryOf: () => new RegistryImpl() },
     // 视口经 flow 暴露（分档显示要读当前缩放）；1 = 第一档（不触发缩略图地址推导）
     flow: { viewport: { value: { zoom: 1 } } },
+    visibleNodes: () => [{ id: 'n1', x: 0, y: 0, w: 100, h: 100 }],
   } as unknown as CanvasRenderContext
 }
 
@@ -74,6 +75,15 @@ describe('平时：图片铺满节点（不留空隙）', () => {
     const html = await render('n1', { url: IMG })
     expect(html.match(/<img/g)?.length).toBe(1)
     expect(imgTag(html)).toContain('alt="节点图片"')
+  })
+
+  it('云端资源首帧直接用变体地址，不出现原图 src', async () => {
+    const url = '/api/canvases/c1/resources/abc.png'
+    const html = await render('n1', { url, imageWidth: 4000, imageHeight: 3000 })
+    const tag = imgTag(html)
+    expect(tag).toContain('variant=display')
+    expect(tag).toContain('max=1080')
+    expect(tag).not.toContain('src="/api/canvases/c1/resources/abc.png"')
   })
 })
 
