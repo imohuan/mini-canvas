@@ -59,7 +59,7 @@ afterEach(() => {
 })
 
 describe('图片分档时间轴', () => {
-  it('挂载后有三档切换卡和两条阈值手柄', async () => {
+  it('挂载后三档标签在轨道里，另有两条阈值手柄', async () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     app = createApp({
@@ -74,18 +74,26 @@ describe('图片分档时间轴', () => {
     await nextTick()
 
     expect(host.querySelector('[data-tier-section="section/canvas/node/image-tiers"]')).toBeTruthy()
-    expect(host.querySelectorAll('.tier-tab')).toHaveLength(3)
     expect(host.querySelectorAll('.tier-seg')).toHaveLength(3)
+    expect(host.querySelectorAll('.tier-seg__name')).toHaveLength(3)
     expect(host.querySelectorAll('.tier-handle')).toHaveLength(2)
+    expect(host.querySelectorAll('.tier-seg.is-selected')).toHaveLength(1)
 
     const text = host.textContent ?? ''
-    expect(text).toContain('160px')
-    expect(text).toContain('512px')
-    expect(text).toContain('1080px')
+    expect(text).toContain('低清')
+    expect(text).toContain('中清')
+    expect(text).toContain('高清')
     expect(text).not.toContain('Tier2Width')
+
+    const accessible = [...host.querySelectorAll('.tier-seg')]
+      .map((el) => el.getAttribute('aria-label') ?? '')
+      .join(' ')
+    expect(accessible).toContain('160px')
+    expect(accessible).toContain('512px')
+    expect(accessible).toContain('1080px')
   })
 
-  it('点中档切换卡，属性面板切到中清档', async () => {
+  it('点中档色块，选中区间高亮且属性面板切到中清档', async () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     app = createApp({
@@ -99,12 +107,13 @@ describe('图片分档时间轴', () => {
     app.mount(host)
     await nextTick()
 
-    const midCard = host.querySelector<HTMLButtonElement>('.tier-tab.is-mid')
+    const midCard = host.querySelector<HTMLButtonElement>('.tier-seg.is-mid')
     expect(midCard).toBeTruthy()
     midCard?.click()
     await nextTick()
 
-    expect(host.querySelector('.tier-tab.is-mid')?.classList.contains('is-selected')).toBe(true)
+    expect(host.querySelector('.tier-seg.is-mid')?.classList.contains('is-selected')).toBe(true)
+    expect(midCard?.getAttribute('aria-pressed')).toBe('true')
     expect(host.querySelector('.tier-detail__name')?.textContent).toContain('中清档')
   })
 

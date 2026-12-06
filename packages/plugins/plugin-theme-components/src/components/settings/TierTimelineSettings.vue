@@ -281,38 +281,6 @@ const memoryLabel = computed(() => {
 
 <template>
   <div v-if="spec" class="tier-timeline" :data-tier-section="sectionId">
-    <div class="tier-timeline__top">
-      <div class="tier-tabs" role="tablist" aria-label="画布显示档位">
-        <button
-          v-for="id in model.order"
-          :key="'tab-' + id"
-          type="button"
-          role="tab"
-          class="tier-tab"
-          :class="['is-' + id, { 'is-selected': selected === id }]"
-          :aria-selected="selected === id"
-          @click="selectTier(id)"
-        >
-          <span class="tier-tab__name">{{ model.tiers[id].short }}</span>
-          <span class="tier-tab__side">
-            {{ model.tiers[id].maxSide }}px
-            <span class="tier-tab__sep">·</span>
-            {{ compactRange(tierRange(model, id)) }}
-          </span>
-        </button>
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        class="tier-timeline__reset"
-        title="恢复图片分档默认值"
-        @click="resetDefaults"
-      >
-        <RotateCcw :size="13" />
-        恢复默认
-      </Button>
-    </div>
-
     <div class="tier-rail">
       <div
         ref="timelineEl"
@@ -328,9 +296,18 @@ const memoryLabel = computed(() => {
             class="tier-seg"
             :class="['is-' + id, { 'is-selected': selected === id }]"
             :style="intervalStyle(id)"
-            :aria-label="model.tiers[id].name + '生效区间'"
+            :aria-label="
+              model.tiers[id].name +
+              ' ' +
+              model.tiers[id].maxSide +
+              'px，' +
+              compactRange(tierRange(model, id))
+            "
+            :aria-pressed="selected === id"
             @click="selectTier(id)"
-          ></button>
+          >
+            <span class="tier-seg__name">{{ model.tiers[id].short }}</span>
+          </button>
         </div>
         <button
           v-for="id in handles"
@@ -367,11 +344,23 @@ const memoryLabel = computed(() => {
           <i class="tier-detail__dot" :class="'is-' + selected"></i>
           {{ selectedTier.name }}
         </strong>
-        <span class="tier-detail__meta">
-          {{ formatZoom(selectedRange[0]) }} – {{ formatZoom(selectedRange[1]) }}
-          <span class="tier-detail__sep">·</span>
-          {{ memoryLabel }} 内存
-        </span>
+        <div class="tier-detail__aside">
+          <span class="tier-detail__meta">
+            {{ formatZoom(selectedRange[0]) }} – {{ formatZoom(selectedRange[1]) }}
+            <span class="tier-detail__sep">·</span>
+            {{ memoryLabel }} 内存
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="tier-timeline__reset"
+            title="恢复图片分档默认值"
+            @click="resetDefaults"
+          >
+            <RotateCcw :size="13" />
+            恢复默认
+          </Button>
+        </div>
       </div>
 
       <div class="tier-detail__controls">
@@ -512,78 +501,6 @@ const memoryLabel = computed(() => {
   padding: 6px 0 12px;
 }
 
-.tier-timeline__top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.tier-tabs {
-  display: grid;
-  flex: 1;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  min-width: 0;
-  padding: 3px;
-  border: 1px solid var(--ui-line-faint, var(--ui-line-soft, #eef0f4));
-  border-radius: var(--plume-control-radius, var(--radius-control, 8px));
-  background: var(--ui-panel-soft, #f7f8fa);
-}
-
-.tier-tab {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px 10px;
-  border: 1px solid transparent;
-  border-radius: calc(var(--plume-control-radius, var(--radius-control, 8px)) - 2px);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--dur-hover, 0.18s) ease, border-color var(--dur-hover, 0.18s) ease,
-    box-shadow var(--dur-hover, 0.18s) ease;
-}
-
-.tier-tab:hover {
-  background: var(--ui-hover-soft, rgb(0 0 0 / 0.035));
-}
-
-.tier-tab.is-selected {
-  border-color: color-mix(in srgb, var(--ui-accent, #0891b2) 32%, var(--ui-line, #e2e5ea));
-  background: var(--ui-panel, #fff);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-}
-
-.tier-tab__name {
-  overflow: hidden;
-  color: var(--ui-ink-dim, #6b7280);
-  font-size: var(--plume-size-control-font, 0.875rem);
-  font-weight: 600;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tier-tab.is-selected .tier-tab__name {
-  color: var(--ui-ink, #18202b);
-}
-
-.tier-tab__side {
-  overflow: hidden;
-  color: var(--ui-ink-mute, #8c95a3);
-  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
-  line-height: 1.35;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tier-tab__sep {
-  margin: 0 2px;
-  opacity: 0.7;
-}
-
 .tier-timeline__reset {
   flex: none;
   color: var(--ui-ink-dim, #6b7280);
@@ -596,7 +513,7 @@ const memoryLabel = computed(() => {
 .tier-rail__track {
   position: relative;
   display: flex;
-  height: 22px;
+  height: 40px;
   align-items: center;
   touch-action: none;
 }
@@ -606,9 +523,9 @@ const memoryLabel = computed(() => {
   top: 50%;
   right: 0;
   left: 0;
-  height: 10px;
+  height: 32px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 9px;
   background: var(--ui-line-faint, var(--ui-line-soft, #eef0f4));
   transform: translateY(-50%);
 }
@@ -617,53 +534,96 @@ const memoryLabel = computed(() => {
   position: absolute;
   top: 0;
   bottom: 0;
+  display: flex;
   min-width: 1px;
-  padding: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0 8px;
   border: 0;
+  color: var(--ui-ink-dim, #6b7280);
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background var(--dur-hover, 0.18s) ease;
+  transition: background var(--dur-hover, 0.18s) ease, color var(--dur-hover, 0.18s) ease;
+}
+
+.tier-seg__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tier-seg.is-low {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 16%, var(--ui-panel, #fff));
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 10%, var(--ui-panel, #fff));
 }
 
 .tier-seg.is-mid {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 28%, var(--ui-panel, #fff));
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 18%, var(--ui-panel, #fff));
 }
 
 .tier-seg.is-high {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 40%, var(--ui-panel, #fff));
-}
-
-:global(.dark) .tier-seg.is-low {
   background: color-mix(in srgb, var(--ui-accent, #0891b2) 26%, var(--ui-panel, #fff));
 }
 
+.tier-seg.is-low:hover {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 16%, var(--ui-panel, #fff));
+}
+
+.tier-seg.is-mid:hover {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 24%, var(--ui-panel, #fff));
+}
+
+.tier-seg.is-high:hover {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 32%, var(--ui-panel, #fff));
+}
+
+:global(.dark) .tier-seg.is-low {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 22%, var(--ui-panel, #fff));
+}
+
 :global(.dark) .tier-seg.is-mid {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 38%, var(--ui-panel, #fff));
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 30%, var(--ui-panel, #fff));
 }
 
 :global(.dark) .tier-seg.is-high {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 50%, var(--ui-panel, #fff));
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 38%, var(--ui-panel, #fff));
+}
+
+:global(.dark) .tier-seg.is-low:hover {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 28%, var(--ui-panel, #fff));
+}
+
+:global(.dark) .tier-seg.is-mid:hover {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 36%, var(--ui-panel, #fff));
+}
+
+:global(.dark) .tier-seg.is-high:hover {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 44%, var(--ui-panel, #fff));
 }
 
 .tier-seg.is-selected {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent, #0891b2) 55%, transparent);
+  background: var(--ui-accent, #0891b2);
+  color: var(--ui-primary-ink, #fff);
+}
+
+.tier-seg.is-selected:hover {
+  background: var(--ui-accent-hover, var(--ui-accent, #0891b2));
 }
 
 .tier-handle {
   position: absolute;
   top: 50%;
-  z-index: 2;
+  z-index: 3;
   display: flex;
-  width: 13px;
-  height: 20px;
+  width: 14px;
+  height: 38px;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 1.5px solid var(--ui-accent, #0891b2);
-  border-radius: 5px;
+  border-radius: 7px;
   background: var(--ui-panel, #fff);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
   transform: translate(-50%, -50%);
@@ -674,7 +634,7 @@ const memoryLabel = computed(() => {
 
 .tier-handle i {
   width: 3px;
-  height: 8px;
+  height: 14px;
   border-radius: 999px;
   background: var(--ui-accent, #0891b2);
   opacity: 0.6;
@@ -688,15 +648,14 @@ const memoryLabel = computed(() => {
   cursor: grabbing;
 }
 
-.tier-handle.is-selected,
-.tier-handle.is-dragging {
-  background: var(--ui-accent, #0891b2);
-}
-
 .tier-handle.is-selected i,
 .tier-handle.is-dragging i {
-  background: var(--ui-panel, #fff);
-  opacity: 0.92;
+  opacity: 1;
+}
+
+.tier-handle.is-selected,
+.tier-handle.is-dragging {
+  box-shadow: 0 0 0 3px var(--ui-accent-soft, rgb(8 145 178 / 0.12)), 0 1px 4px rgb(0 0 0 / 0.18);
 }
 
 .tier-handle.is-dragging {
@@ -740,7 +699,7 @@ const memoryLabel = computed(() => {
 
 .tier-detail__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
@@ -774,6 +733,8 @@ const memoryLabel = computed(() => {
 }
 
 .tier-detail__meta {
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   color: var(--ui-ink-mute, #8c95a3);
   font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
@@ -781,6 +742,14 @@ const memoryLabel = computed(() => {
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tier-detail__aside {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
 }
 
 .tier-detail__sep {
@@ -835,22 +804,7 @@ const memoryLabel = computed(() => {
   font-size: var(--plume-size-control-font, 0.875rem);
 }
 
-@media (max-width: 640px) {
-  .tier-timeline__top {
-    flex-wrap: wrap;
-  }
-
-  .tier-tabs {
-    flex-basis: 100%;
-  }
-
-  .tier-timeline__reset {
-    margin-left: auto;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .tier-tab,
   .tier-seg,
   .tier-handle {
     transition: none;
