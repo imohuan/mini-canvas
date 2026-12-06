@@ -13,7 +13,7 @@ import { promises as fs } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { canvasResourcesDir } from './canvasPaths.js'
+import { canvasResourcesDir, isSafeCanvasId } from './canvasPaths.js'
 import { ALLOWED_EXT } from './mime.js'
 import { renameWithRetry } from './renameRetry.js'
 
@@ -115,6 +115,15 @@ export class CanvasResourceStore {
    */
   dataRoot(): string {
     return this.root
+  }
+
+  /**
+   * 资源文件的绝对路径（只拼路径，不读文件、不创建文件）。
+   * 画布 id 或资源名不合法时返回 undefined，挡住目录穿越。
+   */
+  localPath(canvasId: string, hashName: string): string | undefined {
+    if (!isSafeCanvasId(canvasId) || !isSafeResourceName(hashName)) return undefined
+    return path.join(canvasResourcesDir(this.root, canvasId), hashName)
   }
 
   /**

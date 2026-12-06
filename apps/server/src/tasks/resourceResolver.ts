@@ -62,27 +62,40 @@ export interface ResourceResolverDeps {
 export function makeResolveResourceUrl(
   deps: ResourceResolverDeps,
 ): (canvasId: string, ref: string) => Promise<string> {
+  const resolveBytes = makeResolveResourceBytes(deps)
+  return async (canvasId, ref) => {
+    const got = await resolveBytes(canvasId, ref)
+    return got ? toDataUrl(got.bytes, got.name) : ref
+  }
+}
+
+/**
+ * 只解析字节（不转 data URL），给 `ctx.media` 和需要自行处理的 provider 使用。
+ *
+ * 顺序与 makeResolveResourceUrl 完全一致：画布资源 → 上传资产 → 本服务自请求。
+ */
+export function makeResolveResourceBytes(
+  deps: ResourceResolverDeps,
+): (canvasId: string, ref: string) => Promise<{ bytes: Uint8Array; name: string } | undefined> {
   return async (canvasId, ref) => {
     // ① 画布资源：走到这里就是本画布目录下的文件，直接读盘
     const resourceName = parseResourceNameFromUrl(ref, canvasId)
     if (resourceName) {
       const bytes = await deps.canvasResources.read(canvasId, resourceName)
-      return bytes ? toDataUrl(bytes, resourceName) : ref
+      return bytes ? { bytes, name: resourceName } : undefined
     }
     // ② 上传资产：同样是本机文件，直接读盘
     const assetName = parseAssetNameFromUrl(ref)
     if (assetName) {
       const bytes = await deps.readAssetBytes(assetName)
-      return bytes ? toDataUrl(bytes, assetName) : ref
+      return bytes ? { bytes, name: assetName } : undefined
     }
     // ③ 通用：任何**本服务自己的**地址（相对路径 / 同 origin 绝对地址）→ 自己请求取字节。
-    //    风格库的 `/api/style-library/file?name=…` 就走这条；以后新增路由也自动覆盖。
-    //    别的域名不碰（安全边界），由 provider 那边按 URL 形态处理。
     if (deps.fetchSelfBytes) {
       const bytes = await deps.fetchSelfBytes(ref)
-      if (bytes && bytes.byteLength > 0) return toDataUrl(bytes, fileNameOf(ref))
+      if (bytes && bytes.byteLength > 0) return { bytes, name: fileNameOf(ref) || 'file' }
     }
-    return ref
+    return undefined
   }
 }
 

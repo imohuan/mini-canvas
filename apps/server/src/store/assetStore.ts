@@ -359,6 +359,12 @@ export class AssetStore {
     }
   }
 
+  /** 资产文件绝对路径（只拼路径，不读文件；名字不合法 → undefined） */
+  localPath(hashName: string): string | undefined {
+    if (!isSafeAssetName(hashName)) return undefined
+    return path.join(assetsFilesDir(this.root), hashName)
+  }
+
   async remove(id: string): Promise<boolean> {
     return this.runExclusive(async () => {
       const assets = await this.listLocked()
