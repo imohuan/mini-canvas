@@ -27,6 +27,8 @@ import type { CanvasDocument } from '../mcp/canvasDoc.js'
 import { mimeFromName } from '../store/mime.js'
 import { maxUploadBytes, readBodyLimited, uploadErrorBody } from '../uploads.js'
 import { inlineAssetHeaders } from '../inlineAsset.js'
+import { normalizeVariantOptions, renderImageVariant, variantCacheKey } from '../media/imageVariant.js'
+import { VariantCache } from '../media/variantCache.js'
 
 export function canvasesRoutes(
   store: CanvasStore,
@@ -51,6 +53,7 @@ export function canvasesRoutes(
   allowTaskUpload?: (input: { token: string | undefined; canvasId: string; slot: string | undefined }) => boolean,
 ): Hono {
   const app = new Hono()
+  const variantCache = new VariantCache(resources.dataRoot())
 
   /** 这个请求该动哪张画布：能取到文档就写它，取不到一律 404（绝不回落默认画布） */
   function docOf(id: string): CanvasDocument | undefined {
@@ -163,6 +166,67 @@ export function canvasesRoutes(
     if (!isSafeCanvasId(id) || !isSafeResourceName(name)) {
       return c.json({ ok: false, error: '非法路径' }, 400)
     }
+    const stat = await resources.stat?.(id, name)
+    const displayVariant = c.req.query('variant') === 'display'
+
+    if (displayVariant && stat) {
+      const opts = normalizeVariantOptions({
+        max: c.req.query('max'),
+        q: c.req.query('q'),
+        format: c.req.query('format'),
+      })
+      const cacheName =
+        variantCacheKey({
+          canvasId: id,
+          sourceName: name,
+          sourceSize: stat.size,
+          sourceMtimeMs: stat.mtimeMs,
+          maxSide: opts.maxSide,
+          quality: opts.quality,
+          format: opts.format,
+        }) +
+        '.' +
+        opts.format
+      const etag = '"v-' + cacheName + '"'
+      const cacheControl = isSlotName(name)
+        ? 'private, max-age=0, must-revalidate'
+        : 'public, max-age=31536000, immutable'
+      const inm = c.req.header('if-none-match')
+      const notModified =
+        !!inm && inm.split(',').map((v) => v.trim()).some((v) => v === '*' || v === etag)
+      if (notModified) return c.body(null, 304, { etag, 'cache-control': cacheControl })
+
+      const cached = await variantCache.read(id, cacheName)
+      if (cached) {
+        return c.body(cached, 200, {
+          ...inlineAssetHeaders(opts.format === 'jpeg' ? 'image/jpeg' : 'image/' + opts.format),
+          etag,
+          'cache-control': cacheControl,
+        })
+      }
+
+      const source = await resources.read(id, name)
+      if (!source) return c.json({ ok: false, error: '资源不存在' }, 404)
+      const variant = await renderImageVariant(source, opts)
+      if (variant) {
+        await variantCache.write(id, cacheName, variant.bytes)
+        return c.body(variant.bytes, 200, {
+          ...inlineAssetHeaders(variant.mime),
+          etag,
+          'cache-control': cacheControl,
+        })
+      }
+      // sharp 不支持的格式（GIF/SVG/AVIF）或超大图：回退原图，不显示破图。
+      return c.body(source, 200, {
+        ...inlineAssetHeaders(mimeFromName(name)),
+        'x-variant-fallback': '1',
+        ...(stat ? { 'last-modified': new Date(stat.mtimeMs).toUTCString() } : {}),
+        'cache-control': isSlotName(name)
+          ? 'private, max-age=0, must-revalidate'
+          : 'public, max-age=31536000, immutable',
+      })
+    }
+
     const bytes = await resources.read(id, name)
     if (!bytes) return c.json({ ok: false, error: '资源不存在' }, 404)
     /*
@@ -172,7 +236,6 @@ export function canvasesRoutes(
      * 槽位（slot-）内容会变，用「长度 + 修改时间」做弱校验 —— 覆盖写之后必然变，
      * 浏览器就会重新取，不会拿旧图；没变则回 304，省掉整份字节。
      */
-    const stat = await resources.stat?.(id, name)
     const etag = isSlotName(name)
       ? (stat ? '"slot-' + bytes.byteLength + '-' + Math.round(stat.mtimeMs) + '"' : undefined)
       : '"' + name.replace(/[^A-Za-z0-9._-]/g, '') + '-' + bytes.byteLength + '"'
