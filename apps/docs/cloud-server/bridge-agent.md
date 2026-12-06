@@ -215,6 +215,9 @@ Agent 在 `generation_actions` 里看到 `skillRefs` 后：
 清单地址保存在数据根的 `settings.json` 的 `config.agent-skill-registry-url` 里。
 留空就只用内置技能；地址只接受 `http` / `https`，保存后会立即刷新一次。
 
+技能库的完整用法（清单格式、新增技能、启动任务、共享库路径）见
+[Agent 技能库](/plugins/agent-skills)。
+
 清单格式文件跟着插件走：
 
 - 规则文件：`packages/plugins/plugin-agent/schemas/skills-registry.schema.json`

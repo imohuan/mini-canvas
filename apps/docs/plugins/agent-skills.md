@@ -1,0 +1,166 @@
+# Agent 技能库：装一次，所有 Agent 共用
+
+**一句话**：Agent 技能不再塞进插件包里。技能装在数据根的共享库 `<数据根>/skills/<技能名>/`，
+哪个 Agent 要用，就给它建一条真实目录链接；新增技能只改远程清单，不用重新发布插件。
+
+## 一、装上后你会看到
+
+打开「设置 → 智能助手 → 选中 Agent → 技能」，页面分四块：
+
+| 区块 | 你能做什么 |
+| --- | --- |
+| 技能清单 | 看远程清单来源、上次检查时间；改地址、点「保存并刷新」 |
+| 启动任务 | 看 Agent 首次启动要装哪些技能；失败有原因，能重试或移除 |
+| 全部技能状态 | 看每个技能是 `ready / installing / failed / missing`；手动安装 |
+| 模型引用的技能 | 看哪些 Provider / 模型声明了 `skillRefs` 或 `[skill:key]` |
+
+默认带两条技能：`seedance-2.0`（Seedance 全量包）和 `awesome-seedance`（按类型拆的案例包）。
+首次启动自动装到共享库，并挂给当前 Agent。
+
+## 二、整个流程
+
+```mermaid
+flowchart LR
+  A[远程清单<br>plume-canvas-skills] -->|启动/刷新| B[plugin-agent 安装器]
+  B -->|下载/校验| C[共享库<br>.plume/skills/key]
+  C -->|目录链接 junction/symlink| D[Agent 目录<br>agent_state/skills/key]
+  D --> E[Agent 读根 SKILL.md<br>按说明使用子技能]
+```
+
+1. `plugin-agent` 启动时拉远程清单；联网失败用上次缓存，首次没缓存就只用内置两条，不会卡启动。
+2. 用户点安装、启动任务、或模型用到带 `skillRefs` 的 Provider 时，才真正下载。
+3. 下载先写临时目录，校验通过后原子替换；失败保留旧版本。
+4. 共享库只存一份。挂给 Agent 时建立真实目录链接：Windows 是 junction（等同 `mklink /J`），
+   Linux / macOS 是目录软链接。透过链接能读到整包里的 `SKILL.md`、子目录和二进制文件。
+
+## 三、东西放在哪
+
+| 内容 | 位置 |
+| --- | --- |
+| 清单规则（JSON Schema） | [skills-registry.schema.json](https://raw.githubusercontent.com/imohuan/mini-canvas/main/packages/plugins/plugin-agent/schemas/skills-registry.schema.json)，仓库路径 `packages/plugins/plugin-agent/schemas/` |
+| 清单示例 | 同目录的 [skills-registry.example.json](https://raw.githubusercontent.com/imohuan/mini-canvas/main/packages/plugins/plugin-agent/schemas/skills-registry.example.json) |
+| 远程清单（真正加技能的地方） | <https://raw.githubusercontent.com/imohuan/plume-canvas-skills/main/skills-registry.json> |
+| 技能数据仓库 | <https://github.com/imohuan/plume-canvas-skills> |
+| 本机共享技能库 | `C:\Users\Administrator\.plume\skills\<技能名>\` |
+| 本机共享技能元数据 | `C:\Users\Administrator\.plume\skills\.meta\<技能名>.json` |
+| Agent 挂载目录 | `C:\Users\Administrator\.plume\agent\plume-canvas\agents\<agentId>\agent_state\skills\<技能名>\` |
+| 实施计划（过程记录） | `docs/superpowers/plans/2026-12-04-agent-skill-registry-and-provider-skill-refs.md` |
+
+`packages/plugins/plugin-agent/schemas/` 里的两个文件会随 npm 包一起发布，
+unpkg 上也能直接取：`https://unpkg.com/@plume-canvas/plugin-agent@latest/schemas/skills-registry.schema.json`。
+
+检查挂载是不是真实链接：
+
+```powershell
+Get-Item C:\Users\Administrator\.plume\agent\plume-canvas\agents\canvas-agent\agent_state\skills\seedance-2_0 |
+  Format-List FullName,LinkType,Target
+```
+
+`LinkType` 应该是 `Junction`，`Target` 指向共享库目录。目录名里的 `.` 会写成 `_`
+（例如 `seedance-2.0` → `seedance-2_0`），这是 Agent SDK 的目录名规则。
+
+## 四、怎么新增一个技能
+
+不需要改 `plugin-agent`，也不需要发 npm。去 `imohuan/plume-canvas-skills` 改
+`skills-registry.json`：
+
+```json
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-06T00:00:00.000Z",
+  "skills": {
+    "my-skill": {
+      "title": "我的技能",
+      "description": "根目录有 SKILL.md，整包安装。",
+      "license": "MIT",
+      "homepage": "https://github.com/owner/repo",
+      "source": {
+        "kind": "git",
+        "repo": "owner/repo",
+        "ref": "main",
+        "layout": { "mode": "whole-repo" }
+      }
+    }
+  }
+}
+```
+
+三种 `layout.mode`：
+
+| 模式 | 用在什么时候 |
+| --- | --- |
+| `whole-repo` | 仓库根目录就是技能包：根 `SKILL.md` + 附属文件/子目录都保留 |
+| `children` | 仓库某个目录下每个子文件夹都是一个子技能；安装后自动生成根 `SKILL.md` 索引 |
+| `subdir` | 只取仓库某个目录，把它当成技能包根目录 |
+
+规则记三条就够：
+
+1. `key` 只能用小写字母、数字、点、下划线、连字符，最长 64 位；它就是共享库目录名。
+2. 清单里写 `repo: "owner/name"`，不要写完整 GitHub URL；完整 URL 只允许出现在 Provider 引用里。
+3. 清单不执行脚本。`kind: "git"` 走 GitHub tarball 下载器，`kind: "npm"` 装 npm 包。
+
+## 五、让 Agent 启动时自动装
+
+插件可以在 `apply(ctx)` 里登记启动任务：
+
+```ts
+// 文件：packages/plugins/my-plugin/src/index.ts
+ctx.agent.skillBootstrap({
+  id: 'my-plugin/my-skill',        // 本插件内唯一
+  ref: { key: 'my-skill' },        // 引用远程清单里的技能
+  optional: true,                  // 装失败不影响 Agent 启动
+}, { order: 100 })
+```
+
+行为：
+
+- 写进 KV `agent-skill-bootstrap`，插件卸载时按 `owner + id` 自动移除。
+- 已装好的跳过；失败的记状态，下次启动或手动重试继续。
+- 新登记会立刻排队安装，装完自动挂到当前 Agent。
+
+## 六、让模型按需用技能
+
+Provider 动作可以声明：
+
+```ts
+skillRefs: [{ key: 'seedance-2.0', optional: true }]
+```
+
+也可以在 `description` 或参数 `description` 里写轻量标记 `[skill:seedance-2.0]`。
+Agent 在 `generation_actions` 里看到引用后：先调 `skill_ensure` 装好，再读根 `SKILL.md`。
+用户说「这次不用技能」可以跳过，不会强制安装。
+
+还支持直接给 GitHub 引用或 `npx` 引用：
+
+| 写法 | 说明 |
+| --- | --- |
+| `{ github: { repo: 'owner/name', subdir: 'agents/skills' } }` | 不走远程清单，直接装这个仓库 |
+| `{ npx: 'npx -y skills add owner/repo', key: 'my-skill' }` | 只接受这一种固定形式；管道、重定向、`&&` 会被拒绝 |
+
+## 七、接口与 MCP 工具
+
+| 名称 | 用途 |
+| --- | --- |
+| `GET /api/agent/skills/registry` / `POST /api/agent/skills/registry/refresh` | 读/刷新远程清单 |
+| `POST /api/agent/skills/install` | 按 key 安装 |
+| `GET /api/agent/skills/status` / `/bootstrap` / `/shared` | 状态 / 启动任务 / 共享库 |
+| `GET /api/skills/refs` | 模型声明的技能引用 |
+| MCP `skill_status({ key? })` | 查已装、缺失、失败、来源 |
+| MCP `skill_ensure({ key?, ref? })` | 按需安装或返回已有路径 |
+
+这些接口都由 `plugin-agent` 自己注册（`ctx.routes.adopt()`）。`apps/server` 只给数据目录、
+KV 和 Provider 只读清单。所以技能功能出问题，只需要更新 `plugin-agent`，不用重发 server。
+
+## 八、注意事项
+
+1. **技能文件只有一份**。删 Agent 目录里的链接只是取消挂载；要删真实文件，去设置页的共享技能库删。
+2. **启动任务挂的是“当前 Agent”**。换到新 Agent 配置后不会自动补挂，去技能页手动挂。
+3. **用户删掉的启动任务不会回来**。内置任务有一次性 `seeded` 标记。
+4. **离线不影响启动**。清单拉取失败用缓存；首次没缓存就只用内置两条。
+5. **旧版指路目录会自动迁移**。以前用 `SKILL.md + link.json` 模拟链接，现在会迁移成
+   真实目录链接。
+
+## 九、深入阅读
+
+- 完整实施计划、单测与实测记录：[2026-12-04-agent-skill-registry-and-provider-skill-refs.md](https://github.com/imohuan/mini-canvas/blob/main/docs/superpowers/plans/2026-12-04-agent-skill-registry-and-provider-skill-refs.md)
+- Agent 插件整体怎么对接后台：[Agent 插件](/cloud-server/bridge-agent)

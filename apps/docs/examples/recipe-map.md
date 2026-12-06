@@ -38,6 +38,7 @@
 | 把一整组节点存进资产库、之后拖回来还原 | [节点组](/plugins/parsed/node-ui/node-group) | `buildGroupPack` / `planGroupPlacement` / `ui.insertGroupPackFromUrl` | `apps/web/src/composables/groupPack.ts` |
 | 让插件自带一个生成平台（模型出现在底栏、装插件就出现） | [平台配置](/cloud-server/provider-settings) | 插件里放 `providers/*.js`，或 `plume.providers` 声明 | `apps/server/providers/web2api-image.js` |
 | 让 Agent 知道有哪些平台、参数、这次大概多少钱 | [Agent 插件](/cloud-server/bridge-agent) | MCP 的 `generation_providers` / `generation_quote` | `apps/server/src/mcp/server.ts` |
+| 给 Agent 加一个可安装的远程技能包 / 插件启动时自动装技能 | [Agent 技能库](/plugins/agent-skills) | 远程清单 `skills-registry.json` + `ctx.agent.skillBootstrap(...)` | `packages/plugins/plugin-agent/src/server/skills/` |
 
 ## 没找到你想做的？
 

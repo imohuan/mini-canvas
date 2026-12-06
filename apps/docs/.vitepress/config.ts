@@ -214,6 +214,7 @@ const pluginsSidebar = [
       { text: '插件解析', link: '/plugins/parsed/' },
       { text: '渲染宿主', link: '/plugins/canvas-render' },
       { text: 'Agent 插件', link: '/cloud-server/bridge-agent' },
+      { text: 'Agent 技能库', link: '/plugins/agent-skills' },
       { text: 'Cloud 客户端', link: '/cloud-server/bridge-cloud-client' },
     ],
   },
