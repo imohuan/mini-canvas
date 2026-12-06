@@ -76,7 +76,6 @@ const model = computed<TierTimelineModel>(() => {
 })
 
 const selected = ref<TierTimelineId>('high')
-const compareOriginal = ref(false)
 
 const selectedTier = computed(() => model.value.tiers[selected.value])
 const selectedRange = computed(() => tierRange(model.value, selected.value))
@@ -167,7 +166,6 @@ function commit(): void {
 
 function selectTier(id: TierTimelineId): void {
   selected.value = id
-  compareOriginal.value = false
 }
 
 const thresholdEditable = computed(() => selected.value !== 'low')
@@ -197,15 +195,6 @@ function keyframeStyle(id: TierTimelineId): Record<string, string> {
   return { left: percentOf(model.value.tiers[id].threshold) + '%' }
 }
 
-const ticks = computed(() =>
-  [0.5, 1, 2, 3].filter((tickValue) => tickValue >= model.value.minZoom - 1e-6),
-)
-
-function tickClass(tickValue: number): Record<string, boolean> {
-  const percent = percentOf(tickValue)
-  return { 'is-start': percent < 4, 'is-end': percent > 96 }
-}
-
 function zoomFromEvent(event: PointerEvent): number {
   const el = timelineEl.value
   if (!el) return model.value.maxZoom
@@ -222,11 +211,7 @@ function startDrag(kind: 'mid' | 'high', event: PointerEvent): void {
   selectTier(kind)
 }
 
-function onKeyframePointerDown(id: TierTimelineId, event: PointerEvent): void {
-  if (id === 'low') {
-    selectTier(id)
-    return
-  }
+function onHandlePointerDown(id: 'mid' | 'high', event: PointerEvent): void {
   startDrag(id, event)
 }
 
@@ -269,20 +254,24 @@ function resetDefaults(): void {
   for (const [key, value] of defaults) write(key, value)
   commit()
   selected.value = 'high'
-  compareOriginal.value = false
 }
 
-const previewBlur = computed(() => {
-  if (compareOriginal.value) return 0
-  const upscale = Math.max(0, 180 / Math.max(1, sideDraft.value) - 1)
-  const sizeBlur = upscale * 0.55
-  const qualityBlur = ((95 - qualityDraft.value) / 95) * 0.35
-  return Math.min(1.6, sizeBlur + qualityBlur)
-})
+const handles: Array<'mid' | 'high'> = ['mid', 'high']
 
-const previewFilter = computed(
-  () => 'blur(' + previewBlur.value.toFixed(2) + 'px) saturate(' + (compareOriginal.value ? 1 : 0.94 + qualityDraft.value / 900) + ')',
+const ticks = computed(() =>
+  [0.5, 1, 2].filter(
+    (value) => value > model.value.minZoom + 0.02 && value < model.value.maxZoom - 0.02,
+  ),
 )
+
+function compactRange(range: [number, number]): string {
+  return range[0].toFixed(2) + '–' + range[1].toFixed(2) + '×'
+}
+
+function nudgeThreshold(id: 'mid' | 'high', delta: number): void {
+  writeThreshold(Math.round((model.value.tiers[id].threshold + delta) * 100) / 100)
+  commit()
+}
 
 const memoryLabel = computed(() => {
   const mb = memoryMb(sideDraft.value)
@@ -292,17 +281,25 @@ const memoryLabel = computed(() => {
 
 <template>
   <div v-if="spec" class="tier-timeline" :data-tier-section="sectionId">
-    <div class="tier-timeline__head">
-      <div>
-        <p class="tier-timeline__hint">
-          拖圆点改切换点，点色块选档位。
-        </p>
-        <div class="tier-timeline__legend" aria-hidden="true">
-          <span class="is-low"><i></i>低清</span>
-          <span class="is-mid"><i></i>中清</span>
-          <span class="is-high"><i></i>高清</span>
-          <span class="is-selected"><i></i>选中区间</span>
-        </div>
+    <div class="tier-timeline__top">
+      <div class="tier-tabs" role="tablist" aria-label="画布显示档位">
+        <button
+          v-for="id in model.order"
+          :key="'tab-' + id"
+          type="button"
+          role="tab"
+          class="tier-tab"
+          :class="['is-' + id, { 'is-selected': selected === id }]"
+          :aria-selected="selected === id"
+          @click="selectTier(id)"
+        >
+          <span class="tier-tab__name">{{ model.tiers[id].short }}</span>
+          <span class="tier-tab__side">
+            {{ model.tiers[id].maxSide }}px
+            <span class="tier-tab__sep">·</span>
+            {{ compactRange(tierRange(model, id)) }}
+          </span>
+        </button>
       </div>
       <Button
         variant="ghost"
@@ -316,103 +313,68 @@ const memoryLabel = computed(() => {
       </Button>
     </div>
 
-    <div class="tier-timeline__canvas">
-      <div class="tier-timeline__ruler">
-        <span class="tier-timeline__rail" aria-hidden="true"></span>
+    <div class="tier-rail">
+      <div
+        ref="timelineEl"
+        class="tier-rail__track"
+        role="group"
+        aria-label="画布缩放档位时间轴"
+      >
+        <div class="tier-rail__fill">
+          <button
+            v-for="id in model.order"
+            :key="'seg-' + id"
+            type="button"
+            class="tier-seg"
+            :class="['is-' + id, { 'is-selected': selected === id }]"
+            :style="intervalStyle(id)"
+            :aria-label="model.tiers[id].name + '生效区间'"
+            @click="selectTier(id)"
+          ></button>
+        </div>
         <button
-          v-for="id in model.order"
-          :key="'kf-' + id"
+          v-for="id in handles"
+          :key="'handle-' + id"
           type="button"
-          class="tier-keyframe"
-          :class="['is-' + id, { 'is-selected': selected === id }]"
+          class="tier-handle"
+          :class="['is-' + id, { 'is-selected': selected === id, 'is-dragging': drag?.kind === id }]"
           :style="keyframeStyle(id)"
           :aria-label="model.tiers[id].name + '切换点 ' + formatZoom(model.tiers[id].threshold)"
-          :title="id === 'low' ? '低清固定从最小缩放开始' : '拖动改切换点'"
-          @pointerdown="onKeyframePointerDown(id, $event)"
+          title="拖动或按左右键调整"
+          @pointerdown="onHandlePointerDown(id, $event)"
+          @keydown.left.prevent="nudgeThreshold(id, -0.01)"
+          @keydown.right.prevent="nudgeThreshold(id, 0.01)"
         >
           <i></i>
         </button>
       </div>
-
-      <div
-        ref="timelineEl"
-        class="tier-timeline__track"
-        role="group"
-        aria-label="画布缩放档位时间轴"
-      >
-        <button
-          v-for="id in model.order"
-          :key="'range-' + id"
-          type="button"
-          class="tier-range"
-          :class="['is-' + id, { 'is-selected': selected === id }]"
-          :style="intervalStyle(id)"
-          :aria-label="model.tiers[id].name + '生效区间'"
-          @pointerdown.stop="selectTier(id)"
-        >
-          <span>{{ model.tiers[id].short }}</span>
-        </button>
-      </div>
-
-      <div class="tier-timeline__ticks" aria-hidden="true">
+      <div class="tier-rail__ticks" aria-hidden="true">
+        <span class="is-start">{{ formatZoom(model.minZoom) }}</span>
         <span
           v-for="tickValue in ticks"
           :key="tickValue"
-          :class="tickClass(tickValue)"
           :style="{ left: percentOf(tickValue) + '%' }"
         >
           {{ tickValue }}×
         </span>
+        <span class="is-end">{{ formatZoom(model.maxZoom) }}</span>
       </div>
     </div>
 
-    <p class="tier-timeline__foot">
-      <span>{{ formatZoom(model.minZoom) }} 最小缩放</span>
-      <span>关键帧之间就是这一档的生效区间</span>
-      <span>{{ formatZoom(model.maxZoom) }} 最大缩放</span>
-    </p>
-
     <div class="tier-detail">
       <div class="tier-detail__head">
-        <span class="tier-detail__dot" :class="'is-' + selected"></span>
-        <div class="tier-detail__title">
-          <strong>{{ selectedTier.name }}</strong>
-          <span>
-            生效区间 {{ formatZoom(selectedRange[0]) }} – {{ formatZoom(selectedRange[1]) }}
-            <template v-if="selected === 'low'">（固定起点）</template>
-          </span>
-        </div>
-        <Button variant="outline" size="sm" @click="compareOriginal = !compareOriginal">
-          {{ compareOriginal ? '回到当前档' : '对比原图' }}
-        </Button>
+        <strong class="tier-detail__name">
+          <i class="tier-detail__dot" :class="'is-' + selected"></i>
+          {{ selectedTier.name }}
+        </strong>
+        <span class="tier-detail__meta">
+          {{ formatZoom(selectedRange[0]) }} – {{ formatZoom(selectedRange[1]) }}
+          <span class="tier-detail__sep">·</span>
+          {{ memoryLabel }} 内存
+        </span>
       </div>
 
-      <div class="tier-detail__body">
-        <div class="tier-preview">
-          <div class="tier-preview__art" :style="{ filter: previewFilter }">
-            <svg viewBox="0 0 320 180" role="img" aria-label="档位效果示意">
-              <rect width="320" height="180" fill="var(--ui-panel-soft)" />
-              <circle cx="246" cy="46" r="28" fill="var(--ui-warn)" opacity="0.68" />
-              <path d="M0 154 L72 92 L132 132 L204 78 L320 154 Z" fill="var(--ui-accent)" opacity="0.34" />
-              <path d="M0 174 L92 122 L170 158 L254 108 L320 148 L320 180 L0 180 Z" fill="var(--ui-ink)" opacity="0.16" />
-              <g fill="var(--ui-panel)" opacity="0.5">
-                <circle cx="64" cy="48" r="3" />
-                <circle cx="92" cy="38" r="2" />
-                <circle cx="128" cy="54" r="2.5" />
-              </g>
-            </svg>
-            <span class="tier-preview__badge">
-              {{ compareOriginal ? '原图（仅预览）' : sideDraft + ' × ' + sideDraft + ' 上限' }}
-            </span>
-            <span class="tier-preview__cross">{{ compareOriginal ? 'ORIGINAL' : '画布显示变体' }}</span>
-          </div>
-          <p class="tier-preview__meta">
-            <span>估算解码内存 <strong>{{ memoryLabel }}</strong></span>
-            <span>{{ compareOriginal ? '编辑、裁剪、导出使用这一份' : '只影响画布显示' }}</span>
-          </p>
-        </div>
-
-        <div class="tier-detail__controls">
+      <div class="tier-detail__controls">
           <ShadcnSettingsRow
             label="最大显示边"
             description="只限制画布上的显示尺寸；编辑、裁剪、导出仍然使用原图。"
@@ -537,26 +499,7 @@ const memoryLabel = computed(() => {
             </div>
             <span v-else class="tier-fixed">固定</span>
           </ShadcnSettingsRow>
-        </div>
       </div>
-    </div>
-
-    <div class="tier-overview" role="group" aria-label="三档总览">
-      <button
-        v-for="id in model.order"
-        :key="'card-' + id"
-        type="button"
-        class="tier-overview__card"
-        :class="['is-' + id, { 'is-selected': selected === id }]"
-        @click="selectTier(id)"
-      >
-        <span class="tier-overview__dot"></span>
-        <span class="tier-overview__name">{{ model.tiers[id].name }}</span>
-        <span class="tier-overview__side">{{ model.tiers[id].maxSide }}px</span>
-        <span class="tier-overview__range">
-          {{ formatZoom(tierRange(model, id)[0]) }} – {{ formatZoom(tierRange(model, id)[1]) }}
-        </span>
-      </button>
     </div>
   </div>
 </template>
@@ -565,62 +508,80 @@ const memoryLabel = computed(() => {
 .tier-timeline {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 0 14px;
+  gap: 14px;
+  padding: 6px 0 12px;
 }
 
-.tier-timeline__head {
+.tier-timeline__top {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
   gap: 12px;
 }
 
-.tier-timeline__hint {
-  margin: 0 0 6px;
-  font-size: var(--ui-text-sm, 11px);
-  line-height: 1.55;
-  color: var(--ui-ink-dim, #6b7280);
+.tier-tabs {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--ui-line-faint, var(--ui-line-soft, #eef0f4));
+  border-radius: var(--plume-control-radius, var(--radius-control, 8px));
+  background: var(--ui-panel-soft, #f7f8fa);
 }
 
-.tier-timeline__legend {
+.tier-tab {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: var(--ui-text-xs, 10px);
-  color: var(--ui-ink-mute, #8c95a3);
-}
-
-.tier-timeline__legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.tier-timeline__legend i {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--ui-ink-mute, #8c95a3);
-}
-
-.tier-timeline__legend .is-low i {
-  background: var(--ui-accent, #0891b2);
-  opacity: 0.35;
-}
-
-.tier-timeline__legend .is-mid i {
-  background: var(--ui-accent, #0891b2);
-  opacity: 0.6;
-}
-
-.tier-timeline__legend .is-high i {
-  background: var(--ui-accent, #0891b2);
-}
-
-.tier-timeline__legend .is-selected i {
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--plume-control-radius, var(--radius-control, 8px)) - 2px);
   background: transparent;
-  border: 1px solid var(--ui-accent, #0891b2);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-hover, 0.18s) ease, border-color var(--dur-hover, 0.18s) ease,
+    box-shadow var(--dur-hover, 0.18s) ease;
+}
+
+.tier-tab:hover {
+  background: var(--ui-hover-soft, rgb(0 0 0 / 0.035));
+}
+
+.tier-tab.is-selected {
+  border-color: color-mix(in srgb, var(--ui-accent, #0891b2) 32%, var(--ui-line, #e2e5ea));
+  background: var(--ui-panel, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+.tier-tab__name {
+  overflow: hidden;
+  color: var(--ui-ink-dim, #6b7280);
+  font-size: var(--plume-size-control-font, 0.875rem);
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tier-tab.is-selected .tier-tab__name {
+  color: var(--ui-ink, #18202b);
+}
+
+.tier-tab__side {
+  overflow: hidden;
+  color: var(--ui-ink-mute, #8c95a3);
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tier-tab__sep {
+  margin: 0 2px;
+  opacity: 0.7;
 }
 
 .tier-timeline__reset {
@@ -628,313 +589,203 @@ const memoryLabel = computed(() => {
   color: var(--ui-ink-dim, #6b7280);
 }
 
-.tier-timeline__canvas {
-  position: relative;
-  padding: 2px 6px 0;
+.tier-rail {
+  padding: 0 7px;
 }
 
-.tier-timeline__ruler {
+.tier-rail__track {
   position: relative;
+  display: flex;
   height: 22px;
-}
-
-.tier-timeline__rail {
-  position: absolute;
-  top: 17px;
-  right: 0;
-  left: 0;
-  height: 1px;
-  background: var(--ui-line, #e2e5ea);
-}
-
-.tier-timeline__track {
-  position: relative;
-  height: 22px;
-  margin-top: 7px;
-  border-radius: 999px;
+  align-items: center;
   touch-action: none;
 }
 
-.tier-range {
+.tier-rail__fill {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ui-line-faint, var(--ui-line-soft, #eef0f4));
+  transform: translateY(-50%);
+}
+
+.tier-seg {
   position: absolute;
   top: 0;
   bottom: 0;
-  min-width: 2px;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--ui-accent, #0891b2) 16%, var(--ui-line, #e2e5ea));
-  border-radius: 999px;
-  overflow: hidden;
-  color: var(--ui-ink-dim, #6b7280);
-  font-size: var(--ui-text-xs, 10px);
-  font-weight: 600;
-  line-height: 20px;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 1px;
+  padding: 0;
+  border: 0;
   cursor: pointer;
-  transition: background var(--dur-hover, 0.18s) ease, box-shadow var(--dur-hover, 0.18s) ease,
-    color var(--dur-hover, 0.18s) ease;
+  transition: background var(--dur-hover, 0.18s) ease;
 }
 
-.tier-range.is-low {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 12%, var(--ui-panel, #fff));
+.tier-seg.is-low {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 16%, var(--ui-panel, #fff));
 }
 
-.tier-range.is-mid {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 19%, var(--ui-panel, #fff));
+.tier-seg.is-mid {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 28%, var(--ui-panel, #fff));
 }
 
-.tier-range.is-high {
+.tier-seg.is-high {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 40%, var(--ui-panel, #fff));
+}
+
+:global(.dark) .tier-seg.is-low {
   background: color-mix(in srgb, var(--ui-accent, #0891b2) 26%, var(--ui-panel, #fff));
 }
 
-:global(.dark) .tier-range {
-  border-color: color-mix(in srgb, var(--ui-accent, #0891b2) 38%, var(--ui-line, #e2e5ea));
+:global(.dark) .tier-seg.is-mid {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 38%, var(--ui-panel, #fff));
 }
 
-:global(.dark) .tier-range.is-low {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 20%, var(--ui-panel, #fff));
+:global(.dark) .tier-seg.is-high {
+  background: color-mix(in srgb, var(--ui-accent, #0891b2) 50%, var(--ui-panel, #fff));
 }
 
-:global(.dark) .tier-range.is-mid {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 27%, var(--ui-panel, #fff));
+.tier-seg.is-selected {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent, #0891b2) 55%, transparent);
 }
 
-:global(.dark) .tier-range.is-high {
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 34%, var(--ui-panel, #fff));
-}
-
-.tier-range.is-selected {
-  color: var(--ui-ink, #18202b);
-  border-color: var(--ui-accent, #0891b2);
-  box-shadow: 0 0 0 1px var(--ui-accent-soft, rgb(8 145 178 / 0.12));
-}
-
-.tier-keyframe {
+.tier-handle {
   position: absolute;
-  top: 9px;
+  top: 50%;
   z-index: 2;
   display: flex;
-  width: 20px;
-  height: 16px;
+  width: 13px;
+  height: 20px;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 0;
-  background: transparent;
-  transform: translateX(-50%);
-  cursor: ew-resize;
-  touch-action: none;
-}
-
-.tier-keyframe i {
-  display: block;
-  width: 9px;
-  height: 9px;
-  flex: none;
-  border: 2px solid var(--ui-ink-mute, #8c95a3);
-  border-radius: 999px;
+  border: 1.5px solid var(--ui-accent, #0891b2);
+  border-radius: 5px;
   background: var(--ui-panel, #fff);
-  transition: border-color var(--dur-hover, 0.18s) ease, background var(--dur-hover, 0.18s) ease,
-    box-shadow var(--dur-hover, 0.18s) ease, transform var(--dur-hover, 0.18s) ease;
-}
-
-.tier-keyframe::before {
-  position: absolute;
-  top: calc(50% + 5px);
-  left: 50%;
-  width: 1px;
-  height: 7px;
-  background: var(--ui-line, #e2e5ea);
-  content: '';
-  transform: translateX(-50%);
-}
-
-.tier-keyframe.is-selected::before {
-  background: var(--ui-accent, #0891b2);
-}
-
-.tier-keyframe:not(.is-selected):hover i {
-  border-color: var(--ui-ink-dim, #6b7280);
-  transform: scale(1.15);
-}
-
-.tier-keyframe.is-low {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+  transform: translate(-50%, -50%);
   cursor: pointer;
+  touch-action: none;
+  transition: box-shadow var(--dur-hover, 0.18s) ease, background var(--dur-hover, 0.18s) ease;
 }
 
-.tier-keyframe.is-low i {
-  width: 7px;
-  height: 7px;
-  border-color: var(--ui-ink-mute, #8c95a3);
-  background: var(--ui-ink-mute, #8c95a3);
-}
-
-.tier-keyframe.is-selected {
-  z-index: 3;
-}
-
-.tier-keyframe.is-selected i {
-  border-color: var(--ui-accent, #0891b2);
-  background: var(--ui-accent, #0891b2);
-  box-shadow: 0 0 0 3px var(--ui-accent-soft, rgb(8 145 178 / 0.12));
-}
-
-.tier-keyframe:focus-visible {
-  outline: 2px solid var(--ui-accent-ring, rgb(8 145 178 / 0.6));
-  outline-offset: 1px;
+.tier-handle i {
+  width: 3px;
+  height: 8px;
   border-radius: 999px;
+  background: var(--ui-accent, #0891b2);
+  opacity: 0.6;
 }
 
-.tier-timeline__ticks {
+.tier-handle:hover {
+  box-shadow: 0 0 0 3px var(--ui-accent-soft, rgb(8 145 178 / 0.12)), 0 1px 3px rgb(0 0 0 / 0.14);
+}
+
+.tier-handle:active {
+  cursor: grabbing;
+}
+
+.tier-handle.is-selected,
+.tier-handle.is-dragging {
+  background: var(--ui-accent, #0891b2);
+}
+
+.tier-handle.is-selected i,
+.tier-handle.is-dragging i {
+  background: var(--ui-panel, #fff);
+  opacity: 0.92;
+}
+
+.tier-handle.is-dragging {
+  box-shadow: 0 0 0 4px var(--ui-accent-soft, rgb(8 145 178 / 0.12)), 0 1px 4px rgb(0 0 0 / 0.18);
+}
+
+.tier-handle:focus-visible {
+  outline: 2px solid var(--ui-accent-ring, rgb(8 145 178 / 0.6));
+  outline-offset: 2px;
+}
+
+.tier-rail__ticks {
   position: relative;
-  height: 15px;
-  margin-top: 6px;
+  height: 14px;
+  margin-top: 5px;
 }
 
-.tier-timeline__ticks span {
+.tier-rail__ticks span {
   position: absolute;
   top: 0;
-  font-size: var(--ui-text-xs, 10px);
   color: var(--ui-ink-mute, #8c95a3);
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 4px);
   font-variant-numeric: tabular-nums;
   transform: translateX(-50%);
 }
 
-.tier-timeline__ticks span.is-start {
+.tier-rail__ticks span.is-start {
+  left: 0;
   transform: none;
 }
 
-.tier-timeline__ticks span.is-end {
-  transform: translateX(-100%);
-}
-
-.tier-timeline__foot {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin: -2px 0 0;
-  font-size: var(--ui-text-xs, 10px);
-  color: var(--ui-ink-mute, #8c95a3);
+.tier-rail__ticks span.is-end {
+  right: 0;
+  transform: none;
 }
 
 .tier-detail {
-  margin-top: 2px;
   padding-top: 12px;
   border-top: 1px solid var(--ui-line-faint, var(--ui-line-soft, #eef0f4));
 }
 
 .tier-detail__head {
   display: flex;
-  align-items: center;
-  gap: 9px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   min-width: 0;
 }
 
+.tier-detail__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ui-ink, #18202b);
+  font-size: var(--plume-size-control-font, 0.875rem);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .tier-detail__dot {
-  width: 10px;
-  height: 10px;
+  display: block;
+  width: 7px;
+  height: 7px;
   flex: none;
   border-radius: 999px;
   background: var(--ui-accent, #0891b2);
 }
 
 .tier-detail__dot.is-low {
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
 .tier-detail__dot.is-mid {
-  opacity: 0.7;
+  opacity: 0.6;
 }
 
-.tier-detail__title {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.tier-detail__title strong {
-  font-size: var(--ui-text-label, 12px);
-  font-weight: 700;
-  color: var(--ui-ink, #18202b);
-}
-
-.tier-detail__title span {
-  font-size: var(--ui-text-xs, 10px);
-  color: var(--ui-ink-mute, #8c95a3);
-  font-variant-numeric: tabular-nums;
-}
-
-.tier-detail__body {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 18px;
-  margin-top: 10px;
-}
-
-.tier-preview {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.tier-preview__art {
-  position: relative;
+.tier-detail__meta {
   overflow: hidden;
-  aspect-ratio: 16 / 9;
-  border: 1px solid var(--ui-line, #e2e5ea);
-  border-radius: var(--radius-row, 10px);
-  background: var(--ui-panel-soft, #fff);
-}
-
-.tier-preview__art svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.tier-preview__badge,
-.tier-preview__cross {
-  position: absolute;
-  padding: 2px 6px;
-  border-radius: 999px;
-  font-size: var(--ui-text-xs, 10px);
+  color: var(--ui-ink-mute, #8c95a3);
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
   line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tier-preview__badge {
-  right: 7px;
-  bottom: 7px;
-  background: color-mix(in srgb, var(--ui-panel, #fff) 82%, transparent);
-  color: var(--ui-ink, #18202b);
-  border: 1px solid var(--ui-line-soft, #eef0f4);
-}
-
-.tier-preview__cross {
-  top: 7px;
-  left: 7px;
-  color: var(--ui-ink-dim, #6b7280);
-  background: color-mix(in srgb, var(--ui-panel, #fff) 72%, transparent);
-}
-
-.tier-preview__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  font-size: var(--ui-text-xs, 10px);
-  line-height: 1.45;
-  color: var(--ui-ink-mute, #8c95a3);
-}
-
-.tier-preview__meta strong {
-  color: var(--ui-ink-dim, #6b7280);
-  font-weight: 600;
+.tier-detail__sep {
+  margin: 0 4px;
+  opacity: 0.7;
 }
 
 .tier-detail__controls {
@@ -984,109 +835,24 @@ const memoryLabel = computed(() => {
   font-size: var(--plume-size-control-font, 0.875rem);
 }
 
-.tier-overview {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.tier-overview__card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    'dot name side'
-    'dot range range';
-  gap: 1px 7px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--ui-line, #e2e5ea);
-  border-radius: var(--radius-control, 8px);
-  background: var(--ui-panel, #fff);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--dur-hover, 0.18s) ease, background var(--dur-hover, 0.18s) ease;
-}
-
-.tier-overview__card:hover {
-  background: var(--ui-hover-soft, rgb(0 0 0 / 0.035));
-}
-
-.tier-overview__card.is-selected {
-  border-color: var(--ui-accent, #0891b2);
-  box-shadow: 0 0 0 1px var(--ui-accent-line, rgb(8 145 178 / 0.28));
-}
-
-.tier-overview__card.is-active .tier-overview__dot {
-  box-shadow: 0 0 0 3px var(--ui-accent-soft, rgb(8 145 178 / 0.12));
-}
-
-.tier-overview__dot {
-  grid-area: dot;
-  align-self: center;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--ui-accent, #0891b2);
-}
-
-.tier-overview__card.is-low .tier-overview__dot {
-  opacity: 0.45;
-}
-
-.tier-overview__card.is-mid .tier-overview__dot {
-  opacity: 0.7;
-}
-
-.tier-overview__name {
-  grid-area: name;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--ui-text-label, 12px);
-  font-weight: 600;
-  color: var(--ui-ink, #18202b);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tier-overview__side {
-  grid-area: side;
-  font-size: var(--ui-text-xs, 10px);
-  color: var(--ui-ink-dim, #6b7280);
-  font-variant-numeric: tabular-nums;
-}
-
-.tier-overview__range {
-  grid-area: range;
-  overflow: hidden;
-  font-size: var(--ui-text-xs, 10px);
-  color: var(--ui-ink-mute, #8c95a3);
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 @media (max-width: 640px) {
-  .tier-detail__body {
-    grid-template-columns: 1fr;
+  .tier-timeline__top {
+    flex-wrap: wrap;
   }
 
-  .tier-preview {
-    max-width: 240px;
+  .tier-tabs {
+    flex-basis: 100%;
   }
 
-  .tier-overview {
-    grid-template-columns: 1fr;
-  }
-
-  .tier-timeline__foot span:nth-child(2) {
-    display: none;
+  .tier-timeline__reset {
+    margin-left: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tier-range,
-  .tier-overview__card {
+  .tier-tab,
+  .tier-seg,
+  .tier-handle {
     transition: none;
   }
 }

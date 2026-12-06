@@ -35,7 +35,7 @@ const SPECS: Readonly<Record<string, TierSectionSpec>> = {
   'section/canvas/node/image-tiers': {
     prefix: 'image',
     title: '图片分档',
-    description: '图片节点按缩放切三档：画布显示图、第二档、第三档。阈值越高越早进入省流档位。',
+    description: '按画布缩放自动切换显示尺寸；原图始终保留，编辑、裁剪、导出不受影响。',
   },
   'section/canvas/node/video-tiers': {
     prefix: 'video',
