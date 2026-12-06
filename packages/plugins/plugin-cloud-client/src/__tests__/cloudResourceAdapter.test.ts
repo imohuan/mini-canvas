@@ -100,7 +100,7 @@ describe('resolveResource：逻辑 ID → 路由', () => {
     const { api, heads } = fakeApi([url])
     const adapter = createCloudResourceAdapter(api, 'default')
     expect(await adapter.resolveResource(cloudResourceId('default', HASH))).toBe(url)
-    expect(heads).toEqual([url])
+    expect(heads).toHaveLength(0)
   })
 
   it('ID 里的画布作用域决定路由（跨画布引用不自作主张改地址）', async () => {
@@ -110,19 +110,45 @@ describe('resolveResource：逻辑 ID → 路由', () => {
     expect(await adapter.resolveResource('other/' + HASH)).toBe(url)
   })
 
-  it('文件不在（HEAD 404）→ undefined，不返回一条打不开的地址', async () => {
-    const { api } = fakeApi([])
+  it('内容寻址资源不查 HEAD，直接返回地址', async () => {
+    const { api, heads } = fakeApi()
     const adapter = createCloudResourceAdapter(api, 'default')
-    expect(await adapter.resolveResource('default/' + HASH)).toBeUndefined()
+    expect(await adapter.resolveResource(cloudResourceId('default', HASH))).toBe(
+      cloudResourceUrl('default', HASH),
+    )
+    expect(heads).toHaveLength(0)
   })
 
-  it('HEAD 本身失败（网络异常）→ undefined', async () => {
+  it('槽位资源文件不在（HEAD 404）→ undefined，不返回一条打不开的地址', async () => {
+    const { api } = fakeApi([])
+    const adapter = createCloudResourceAdapter(api, 'default')
+    expect(await adapter.resolveResource('thumb-1')).toBeUndefined()
+  })
+
+  it('槽位资源 HEAD 本身失败（网络异常）→ undefined', async () => {
     const fetchImpl: FetchLike = async () => {
       throw new Error('offline')
     }
     const api = new CloudApi({ baseUrl: 'http://srv', fetchImpl })
     const adapter = createCloudResourceAdapter(api, 'default')
-    expect(await adapter.resolveResource('default/' + HASH)).toBeUndefined()
+    expect(await adapter.resolveResource('thumb-1')).toBeUndefined()
+  })
+
+  it('槽位资源仍查 HEAD，命中才返回地址', async () => {
+    let heads = 0
+    const fetchImpl: FetchLike = async (url, init) => {
+      if (init?.method === 'HEAD') {
+        heads += 1
+        return new Response(null, { status: 200 })
+      }
+      return new Response(JSON.stringify({ ok: false }), { status: 404 })
+    }
+    const api = new CloudApi({ baseUrl: 'http://srv', fetchImpl })
+    const adapter = createCloudResourceAdapter(api, 'default')
+    expect(await adapter.resolveResource('thumb-1')).toBe(
+      '/api/canvases/default/resources/slot-thumb-1.webp',
+    )
+    expect(heads).toBe(1)
   })
 })
 

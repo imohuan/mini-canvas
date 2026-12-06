@@ -158,8 +158,15 @@ export function createCloudResourceAdapter(api: CloudApi, canvasId: string = CAN
       const parsed = parseCloudResourceId(ref)
       if (parsed) {
         const url = cloudResourceUrl(parsed.canvasId, parsed.hashName)
+        /**
+         * 内容寻址资源（16 位哈希）不查 HEAD：
+         * ID 是 uploadResource 按内容哈希生成的，文件必然和引用一起存在；
+         * 每张图都 HEAD 一次只会换来一屏并行探测，刷新画布时白等。
+         * 复制 / 清理之后真丢了的情况，交给图片加载失败兜底。
+         */
+        if (CONTENT_NAME_RE.test(parsed.hashName)) return url
         // 拼得出来不等于文件还在（复制/清理/删画布之后都可能没了）。
-        // HEAD 一次；网络异常一律当"不可用"，由调用方显示空态。
+        // 固定槽位资源内容会原地覆盖，存在性只有服务端知道，所以仍要 HEAD。
         const exists = await api.resourceExists(url).catch(() => false)
         return exists ? url : undefined
       }
