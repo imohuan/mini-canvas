@@ -14,6 +14,7 @@ export const TIER_FIELD_KEYS = [
   'Tier3Zoom',
   'Tier3Width',
   'Tier3Height',
+  'DisplayMaxSide',
   'ThumbQuality',
 ] as const
 
@@ -34,7 +35,7 @@ const SPECS: Readonly<Record<string, TierSectionSpec>> = {
   'section/canvas/node/image-tiers': {
     prefix: 'image',
     title: '图片分档',
-    description: '图片节点按缩放切三档：原图、第二档、第三档。阈值越高越早进入省流档位。',
+    description: '图片节点按缩放切三档：画布显示图、第二档、第三档。阈值越高越早进入省流档位。',
   },
   'section/canvas/node/video-tiers': {
     prefix: 'video',
@@ -97,7 +98,7 @@ export function tierPreviewRows(prefix: TierPrefix, get: (key: string) => unknow
     {
       tier: 1,
       zoom: null,
-      label: prefix === 'image' ? '第一档 · 原图' : '第一档 · 原生帧',
+      label: prefix === 'image' ? '第一档 · 画布显示图' : '第一档 · 原生帧',
       tone: 'original',
     },
   ]

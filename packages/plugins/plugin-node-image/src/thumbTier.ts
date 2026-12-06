@@ -8,7 +8,7 @@
  * 视频插件有一份同样的实现：两个插件互相独立，不互相 import，也不共享中间包。
  *
  * ## 三档
- * - 第 1 档（zoom >= tier2Zoom）：原图（**不生成任何东西**）；
+ * - 第 1 档（zoom >= tier2Zoom）：画布显示图（云端用压缩变体，本地暂用原图；不在这里生成缩略图）；
  * - 第 2 档（tier3Zoom <= zoom < tier2Zoom）：装进 tier2Width×tier2Height 的框；
  * - 第 3 档（zoom < tier3Zoom）：装进 tier3Width×tier3Height 的框。
  *
@@ -34,6 +34,8 @@ export interface ThumbTierConfig {
   tier3Zoom: number
   tier3Width: number
   tier3Height: number
+  /** 第一档（画布显示图）的最大边；原图不受影响 */
+  displayMaxSide: number
   /** 编码质量 0-1（canvas.toBlob 的 quality） */
   quality: number
 }
@@ -49,6 +51,7 @@ export const DEFAULT_THUMB_TIERS: ThumbTierConfig = Object.freeze({
   tier3Zoom: 0.3,
   tier3Width: 160,
   tier3Height: 160,
+  displayMaxSide: 1080,
   quality: 0.8,
 })
 
@@ -74,6 +77,7 @@ export function resolveThumbTiers(prefix: string, get: (key: string) => unknown)
     tier2Height: clampSide(get(prefix + 'Tier2Height'), d.tier2Height),
     tier3Width: clampSide(get(prefix + 'Tier3Width'), d.tier3Width),
     tier3Height: clampSide(get(prefix + 'Tier3Height'), d.tier3Height),
+    displayMaxSide: Math.min(4096, Math.max(256, Math.round(numOr(get(prefix + 'DisplayMaxSide'), d.displayMaxSide)))),
     quality: Math.min(1, Math.max(0.1, numOr(get(prefix + 'ThumbQuality'), d.quality * 100) / 100)),
   }
 }
@@ -108,7 +112,7 @@ export function resolveThumbTier(
 }
 
 /**
- * 该档的目标框；第 1 档返回 null（= 原图，不该生成任何东西）。
+ * 该档的目标框；第 1 档返回 null（= 画布显示图，不走浏览器缩略图生成）。
  *
  * 返回 null 而不是"原尺寸的框"是刻意的：调用方据此**跳过生成**——
  * 给原图生成一张同为原生尺寸的小图纯属浪费（还要多占一份内存）。
@@ -203,6 +207,16 @@ export function thumbTierFields(prefix: string, group: string, labelPrefix = '')
       group,
       description: '第三档缩略图的最大高度（px）。',
     },
+    [prefix + 'DisplayMaxSide']: {
+      type: 'number',
+      default: DEFAULT_THUMB_TIERS.displayMaxSide,
+      min: 256,
+      max: 4096,
+      step: 16,
+      label: l + '第一档显示最大边',
+      group,
+      description: '正常浏览时画布显示图的最大边（px）。只影响画布显示，原图、编辑、裁剪和导出不变。',
+    },
     [prefix + 'ThumbQuality']: {
       type: 'number',
       default: Math.round(DEFAULT_THUMB_TIERS.quality * 100),
@@ -227,6 +241,7 @@ export function thumbTierKeys(prefix: string): string[] {
     prefix + 'Tier3Zoom',
     prefix + 'Tier3Width',
     prefix + 'Tier3Height',
+    prefix + 'DisplayMaxSide',
     prefix + 'ThumbQuality',
   ]
 }

@@ -1,6 +1,6 @@
 /**
  * 图片 / 视频分档的菜单切片：两者共用 Config.group「节点/缩略图」，
- * 但设置页必须按字段前缀拆成两块，不能互相翻过对方的 7 项。
+ * 但设置页必须按字段前缀拆成两块，不能互相翻过对方那一整排。
  */
 import { describe, expect, it } from 'vitest'
 import {

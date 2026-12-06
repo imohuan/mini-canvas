@@ -4,6 +4,7 @@ import type { SettingsPanelSource } from '@plume-canvas/canvas-render'
 import ShadcnSettingsSection from '../ShadcnSettingsSection.vue'
 import type { ContentBlock, NavEntry, Section } from './settingsMenuModel'
 import TierTierPreview from '../TierTierPreview.vue'
+import TierTimelineSettings from '../TierTimelineSettings.vue'
 import { tierSectionSpec } from '../tierSection'
 import { useUiComponentOutside } from '../../../composables/useUiComponentOutside'
 
@@ -36,6 +37,11 @@ const emit = defineEmits<{
 /** 点击页签：只切内容；同一页里的长内容回到顶部 */
 function selectTab(key: string): void {
   emit('select-tab', key)
+}
+
+/** 图片分档改用交互式时间轴；视频分档暂时保留原来的只读三卡预览。 */
+function isImageTierSection(section: Section): boolean {
+  return tierSectionSpec(section.key)?.prefix === 'image'
 }
 </script>
 
@@ -115,31 +121,39 @@ function selectTab(key: string): void {
             <component :is="section.page" :group="section.groups[0]" :settings="props.settings" />
           </div>
           <ShadcnSettingsSection v-else :title="section.label">
-            <TierTierPreview
-              v-if="tierSectionSpec(section.key)"
+            <TierTimelineSettings
+              v-if="isImageTierSection(section)"
               :section-id="section.key"
               :group="section.groups[0]"
               :settings="props.settings"
             />
-            <template
-              v-for="block in sectionBlocks(section)"
-              :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
-            >
-              <component
-                :is="fieldRenderer"
-                v-if="block.kind === 'field'"
-                :group="block.group"
-                :field-key="block.key"
-                :settings="props.settings"
-              />
-              <component
-                v-else
-                :is="block.occ.component"
-                :group="block.group"
-                :settings="props.settings"
-              />
+            <TierTierPreview
+              v-else-if="tierSectionSpec(section.key)"
+              :section-id="section.key"
+              :group="section.groups[0]"
+              :settings="props.settings"
+            />
+            <template v-if="!isImageTierSection(section)">
+              <template
+                v-for="block in sectionBlocks(section)"
+                :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
+              >
+                <component
+                  :is="fieldRenderer"
+                  v-if="block.kind === 'field'"
+                  :group="block.group"
+                  :field-key="block.key"
+                  :settings="props.settings"
+                />
+                <component
+                  v-else
+                  :is="block.occ.component"
+                  :group="block.group"
+                  :settings="props.settings"
+                />
+              </template>
+              <p v-if="!sectionBlocks(section).length" class="psd-empty-line">这个分组还没有可配置项</p>
             </template>
-            <p v-if="!sectionBlocks(section).length" class="psd-empty-line">这个分组还没有可配置项</p>
           </ShadcnSettingsSection>
         </section>
       </template>
@@ -161,31 +175,39 @@ function selectTab(key: string): void {
             <component :is="section.page" :group="section.groups[0]" :settings="props.settings" />
           </div>
           <ShadcnSettingsSection v-else :title="section.label">
-            <TierTierPreview
-              v-if="tierSectionSpec(section.key)"
+            <TierTimelineSettings
+              v-if="isImageTierSection(section)"
               :section-id="section.key"
               :group="section.groups[0]"
               :settings="props.settings"
             />
-            <template
-              v-for="block in sectionBlocks(section)"
-              :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
-            >
-              <component
-                :is="fieldRenderer"
-                v-if="block.kind === 'field'"
-                :group="block.group"
-                :field-key="block.key"
-                :settings="props.settings"
-              />
-              <component
-                v-else
-                :is="block.occ.component"
-                :group="block.group"
-                :settings="props.settings"
-              />
+            <TierTierPreview
+              v-else-if="tierSectionSpec(section.key)"
+              :section-id="section.key"
+              :group="section.groups[0]"
+              :settings="props.settings"
+            />
+            <template v-if="!isImageTierSection(section)">
+              <template
+                v-for="block in sectionBlocks(section)"
+                :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
+              >
+                <component
+                  :is="fieldRenderer"
+                  v-if="block.kind === 'field'"
+                  :group="block.group"
+                  :field-key="block.key"
+                  :settings="props.settings"
+                />
+                <component
+                  v-else
+                  :is="block.occ.component"
+                  :group="block.group"
+                  :settings="props.settings"
+                />
+              </template>
+              <p v-if="!sectionBlocks(section).length" class="psd-empty-line">这个分组还没有可配置项</p>
             </template>
-            <p v-if="!sectionBlocks(section).length" class="psd-empty-line">这个分组还没有可配置项</p>
           </ShadcnSettingsSection>
         </section>
       </template>

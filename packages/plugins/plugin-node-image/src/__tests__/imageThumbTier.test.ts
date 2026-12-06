@@ -142,9 +142,10 @@ describe('配置：按前缀读、坏值各自回落', () => {
   it('字段与键名一一对应（写错键名 = 用户改了设置没反应）', () => {
     const fields = thumbTierFields('image', '节点/缩略图', '图片')
     expect(Object.keys(fields).sort()).toEqual(thumbTierKeys('image').sort())
-    expect(Object.keys(fields)).toHaveLength(7)
+    expect(Object.keys(fields)).toHaveLength(8)
     // 默认值就是判定实际用的默认
     expect(fields.imageTier3Zoom.default).toBe(DEFAULT_THUMB_TIERS.tier3Zoom)
+    expect(fields.imageDisplayMaxSide.default).toBe(DEFAULT_THUMB_TIERS.displayMaxSide)
   })
 })
 
