@@ -206,6 +206,47 @@ caps: { maxReferenceImages: 9, maxReferenceVideos: 0, maxReferenceAudios: 0 }
 不写 `caps` 等于不限制，所以新 provider 都要补。上限照抄模型的
 `capabilities.constraints.multi_reference`（`max_images` / `max_videos` / `max_audios`）。
 
+### 参考素材怎么交：`mediaInput` 与 `ctx.media`
+
+平台默认收到的是**宿主转好的 data URL**，旧 provider 不用改。声明 `mediaInput` 可以换成交付方式：
+
+| 取值 | 收到什么 | 适合谁 |
+| --- | --- | --- |
+| `dataUrl`（默认） | `resources[].url` = 原图 data URL | 老 provider，行为完全不变 |
+| `url` | `resources[].url` = 原始资源地址；`resources[].previewUrl` = 压缩后的显示地址 | 想自己控制压缩、上传或本地落盘的 provider |
+| `both` | 上面两个，再加 `resources[].dataUrl` | 迁移期过渡 |
+
+声明 `url` 后，`submit(action, input, signal, ctx)` 会拿到第四个参数 `ctx.media`：
+
+| 方法 | 用途 |
+| --- | --- |
+| `toDataUrl(ref, opts?)` | 读字节并转 data URL；图片会按 `maxSide` / `quality` / `format` 压缩 |
+| `toLocalPath(ref, opts?)` | 拿本机路径；带处理参数时返回压缩后的缓存文件 |
+| `toUrl(ref, opts?)` | 画布资源转同源地址；可加压缩参数或转绝对地址 |
+| `info(ref)` | 读宽高、字节数、MIME |
+
+参考图默认最大边 2048、质量 82。平台配置里可以加这两项让用户改：
+
+```js
+config: [
+  { key: 'referenceMaxSide', label: '参考图最大边', type: 'number', default: 2048,
+    min: 512, max: 4096, step: 128, description: '只压参考图，原图不改。' },
+  { key: 'referenceQuality', label: '参考图质量', type: 'number', default: 82,
+    min: 40, max: 95, step: 1, description: '数字大更清楚，请求体更大。' },
+]
+```
+
+推荐写法：优先用 `previewUrl`，拿不到再退回 `url`；`ctx.media` 不存在时保持旧地址。
+
+```js
+const ref = r.previewUrl || r.url
+const dataUrl = ctx?.media
+  ? await ctx.media.toDataUrl(ref, { maxSide: 2048, quality: 82, format: 'webp' })
+  : ref
+```
+
+原图永远保留：压缩结果只用于本次请求，不会覆盖画布资源目录里的文件。
+
 ### 按输入素材计费：`input.resourceDetails`
 
 按 token 计价的模型会把**参考素材**也算进费用：图片按像素面积，视频按「秒 × 宽 × 高 × 帧率」。
