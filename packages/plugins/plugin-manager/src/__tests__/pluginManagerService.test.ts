@@ -5,6 +5,7 @@ import {
   INSTALLED_KEY,
   absolutize,
   baseOfCatalogUrl,
+  resolveUpdateVersion,
   type CreateServiceOptions,
 } from '../pluginManagerService'
 import { ADMIN_TOKEN_HEADER, setAdminToken, type PluginModule } from '@plume-canvas/plugin-sdk'
@@ -18,6 +19,21 @@ class MemoryStorage {
 }
 
 afterEach(() => { delete (globalThis as { localStorage?: unknown }).localStorage })
+
+describe('NPM 插件更新版本判断', () => {
+  it('搜索结果比旧更新报告新时，以搜索结果为准', () => {
+    expect(resolveUpdateVersion('0.1.13', ['0.1.16', '0.1.15'])).toBe('0.1.16')
+  })
+
+  it('市场缓存仍是已装版本时，回退到服务端报告的新版', () => {
+    expect(resolveUpdateVersion('0.1.13', ['0.1.13', '0.1.16'])).toBe('0.1.16')
+  })
+
+  it('没有已装版本或所有候选都相同 → 没有更新', () => {
+    expect(resolveUpdateVersion(undefined, ['0.1.16'])).toBeUndefined()
+    expect(resolveUpdateVersion('0.1.16', ['0.1.16', undefined])).toBeUndefined()
+  })
+})
 
 /**
  * 测试装配兼容：多数既有用例把假 manager 按旧名注入 ctx；生产链已只认宿主传入的

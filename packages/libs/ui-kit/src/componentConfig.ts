@@ -12,9 +12,23 @@
  */
 import { reactive } from 'vue'
 
-/** 组件 size 词表：与 shadcn 各组件自己的 size 取值一致。 */
-export const COMPONENT_SIZE_CHOICES = ['sm', 'default', 'lg'] as const
+/**
+ * 组件 size 词表：从极小到超大共五档。
+ *
+ * 原有 sm / default / lg 继续保留，统一语义变成「中 / 大 / 超大」；
+ * 新增的 2xs / xs 用来解决旧三档最小也有 32px、设置类界面仍然偏大的问题。
+ */
+export const COMPONENT_SIZE_CHOICES = ['2xs', 'xs', 'sm', 'default', 'lg'] as const
 export type ComponentSize = (typeof COMPONENT_SIZE_CHOICES)[number]
+
+/** 只有图标的按钮也要跟着同一档尺寸走，不能固定停在 32px。 */
+export const BUTTON_ICON_SIZE_BY_COMPONENT_SIZE = {
+  '2xs': 'icon-2xs',
+  'xs': 'icon-xs',
+  'sm': 'icon-sm',
+  'default': 'icon',
+  'lg': 'icon-lg',
+} as const
 
 export interface ComponentConfig {
   /** 带 size prop 的组件的默认档；调用点显式传 size 时仍以调用点为准 */

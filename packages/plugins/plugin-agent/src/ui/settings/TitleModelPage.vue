@@ -5,7 +5,7 @@
  * 用户口径（2026-10-06）：「标题应该是 AI 来生成的，在配置页面里配置这个生成标题的模型」。
  * 两个下拉 + 保存；两个都留空 = 用会话默认模型。保存后立即生效。
  *
- * 下拉直接用 ui-kit-shadcn（不再经 useUiComponent 转接）。
+ * 下拉与按钮统一从画布 ui 目录取，外观和尺寸跟全局组件配置走。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
@@ -96,11 +96,11 @@ async function save(): Promise<void> {
     >
       <ShadcnSettingsRow label="渠道" description="只有配了密钥的渠道能选">
         <Select :model-value="provider || DEFAULT_VALUE" @update:model-value="pickProvider(String($event))">
-          <SelectTrigger class="ap-select" size="sm" aria-label="会话标题渠道">
+          <SelectTrigger class="ap-select" aria-label="会话标题渠道">
             <SelectValue placeholder="选择渠道" />
           </SelectTrigger>
           <!-- 设置弹窗里的浮层：popper + 抬高到遮罩之上 -->
-          <SelectContent class="settings-floating-layer" position="popper" side="bottom" :side-offset="4">
+          <SelectContent class="settings-floating-layer" position="popper" side="bottom">
             <SelectItem v-for="c in providerChoices" :key="c.value" :value="c.value">{{ c.label }}</SelectItem>
           </SelectContent>
         </Select>
@@ -108,10 +108,10 @@ async function save(): Promise<void> {
 
       <ShadcnSettingsRow label="模型" description="留空 = 跟随会话默认模型">
         <Select :model-value="modelId || DEFAULT_VALUE" :disabled="!provider" @update:model-value="pickModel(String($event))">
-          <SelectTrigger class="ap-select" size="sm" aria-label="会话标题模型">
+          <SelectTrigger class="ap-select" aria-label="会话标题模型">
             <SelectValue placeholder="选择模型" />
           </SelectTrigger>
-          <SelectContent class="settings-floating-layer" position="popper" side="bottom" :side-offset="4">
+          <SelectContent class="settings-floating-layer" position="popper" side="bottom">
             <SelectItem v-for="c in modelChoices" :key="c.value" :value="c.value">{{ c.label }}</SelectItem>
           </SelectContent>
         </Select>
@@ -119,8 +119,8 @@ async function save(): Promise<void> {
 
       <ShadcnSettingsRow label="保存" description="保存后下一个新会话生效">
         <div class="ap-form-actions">
-          <Button type="button" size="sm" :disabled="busy || (!provider && !modelId)" @click="save">
-            <Save :size="13" aria-hidden="true" /> {{ busy ? '保存中…' : '保存' }}
+          <Button type="button" :disabled="busy || (!provider && !modelId)" @click="save">
+            <Save aria-hidden="true" /> {{ busy ? '保存中…' : '保存' }}
           </Button>
           <span v-if="saved" class="ap-hint">已保存</span>
           <span v-else-if="!provider && !modelId" class="ap-hint">当前用会话默认模型</span>
@@ -131,6 +131,6 @@ async function save(): Promise<void> {
 </template>
 
 <style scoped>
-.ap-select { width: 200px; }
-.ap-form-actions { display: flex; align-items: center; gap: 8px; }
+.ap-select { width: max-content; min-width: 10rem; max-width: 100%; }
+.ap-form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 </style>

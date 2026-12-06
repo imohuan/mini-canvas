@@ -228,6 +228,19 @@ describe('computeFullscreenLayout：铺满视口且不搬 DOM', () => {
     expect(css).toContain(':not(body)')
   })
 
+  /**
+   * ★ 2026-12-04 真机：放开祖先 overflow 后，画布上远处的节点会撑大整页，
+   * 全屏时右侧/底部冒出全局滚动条（用户截图）。规则必须同时锁住 html / body 的滚动。
+   */
+  it('★ 全屏时锁住整页滚动（否则远处节点撑出全局滚动条）', () => {
+    const css = fullscreenAncestorCss()
+    expect(css).toContain('html:has(iframe.ui-frame.is-page-fullscreen)')
+    expect(css).toContain('body:has(iframe.ui-frame.is-page-fullscreen)')
+    // 锁滚动的那段必须是 hidden，不能沿用上面的 visible
+    const lockBlock = css.slice(css.indexOf('html:has('))
+    expect(lockBlock).toContain('overflow: hidden !important')
+  })
+
   it('★ 规则只注入一份，退出时整条删除', () => {
     removeFullscreenStyle(document)
     ensureFullscreenStyle(document)

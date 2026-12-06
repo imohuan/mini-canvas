@@ -7,14 +7,26 @@
  */
 import { computed } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
-import { Download, Loader2, Lock, Plus, RotateCcw, Trash2 } from 'lucide-vue-next'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Circle,
+  Download,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-vue-next'
 import type {
-  PluginCardTone,
   PluginManagerCardView,
   PluginServerTone,
 } from './pluginCardTypes'
 
-const props = defineProps<{ card: PluginManagerCardView }>()
+const props = defineProps<{
+  card: PluginManagerCardView
+  /** 只有「已装」页允许出现卸载；市场、可更新、本机页只保留安装/更新。 */
+  allowUninstall?: boolean
+}>()
 const emit = defineEmits<{
   (e: 'action', key: string): void
   (e: 'detail', id: string): void
@@ -23,26 +35,49 @@ const emit = defineEmits<{
 const Badge = useUiComponent('Badge')
 const Button = useUiComponent('Button')
 const Card = useUiComponent('Card')
-const CardAction = useUiComponent('CardAction')
-const CardContent = useUiComponent('CardContent')
 const CardDescription = useUiComponent('CardDescription')
-const CardFooter = useUiComponent('CardFooter')
-const CardHeader = useUiComponent('CardHeader')
 const CardTitle = useUiComponent('CardTitle')
 
 const clickable = computed(() => Boolean(props.card.primaryAction) && props.card.busy !== true)
+
+const HEAD_ACTION_KINDS = new Set([
+  'install',
+  'npm-install',
+  'npm-update',
+  'uninstall',
+  'npm-uninstall',
+])
+
+function actionKind(key: string): string {
+  const sep = key.indexOf(':')
+  return sep < 0 ? key : key.slice(0, sep)
+}
+
+/** 卸载有两个来源：自带/本地插件用 uninstall，NPM 插件用 npm-uninstall。 */
+function isUninstallAction(key: string): boolean {
+  const kind = actionKind(key)
+  return kind === 'uninstall' || kind === 'npm-uninstall'
+}
+
+/** 右上角最多两个按钮：安装 / 更新 / 卸载。重装等低频动作留在详情里。 */
+const headActions = computed(() =>
+  props.card.actions
+    .filter((action) => HEAD_ACTION_KINDS.has(actionKind(action.key)))
+    .filter((action) => props.allowUninstall === true || !isUninstallAction(action.key))
+    .slice(0, 2),
+)
+
+/** 安装状态交给右上角按钮表达；只有处理中、失败这类需要提醒的状态才写字。 */
+const QUIET_STATUS = new Set(['已安装', '未安装', '自带', '可更新'])
+const showStatus = computed(
+  () => Boolean(props.card.status) && !QUIET_STATUS.has(props.card.status),
+)
 
 /** 图标位：取名字的首字，中文、英文都行 */
 const initial = computed(() => {
   const name = props.card.title.trim().replace(/^[@#\s]+/, '')
   return (name[0] || '?').toUpperCase()
 })
-
-function badgeVariant(tone: PluginCardTone): 'default' | 'secondary' | 'destructive' | 'outline' {
-  if (tone === 'err') return 'destructive'
-  if (tone === 'off') return 'outline'
-  return 'secondary'
-}
 
 function serverVariant(tone: PluginServerTone): 'secondary' | 'destructive' | 'outline' {
   if (tone === 'err') return 'destructive'
@@ -51,10 +86,18 @@ function serverVariant(tone: PluginServerTone): 'secondary' | 'destructive' | 'o
 }
 
 function iconOf(key: string) {
-  if (key === 'install') return Plus
-  if (key === 'reinstall') return RotateCcw
-  if (key === 'uninstall') return Trash2
+  const kind = actionKind(key)
+  if (kind === 'install' || kind === 'npm-install') return Plus
+  if (kind === 'reinstall') return RotateCcw
+  if (kind === 'uninstall' || kind === 'npm-uninstall') return Trash2
   return Download
+}
+
+function statusIcon() {
+  if (props.card.busy || props.card.status === '处理中' || props.card.status === '安装中') return Loader2
+  if (props.card.tone === 'err' || props.card.tone === 'warn') return AlertTriangle
+  if (props.card.tone === 'on') return CheckCircle2
+  return Circle
 }
 
 function onCardClick(): void {
@@ -83,81 +126,79 @@ function onAction(key: string): void {
     :data-plugin-status="card.status"
     :aria-busy="card.busy ? 'true' : undefined"
     :title="clickable ? card.clickHint : '点击查看插件详情'"
-    :style="{ borderRadius: 'var(--radius-open, 12px)' }"
     @click="onCardClick"
   >
-    <CardHeader class="pm-card-head">
-      <div class="pm-card-identity">
-        <div class="pm-card-icon" aria-hidden="true">{{ initial }}</div>
+    <div class="pm-card-head">
+      <div class="pm-card-icon" aria-hidden="true">{{ initial }}</div>
+
+      <div class="pm-card-body">
         <div class="pm-card-heading">
-          <CardTitle class="pm-card-title">{{ card.title }}</CardTitle>
-          <p v-if="card.versionDiff" class="pm-card-meta">
+          <div class="pm-card-title" :title="card.title">{{ card.title }}</div>
+        </div>
+
+        <div class="pm-card-subline">
+          <span v-if="showStatus" class="pm-status" :class="'pm-status--' + card.tone">
+            <component
+              :is="statusIcon()"
+              :class="{ 'pm-spin': card.busy }"
+              :size="12"
+              aria-hidden="true"
+            />
+            {{ card.status }}
+          </span>
+          <span v-if="card.versionDiff" class="pm-card-meta">
             <span class="pm-ver-old">{{ card.versionDiff.from }}</span>
             <span class="pm-ver-arrow" aria-hidden="true">→</span>
             <span class="pm-ver-new">{{ card.versionDiff.to }}</span>
-          </p>
-          <p v-else-if="card.meta" class="pm-card-meta">{{ card.meta }}</p>
+          </span>
+          <span v-else-if="card.meta" class="pm-card-meta" :title="card.meta">{{ card.meta }}</span>
+          <Badge
+            v-if="card.server"
+            :variant="serverVariant(card.server.tone)"
+            class="pm-badge pm-badge--server"
+            :class="'is-' + card.server.tone"
+          >
+            {{ card.server.text }}
+          </Badge>
         </div>
       </div>
-      <CardAction class="pm-card-state">
-        <Badge
-          :variant="badgeVariant(card.tone)"
-          class="pm-badge"
-          :class="'pm-badge--' + card.tone"
-        >
-          {{ card.status }}
-        </Badge>
-      </CardAction>
-    </CardHeader>
 
-    <CardContent class="pm-card-content">
-      <CardDescription class="pm-card-desc">{{ card.description }}</CardDescription>
-
-      <div v-if="card.server" class="pm-card-badges">
-        <Badge
-          :variant="serverVariant(card.server.tone)"
-          class="pm-badge pm-badge--server"
-          :class="'is-' + card.server.tone"
-        >
-          {{ card.server.text }}
-        </Badge>
-      </div>
-
-      <p v-if="card.error" class="pm-card-msg is-error" role="alert">{{ card.error }}</p>
-      <p v-else-if="card.warning" class="pm-card-msg is-warn">{{ card.warning }}</p>
-      <p v-if="card.note" class="pm-card-msg">{{ card.note }}</p>
-    </CardContent>
-
-    <CardFooter class="pm-card-foot">
-      <span v-if="card.footerNote" class="pm-card-note">
-        <Lock v-if="card.builtin" :size="12" aria-hidden="true" />
-        {{ card.footerNote }}
-      </span>
-      <div v-if="card.actions.length" class="pm-card-actions">
+      <div v-if="headActions.length" class="pm-card-head-actions">
         <Button
-          v-for="action in card.actions"
+          v-for="action in headActions"
           :key="action.key"
-          :variant="action.variant || 'outline'"
-          size="sm"
+          :variant="action.variant || 'default'"
+          size="xs"
           type="button"
-          class="pm-card-action"
+          class="pm-card-head-action"
           :disabled="action.disabled || card.busy"
           :title="action.title"
           :aria-label="action.ariaLabel || action.label + '：' + card.title"
           :data-action="action.key"
+          :data-icon-only="isUninstallAction(action.key) ? 'true' : undefined"
+          :data-variant="action.variant || 'default'"
           @click.stop="onAction(action.key)"
         >
           <Loader2
             v-if="card.busyAction && card.busyAction === action.key"
             class="pm-spin"
-            :size="13"
+            :size="12"
             aria-hidden="true"
           />
-          <component v-else :is="iconOf(action.key)" :size="13" aria-hidden="true" />
-          {{ action.label }}
+          <component v-else :is="iconOf(action.key)" :size="12" aria-hidden="true" />
+          <template v-if="!isUninstallAction(action.key)">{{ action.label }}</template>
         </Button>
       </div>
-    </CardFooter>
+    </div>
+
+    <div class="pm-card-content">
+      <CardDescription class="pm-card-desc">{{ card.description }}</CardDescription>
+
+      <p v-if="card.error" class="pm-card-msg is-error" role="alert">{{ card.error }}</p>
+      <p v-else-if="card.warning" class="pm-card-msg is-warn">{{ card.warning }}</p>
+      <p v-if="card.note" class="pm-card-msg">{{ card.note }}</p>
+      <p v-if="card.footerNote" class="pm-card-msg is-ok">{{ card.footerNote }}</p>
+    </div>
   </Card>
 </template>
 
@@ -166,65 +207,60 @@ function onAction(key: string): void {
   position: relative;
   height: 100%;
   min-width: 0;
-  padding-top: 14px;
-  padding-bottom: 10px;
-  gap: 8px;
-  transition: box-shadow 0.18s ease, transform 0.18s ease;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: calc(var(--radius, 0.625rem) + 2px);
+  border: 1px solid var(--ui-line, rgb(0 0 0 / 0.1));
+  background: var(--ui-panel, var(--card, #fff));
+  /* 暗色下 --ui-panel 和设置面板同色，单靠描边会糊在一起；提亮 6% 拉开层次。 */
+  background: color-mix(in srgb, var(--ui-panel, #fff) 94%, var(--ui-ink, #000) 6%);
+  box-shadow: var(--ui-shadow-e1, 0 2px 10px rgb(0 0 0 / 0.06));
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
 }
 
 .pm-card.is-clickable { cursor: pointer; }
 .pm-card.is-clickable:hover {
   transform: translateY(-1px);
-  box-shadow: var(--ui-shadow-md, 0 10px 24px rgb(0 0 0 / 0.09));
+  border-color: var(--ui-line-strong, rgb(0 0 0 / 0.14));
+  box-shadow: var(--ui-shadow-e2, 0 20px 40px rgb(0 0 0 / 0.08));
 }
 .pm-card.is-busy { cursor: progress; }
 
-/* 已安装：顶部一条青线 + 青调描边 */
-.pm-card--on::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: var(--ui-accent, #0891b2);
-  opacity: 0.75;
+.pm-card--err {
+  border-color: var(--ui-danger, #ef4444);
 }
-.pm-card--on {
-  box-shadow: inset 0 0 0 1px var(--ui-accent-soft, rgb(8 145 178 / 0.12));
+.pm-card--warn {
+  border-color: var(--ui-warn, #b45309);
 }
-
-/* 未安装：虚线框，一眼看出还没装 */
-.pm-card--off { outline: 1px dashed var(--ui-line, #e2e5ea); outline-offset: -1px; }
-
-/* 内置：灰底、不跟着悬停 */
-.pm-card--builtin { background: var(--ui-panel-soft, rgb(0 0 0 / 0.02)); }
-
-/* 异常：红色；待依赖 / 含后台提醒：琥珀色 */
-.pm-card--err { outline: 1px solid var(--ui-danger, #ef4444); outline-offset: -1px; }
-.pm-card--warn { outline: 1px solid var(--ui-warn, #b45309); outline-offset: -1px; }
 
 .pm-card-head {
-  gap: 9px;
-  padding: 0 14px;
-}
-
-.pm-card-identity {
-  display: flex;
+  display: grid;
+  grid-template-areas: 'icon body actions';
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
   min-width: 0;
-  align-items: flex-start;
-  gap: 9px;
+  padding: 14px 14px 0;
 }
 
 .pm-card-icon {
+  grid-area: icon;
   display: grid;
   flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--ui-line-soft, rgb(0 0 0 / 0.06));
+  border-radius: 9px;
   background: var(--ui-accent-soft, rgb(8 145 178 / 0.12));
   color: var(--ui-accent-hover, #0e7490);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
 
 .pm-card--off .pm-card-icon,
@@ -237,86 +273,127 @@ function onAction(key: string): void {
   background: var(--ui-danger-soft, rgb(239 68 68 / 0.1));
   color: var(--ui-danger, #ef4444);
 }
+.pm-card--warn .pm-card-icon {
+  background: var(--ui-warn-soft, rgb(245 158 11 / 0.16));
+  color: var(--ui-warn, #b45309);
+}
 
-.pm-card-heading { flex: 1; min-width: 0; }
+.pm-card-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  grid-area: body;
+}
+
+.pm-card-heading {
+  min-width: 0;
+}
 
 .pm-card-title {
   overflow: hidden;
   font-size: 13px;
-  font-weight: 700;
-  line-height: 1.35;
+  font-weight: 650;
+  line-height: 1.25;
   color: var(--ui-ink, #18202b);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pm-card-meta {
-  margin: 2px 0 0;
+.pm-card-subline {
+  grid-area: meta;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
   overflow: hidden;
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.pm-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.pm-status--on { color: var(--ui-accent-hover, #0e7490); }
+.pm-status--off { color: var(--ui-ink-mute, #8c95a3); }
+.pm-status--warn { color: var(--ui-warn, #b45309); }
+.pm-status--err { color: var(--ui-danger, #ef4444); }
+.pm-status--builtin { color: var(--ui-ink-mute, #8c95a3); }
+
+.pm-card-meta {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  overflow: hidden;
   color: var(--ui-ink-mute, #8c95a3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 递进版本行（用户口径 2026-11-23）：旧版本红/斜体/删除线，新版本主题色加粗。 */
 .pm-ver-old {
   color: var(--ui-danger, #ef4444);
-  font-style: italic;
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
 
 .pm-ver-arrow {
-  margin: 0 5px;
+  margin: 0 2px;
   color: var(--ui-ink-mute, #8c95a3);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .pm-ver-new {
-  color: var(--ui-primary, #6366f1);
-  font-weight: 600;
+  color: var(--ui-accent-hover, #0e7490);
+  font-weight: 650;
 }
 
-.pm-card-state {
+.pm-card-head-action {
+  flex: none;
+  height: 28px;
+  padding-inline: 10px;
+  font-size: 12px;
+}
+
+.pm-card-head-action[data-icon-only='true'] {
+  padding-inline: 8px;
+}
+
+.pm-card-head-actions {
+  grid-area: actions;
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  padding-top: 1px;
+  gap: 6px;
+  align-self: start;
+}
+
+.pm-card-head-action[data-variant='destructive'] {
+  background: transparent;
+  color: var(--ui-danger, #ef4444);
+  box-shadow: none;
+}
+
+.pm-card-head-action[data-variant='destructive']:hover {
+  background: var(--ui-danger-soft, rgb(239 68 68 / 0.12));
 }
 
 .pm-badge {
-  height: 20px;
+  height: 18px;
   padding: 0 6px;
-  border-radius: var(--radius-badge, 6px);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.pm-badge--on {
-  border-color: transparent !important;
-  background: var(--ui-accent-soft, rgb(8 145 178 / 0.12)) !important;
-  color: var(--ui-accent-hover, #0e7490) !important;
-}
-
-.pm-badge--off {
-  border-color: var(--ui-line, #e2e5ea) !important;
-  color: var(--ui-ink-dim, #6b7280) !important;
-  background: transparent !important;
-}
-
-.pm-badge--warn {
-  border-color: transparent !important;
-  background: var(--ui-warn-soft, rgb(245 158 11 / 0.16)) !important;
-  color: var(--ui-warn, #b45309) !important;
-}
-
-.pm-badge--builtin {
-  border-color: transparent !important;
-  background: var(--ui-veil, rgb(0 0 0 / 0.06)) !important;
-  color: var(--ui-ink-dim, #6b7280) !important;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1;
 }
 
 .pm-card-content {
@@ -325,22 +402,21 @@ function onAction(key: string): void {
   min-height: 0;
   flex-direction: column;
   gap: 7px;
-  padding: 0 14px;
+  padding: 9px 14px 14px;
 }
 
 .pm-card-desc {
   display: -webkit-box;
   overflow: hidden;
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
+  min-height: calc(1.6em * 2);
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--ui-ink-dim, #6b7280);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
-
-.pm-card-badges { display: flex; flex-wrap: wrap; gap: 4px; }
 
 .pm-badge--server.is-on {
   color: var(--ui-accent-hover, #0e7490) !important;
@@ -354,48 +430,13 @@ function onAction(key: string): void {
 
 .pm-card-msg {
   margin: 0;
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.45;
   color: var(--ui-ink-dim, #6b7280);
 }
 
 .pm-card-msg.is-error { color: var(--ui-danger, #ef4444); }
 .pm-card-msg.is-warn { color: var(--ui-warn, #b45309); }
-
-.pm-card-foot {
-  display: flex;
-  /* 纵向两行：第一行 footerNote（可截断），第二行按钮组右对齐。
-   * 不再左右两端布局 —— 「更新到 vX.Y.Z」这类长按钮会把左侧 note 挤成竖排（2026-11-22）。 */
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  margin-top: auto;
-  padding: 0 14px;
-}
-
-.pm-card-note {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--ui-ink-mute, #8c95a3);
-  /* note 超宽时截断，不换行 —— 也不把按钮挤变形 */
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.pm-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.pm-card-action { font-size: 11px; white-space: nowrap; }
-.pm-card-action:deep(svg) { width: 12px; height: 12px; }
 
 .pm-spin { animation: pm-spin 0.9s linear infinite; }
 @keyframes pm-spin { to { transform: rotate(360deg); } }

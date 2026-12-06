@@ -7,7 +7,8 @@
  * 2. 点「编辑」像 Agent 的模型配置那样**整页换成二级页**（返回按钮回列表）；
  * 3. 模型用下拉选：可以配一个通用模型，也可以每个按钮单独配；
  *    单按钮没配 → 用通用；单按钮配的那颗失效 → 也用通用兜底；
- * 4. 下拉直接复用底栏那件模型面板（BottomBarModelPicker），不再写第二套。
+ * 4. 设置页的模型下拉用组件库 Select，触发器 / 选项行 / 字号都跟全局控件尺寸走；
+ *    底栏本体仍复用 BottomBarModelPicker，两处只共享同一份模型数据。
  *
  * 数据：按钮清单存 config/bottomBarAiActions，模型配置存 config/bottomBarAiModels。
  * 保存成功都广播事件，底栏立即生效（不必重挂载）。
@@ -36,7 +37,6 @@ import {
   type AiModelConfig,
   type AiModelChoice,
 } from './aiActions'
-import BottomBarModelPicker from './node-bottom-bar/BottomBarModelPicker.vue'
 import { readAgentModels, refreshAgentModels } from './node-bottom-bar/modelPickerBridge'
 import { resolveModelRowIcon, type ModelIconServiceLike } from './node-bottom-bar/actionIcon'
 
@@ -49,9 +49,17 @@ const { ctx } = useCanvasRender()
 const props = defineProps<{ settings?: SettingsPanelSource }>()
 const SettingsField = injectSettingsFieldRenderer()
 const Button = useUiComponent('Button')
+const Badge = useUiComponent('Badge')
 const Input = useUiComponent('Input')
 const Switch = useUiComponent('Switch')
 const Textarea = useUiComponent('Textarea')
+const Select = useUiComponent('Select')
+const SelectContent = useUiComponent('SelectContent')
+const SelectGroup = useUiComponent('SelectGroup')
+const SelectItem = useUiComponent('SelectItem')
+const SelectLabel = useUiComponent('SelectLabel')
+const SelectTrigger = useUiComponent('SelectTrigger')
+const SelectValue = useUiComponent('SelectValue')
 const ShadcnSettingsRow = useUiComponent('settingsRow')
 const ShadcnSettingsSection = useUiComponent('settingsSection')
 const Tooltip = useUiComponent('Tooltip')
@@ -75,7 +83,7 @@ const cloudActions = ref<AiActionConfig[]>([])
 const cloudModels = ref<AiModelConfig>(emptyAiModelConfig())
 let seq = 0
 
-const textarea = ref<HTMLTextAreaElement | null>(null)
+const textarea = ref<{ $el?: unknown } | null>(null)
 
 const baseUrl = (): string => resolveAgentBaseUrl(ctx)
 
@@ -110,6 +118,77 @@ const dirty = computed(
 
 /** Agent 的模型清单（下拉面板的数据源；没装 Agent 时为空，下拉会退回不可用） */
 const agentModels = computed(() => readAgentModels(ctx).models)
+const FOLLOW_AGENT_DEFAULT = '__follow-agent-default__'
+const FOLLOW_GENERAL_MODEL = '__follow-general-model__'
+const modelKey = (choice: AiModelChoice): string => JSON.stringify([choice.provider, choice.modelId])
+
+function modelFromKey(key: unknown): AiModelChoice | null {
+  const raw = String(key ?? '')
+  if (!raw || raw === FOLLOW_AGENT_DEFAULT || raw === FOLLOW_GENERAL_MODEL) return null
+  try {
+    const value = JSON.parse(raw) as unknown
+    if (
+      Array.isArray(value) &&
+      typeof value[0] === 'string' &&
+      typeof value[1] === 'string'
+    ) {
+      return { provider: value[0], modelId: value[1] }
+    }
+  } catch {
+    /* 不是模型键：按下拉占位处理 */
+  }
+  return null
+}
+
+interface ModelOption {
+  provider: string
+  modelId: string
+  displayName?: string
+  hasKey: boolean
+}
+
+function buildModelGroups(extra: AiModelChoice | null): Array<{ provider: string; models: ModelOption[] }> {
+  const groups = new Map<string, ModelOption[]>()
+  const add = (m: ModelOption): void => {
+    const rows = groups.get(m.provider) ?? []
+    if (!rows.some((x) => x.modelId === m.modelId)) rows.push(m)
+    groups.set(m.provider, rows)
+  }
+  for (const m of agentModels.value) {
+    if (!m.hasKey) continue
+    add({
+      provider: m.provider,
+      modelId: m.modelId,
+      displayName: m.displayName,
+      hasKey: m.hasKey,
+    })
+  }
+  if (extra) {
+    const hit = agentModels.value.find(
+      (m) => m.provider === extra.provider && m.modelId === extra.modelId,
+    )
+    add({
+      provider: extra.provider,
+      modelId: extra.modelId,
+      displayName: hit?.displayName,
+      hasKey: Boolean(hit?.hasKey),
+    })
+  }
+  return [...groups.entries()].map(([provider, models]) => ({ provider, models }))
+}
+
+const defaultModelGroups = computed(() => buildModelGroups(modelsDraft.value.default))
+const activeModelGroups = computed(() =>
+  buildModelGroups(active.value ? modelsDraft.value.perAction[active.value.id] ?? null : null),
+)
+const defaultModelValue = computed(() =>
+  modelsDraft.value.default ? modelKey(modelsDraft.value.default) : FOLLOW_AGENT_DEFAULT,
+)
+const activeModelValue = computed(() => {
+  const own = active.value ? modelsDraft.value.perAction[active.value.id] : null
+  return own ? modelKey(own) : FOLLOW_GENERAL_MODEL
+})
+
 watch(editing, (open) => {
   if (open) void refreshAgentModels(ctx)
 })
@@ -166,7 +245,7 @@ function restoreDefaults(): void {
 function insertToken(token: string): void {
   const cur = active.value
   if (!cur) return
-  const el = textarea.value
+  const el = textarea.value?.$el instanceof HTMLTextAreaElement ? textarea.value.$el : null
   if (!el) {
     cur.template += token
     touch()
@@ -221,11 +300,22 @@ function modelIconOf(id: string): { tone: string; svg: string } | null {
   return resolveModelRowIcon(m.modelId, m.provider, iconService.value, hit?.displayName)
 }
 
-/** 通用模型的下拉当前值：显式配过就显示它；没配过就显示 Agent 当前默认，并标成“跟随” */
-const defaultSlot = computed<{ model: AiModelChoice | null; placeholder?: string }>(() => {
-  if (modelsDraft.value.default) return { model: modelsDraft.value.default }
-  return { model: null, placeholder: '跟随智能助手默认' }
-})
+function iconForChoice(choice: AiModelChoice | null): { tone: string; svg: string } | null {
+  if (!choice) return null
+  const hit = agentModels.value.find(
+    (m) => m.provider === choice.provider && m.modelId === choice.modelId,
+  )
+  return resolveModelRowIcon(choice.modelId, choice.provider, iconService.value, hit?.displayName)
+}
+
+const defaultModelIcon = computed(() => iconForChoice(modelsDraft.value.default))
+const activeModelIcon = computed(() =>
+  active.value ? iconForChoice(modelsDraft.value.perAction[active.value.id] ?? null) : null,
+)
+
+function modelOptionLabel(m: ModelOption): string {
+  return m.displayName || m.modelId
+}
 
 function setDefaultModel(m: AiModelChoice): void {
   modelsDraft.value.default = m
@@ -245,6 +335,19 @@ function setActionModel(id: string, m: AiModelChoice): void {
 function clearActionModel(id: string): void {
   delete modelsDraft.value.perAction[id]
   touch()
+}
+
+function onDefaultModelChange(value: unknown): void {
+  const choice = modelFromKey(value)
+  if (choice) setDefaultModel(choice)
+  else clearDefaultModel()
+}
+
+function onActionModelChange(value: unknown): void {
+  if (!active.value) return
+  const choice = modelFromKey(value)
+  if (choice) setActionModel(active.value.id, choice)
+  else clearActionModel(active.value.id)
 }
 
 /** 这一行实际会用哪颗（作为下拉的当前值；失效时已经是兜底后的结果） */
@@ -293,7 +396,7 @@ async function save(): Promise<void> {
   <div class="bas">
     <!-- 二级页页头：返回 + 标题（与 Agent 模型接入的“列表 → 编辑”同一种手感） -->
     <header v-if="editing" class="bas-head">
-      <Button variant="ghost" size="xs" type="button" class="bas-back" @click="backToList">
+      <Button variant="ghost" type="button" class="bas-back" @click="backToList">
         ← 返回按钮列表
       </Button>
       <div class="bas-head-text">
@@ -313,17 +416,29 @@ async function save(): Promise<void> {
       >
         <ShadcnSettingsRow label="通用模型" description="所有底栏 AI 按钮共用的模型" class="bas-row-item">
           <div class="bas-model-slot">
-            <BottomBarModelPicker
-              :models="agentModels"
-              :model="defaultSlot.model"
-              :placeholder="defaultSlot.placeholder"
-              @pick="setDefaultModel"
-            />
+            <Select :model-value="defaultModelValue" @update:model-value="onDefaultModelChange">
+              <SelectTrigger class="bas-model-select" aria-label="通用模型">
+                <span v-if="defaultModelIcon" class="bas-model-badge" aria-hidden="true" v-html="defaultModelIcon.svg" />
+                <SelectValue placeholder="跟随智能助手默认" />
+              </SelectTrigger>
+              <SelectContent class="settings-floating-layer" position="popper" side="bottom">
+                <SelectItem :value="FOLLOW_AGENT_DEFAULT">跟随智能助手默认</SelectItem>
+                <SelectGroup v-for="g in defaultModelGroups" :key="g.provider">
+                  <SelectLabel>{{ g.provider }}</SelectLabel>
+                  <SelectItem
+                    v-for="m in g.models"
+                    :key="m.provider + '/' + m.modelId"
+                    :value="modelKey(m)"
+                    :disabled="!m.hasKey"
+                  >{{ modelOptionLabel(m) }}</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
             <!-- 清空 = 回到「跟随智能助手默认」；用图标按钮省地方（用户 2026-11-20） -->
             <TooltipProvider v-if="modelsDraft.default" :delay-duration="220">
               <Tooltip>
                 <TooltipTrigger as-child>
-                  <Button variant="ghost" size="icon-xs" type="button" class="bas-clear"
+                  <Button variant="ghost" type="button" class="bas-clear"
                     aria-label="清空通用模型，改跟随智能助手默认" @click="clearDefaultModel">
                     <span aria-hidden="true" v-html="ICON_CLEAR" />
                   </Button>
@@ -338,8 +453,8 @@ async function save(): Promise<void> {
       <ShadcnSettingsSection title="底栏 AI 按钮" description="列表顺序就是底栏按钮顺序；点「编辑」进入设置页。" class="bas-card">
         <div class="bas-quickrow">
           <span class="bas-count">{{ draft.length }} 个</span>
-          <Button variant="outline" size="xs" :disabled="syncing" @click="addAction">新增</Button>
-          <Button variant="ghost" size="xs" :disabled="syncing" @click="restoreDefaults">恢复默认</Button>
+          <Button variant="outline" :disabled="syncing" @click="addAction">新增</Button>
+          <Button variant="ghost" :disabled="syncing" @click="restoreDefaults">恢复默认</Button>
         </div>
         <!-- 拖动排序：把手是左侧图标（悬停出现），行本身不整行可拖，避免误触「编辑」 -->
         <VueDraggable
@@ -359,7 +474,10 @@ async function save(): Promise<void> {
               <span class="bas-grip-icon" aria-hidden="true" />
             </span>
             <span class="bas-icon" aria-hidden="true" v-html="a.icon || DEFAULT_AI_ICON" />
-            <span class="bas-name">{{ a.name }}<small v-if="a.builtin" class="bas-builtin">内置</small></span>
+            <span class="bas-name">
+              {{ a.name }}
+              <Badge v-if="a.builtin" variant="secondary" class="bas-builtin">内置</Badge>
+            </span>
             <span class="bas-model" :class="{ 'is-broken': isOwnModelBroken(a.id) }" :title="isOwnModelBroken(a.id) ? '单独配的模型当前不可用，已改用通用模型' : ''">
               <!-- 选了具体模型：图标 + 名字（用户 2026-11-20「模型显示图标」）；没选才写「通用模型」 -->
               <template v-if="modelsDraft.perAction[a.id]">
@@ -371,10 +489,10 @@ async function save(): Promise<void> {
               <span v-else class="bas-model-text">通用模型</span>
             </span>
             <span class="bas-acts">
-              <Button variant="ghost" size="xs" @click="pick(a.id)">编辑</Button>
+              <Button variant="ghost" @click="pick(a.id)">编辑</Button>
               <Switch :model-value="a.enabled" :aria-label="a.name + '：显示或隐藏'"
                 @update:model-value="a.enabled = $event; touch()" />
-              <Button variant="destructive" size="xs" aria-label="删除" @click="removeAction(a.id)">删除</Button>
+              <Button variant="destructive" aria-label="删除" @click="removeAction(a.id)">删除</Button>
             </span>
           </div>
         </VueDraggable>
@@ -412,16 +530,28 @@ async function save(): Promise<void> {
       >
         <ShadcnSettingsRow label="这个按钮的模型" description="选「跟随通用模型」就与上面的通用模型保持一致" class="bas-row-item">
           <div class="bas-model-slot">
-            <BottomBarModelPicker
-              :models="agentModels"
-              :model="modelsDraft.perAction[active.id] ?? null"
-              placeholder="跟随通用模型"
-              @pick="(m) => setActionModel(active!.id, m)"
-            />
+            <Select :model-value="activeModelValue" @update:model-value="onActionModelChange">
+              <SelectTrigger class="bas-model-select" aria-label="这个按钮的模型">
+                <span v-if="activeModelIcon" class="bas-model-badge" aria-hidden="true" v-html="activeModelIcon.svg" />
+                <SelectValue placeholder="跟随通用模型" />
+              </SelectTrigger>
+              <SelectContent class="settings-floating-layer" position="popper" side="bottom">
+                <SelectItem :value="FOLLOW_GENERAL_MODEL">跟随通用模型</SelectItem>
+                <SelectGroup v-for="g in activeModelGroups" :key="g.provider">
+                  <SelectLabel>{{ g.provider }}</SelectLabel>
+                  <SelectItem
+                    v-for="m in g.models"
+                    :key="m.provider + '/' + m.modelId"
+                    :value="modelKey(m)"
+                    :disabled="!m.hasKey"
+                  >{{ modelOptionLabel(m) }}</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
             <TooltipProvider v-if="modelsDraft.perAction[active.id]" :delay-duration="220">
               <Tooltip>
                 <TooltipTrigger as-child>
-                  <Button variant="ghost" size="icon-xs" type="button" class="bas-clear"
+                  <Button variant="ghost" type="button" class="bas-clear"
                     aria-label="清空这个按钮的模型，改跟随通用模型" @click="clearActionModel(active.id)">
                     <span aria-hidden="true" v-html="ICON_CLEAR" />
                   </Button>
@@ -442,9 +572,10 @@ async function save(): Promise<void> {
       <ShadcnSettingsSection title="图标" class="bas-card">
         <div class="bas-block">
           <div class="bas-icons" role="radiogroup" aria-label="图标预设">
-          <button
+          <Button
             v-for="p in AI_ICON_PRESETS"
             :key="p.key"
+            variant="outline"
             type="button"
             role="radio"
             class="bas-icon-btn"
@@ -454,7 +585,7 @@ async function save(): Promise<void> {
             @click="pickPresetIcon(p.svg)"
           >
             <span aria-hidden="true" v-html="p.svg" />
-          </button>
+          </Button>
           </div>
           <Textarea
             v-model="active.icon"
@@ -477,10 +608,11 @@ async function save(): Promise<void> {
           <Textarea ref="textarea" v-model="active.template" class="bas-textarea" rows="10"
             placeholder="写这条按钮的系统提示词…可用 {{prompt}} 等变量" @input="touch()" />
           <div class="bas-chips">
-            <button v-for="v in TEMPLATE_VARS" :key="v.token" class="bas-chip" :title="v.description"
+            <Button v-for="v in TEMPLATE_VARS" :key="v.token" variant="outline" type="button"
+              class="bas-chip" :title="v.description"
               @click="insertToken(v.token)">
               <code>{{ v.token }}</code>
-            </button>
+            </Button>
           </div>
         </div>
       </ShadcnSettingsSection>
@@ -514,50 +646,49 @@ async function save(): Promise<void> {
 .bas-head { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; position: sticky; top: 0; z-index: 2; background: var(--ui-panel, #fff); }
 .bas-back { align-self: flex-start; margin-left: -8px; padding-inline: 8px; color: var(--ui-ink-dim, #6b7280); }
 .bas-head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.bas-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--ui-ink, #18202b); }
-.bas-desc { margin: 0; font-size: 11px; line-height: 1.55; color: var(--ui-ink-dim, #6b7280); }
-.bas-hint { margin: 0; font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
-.bas-error { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: 8px; font-size: 12px; color: var(--ui-danger, #ef4444); }
-.bas-ok { font-size: 10px; color: var(--ui-accent, #0891b2); }
-.bas-quickrow { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 0; }
-.bas-count { margin-right: auto; font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
+.bas-title { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) + 1px); font-weight: 700; color: var(--ui-ink, #18202b); }
+.bas-desc { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); line-height: 1.55; color: var(--ui-ink-dim, #6b7280); }
+.bas-hint { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); line-height: 1.5; color: var(--ui-ink-dim, #6b7280); }
+.bas-error { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: var(--plume-control-radius, 8px); font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-danger, #ef4444); }
+.bas-ok { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-accent, #0891b2); }
+.bas-quickrow { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+.bas-count { margin-right: auto; font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-dim, #6b7280); }
 .bas-list { display: flex; flex-direction: column; }
-.bas-row { display: grid; grid-template-columns: 16px 24px minmax(0, 0.9fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--ui-line-soft, #eef0f4); }
+.bas-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--ui-line-soft, #eef0f4); }
 .bas-row--ghost { opacity: 0.45; }
 .bas-row--chosen { background: var(--ui-accent-soft, rgb(8 145 178 / 0.12)); }
 /* 拖拽把手：平时淡淡的，悬停整行才明显；图标用两条竖线画（不引额外依赖） */
-.bas-grip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 24px; color: var(--ui-ink-mute, #9ca3af); opacity: 0.45; cursor: grab; transition: opacity 0.12s ease; }
+.bas-grip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: var(--plume-size-control-h, 2.25rem); color: var(--ui-ink-mute, #9ca3af); opacity: 0.45; cursor: grab; transition: opacity 0.12s ease; }
 .bas-row:hover .bas-grip { opacity: 1; }
 .bas-grip:active { cursor: grabbing; }
 .bas-grip-icon { width: 8px; height: 12px; background-image: radial-gradient(circle, currentColor 1px, transparent 1.2px); background-size: 4px 4px; background-position: 0 0; }
 .bas-row.is-off { opacity: 0.55; }
-.bas-icon { display: inline-flex; width: 16px; height: 16px; color: var(--ui-ink-dim, #6b7280); }
+.bas-icon { display: inline-flex; flex: none; width: calc(var(--plume-size-control-h, 2.25rem) * 0.55); height: calc(var(--plume-size-control-h, 2.25rem) * 0.55); color: var(--ui-ink-dim, #6b7280); }
 .bas-icon :deep(svg) { width: 100%; height: 100%; }
-.bas-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--ui-ink, #18202b); }
-.bas-builtin { font-size: 9px; padding: 0 5px; border: 1px solid var(--ui-line, #e2e5ea); border-radius: 999px; color: var(--ui-ink-dim, #6b7280); }
-.bas-model { min-width: 0; font-size: 11px; color: var(--ui-ink-dim, #6b7280); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bas-model { display: inline-flex; align-items: center; gap: 6px; }
+.bas-name { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 8rem; min-width: 0; font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-ink, #18202b); }
+.bas-builtin { flex: none; font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px); }
+.bas-model { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 12rem; min-width: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bas-model-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bas-model-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 4px; background: var(--ui-hover-soft, rgb(0 0 0 / 0.05)); color: var(--ui-ink-dim, #6b7280); }
-.bas-model-badge :deep(svg), .bas-model-badge :deep(img) { width: 12px; height: 12px; display: block; }
+.bas-model-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: calc(var(--plume-size-control-h, 2.25rem) * 0.5); height: calc(var(--plume-size-control-h, 2.25rem) * 0.5); border-radius: calc(var(--plume-control-radius, 8px) * 0.55); background: var(--ui-hover-soft, rgb(0 0 0 / 0.05)); color: var(--ui-ink-dim, #6b7280); }
+.bas-model-badge :deep(svg), .bas-model-badge :deep(img) { width: 70%; height: 70%; display: block; }
 .bas-model.is-broken { color: var(--ui-warn, #b45309); }
-.bas-acts { display: flex; align-items: center; gap: 4px; }
-.bas-model-slot { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; justify-content: flex-end; }
-.bas-clear { flex: none; color: var(--ui-ink-mute, #8c95a3); }
+.bas-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.bas-model-slot { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; }
+.bas-model-select { width: min(18rem, 100%); min-width: 10rem; }
+.bas-clear { flex: none; width: var(--plume-size-control-h, 2.25rem); height: var(--plume-size-control-h, 2.25rem); padding: 0; color: var(--ui-ink-mute, #8c95a3); }
 .bas-clear:hover { color: var(--ui-ink, #18202b); }
 .bas-clear svg { width: 14px; height: 14px; display: block; }
 .bas-input { width: 100%; max-width: 320px; }
-.bas-label { font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
-.bas-textarea { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--ui-line, #e2e5ea); border-radius: 8px; background: var(--ui-panel, #fff); color: var(--ui-ink, #18202b); font-size: 12px; outline: none; font-family: inherit; line-height: 1.6; resize: vertical; }
+.bas-label { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
+.bas-textarea { width: 100%; box-sizing: border-box; font-size: var(--plume-size-control-font, 0.875rem); line-height: 1.6; resize: vertical; }
 .bas-icons { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px; }
-.bas-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid var(--ui-line, #e2e5ea); border-radius: 8px; background: transparent; color: var(--ui-ink-dim, #6b7280); cursor: pointer; }
+.bas-icon-btn { width: var(--plume-size-control-h, 2.25rem); height: var(--plume-size-control-h, 2.25rem); padding: 0; color: var(--ui-ink-dim, #6b7280); }
 .bas-icon-btn.is-on { border-color: var(--ui-accent, #0891b2); background: var(--ui-accent-soft, rgb(8 145 178 / 0.12)); color: var(--ui-accent, #0891b2); }
 .bas-icon-btn :deep(svg) { width: 15px; height: 15px; }
-.bas-svg-input { margin-top: 4px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; }
+.bas-svg-input { margin-top: 4px; font-family: var(--font-mono, ui-monospace, monospace); font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); }
 .bas-svg-preview { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
 .bas-chips { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; }
-.bas-chip { height: 22px; padding: 0 8px; border: 1px solid var(--ui-line, #e2e5ea); border-radius: 999px; background: transparent; color: var(--ui-ink-dim, #6b7280); font-size: 10px; cursor: pointer; }
-.bas-chip:hover { border-color: var(--ui-ink-mute, #8c95a3); color: var(--ui-ink, #18202b); }
+.bas-chip { color: var(--ui-ink-dim, #6b7280); font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); }
 .bas-chip code { font-family: var(--font-mono, ui-monospace, monospace); }
 .bas-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; position: sticky; bottom: 0; z-index: 1; padding: 8px 0; background: var(--ui-panel, #fff); border-top: 1px solid var(--ui-line-soft, #eef0f4); }
 .bas-foot .bas-hint, .bas-foot .bas-ok { margin-right: auto; }

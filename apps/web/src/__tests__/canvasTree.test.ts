@@ -5,7 +5,18 @@
  * 点击节点要让它在画布上居中显示（那是 ui.ts 的 locateNode，本文件只管"树长什么样"）。
  */
 import { describe, it, expect } from 'vitest'
-import { buildCanvasTree, nodeDisplayName, nodeThumbUrl, nodeVideoUrl, filterTree, canvasTreeBlocks } from '../composables/canvasTree'
+import {
+  buildCanvasTree,
+  nodeDisplayName,
+  nodeThumbUrl,
+  nodeVideoUrl,
+  filterTree,
+  canvasTreeBlocks,
+  prefetchTreeMediaUrls,
+  prefetchVideoThumbs,
+  __clearTreeMediaUrls,
+  __clearTreeVideoThumbs,
+} from '../composables/canvasTree'
 import type { CanvasTreeNodeRow } from '../composables/canvasTree'
 import type { TreeNode } from '../composables/ui'
 
@@ -37,6 +48,61 @@ describe('nodeThumbUrl / nodeVideoUrl —— 视频节点不把 mp4 当图片地
     const tree = buildCanvasTree([{ id: 'v', type: 'video', position: { x: 0, y: 0 }, data: { url: '/v.mp4', label: '视频 1' } }])
     expect(tree[0].thumb).toBe(undefined)
     expect(tree[0].video).toBe('/v.mp4')
+  })
+})
+
+/**
+ * 保存后的画布节点只有 `resourceId`，`url` 只是本次会话的显示投影。
+ * 左侧树以前只读 `data.url`，于是画布上的图片正常、抽屉里却全是类型图标
+ * （用户 2026-12-05 截图：图片 1/4/5/6/7 都没有缩略图）。
+ */
+describe('资源引用 —— 只有 resourceId 时左侧树也要显示缩略图', () => {
+  const imageNode = { id: 'i', type: 'image', data: { resourceId: 'canvas/hash.png', label: '图片 1' } }
+  const videoNode = { id: 'v', type: 'video', data: { resourceId: 'canvas/hash.mp4', label: '视频 1' } }
+
+  it('图片：解析前用图标兜底，解析后 thumb 用资源地址', async () => {
+    __clearTreeMediaUrls()
+    expect(nodeThumbUrl(imageNode)).toBe(undefined)
+
+    const touched = await prefetchTreeMediaUrls([imageNode], async () => '/api/canvases/canvas/resources/hash.png')
+    expect(touched).toBe(true)
+    expect(nodeThumbUrl(imageNode)).toBe('/api/canvases/canvas/resources/hash.png')
+
+    const tree = buildCanvasTree([imageNode])
+    expect(tree[0].thumb).toBe('/api/canvases/canvas/resources/hash.png')
+  })
+
+  it('视频：解析后 video 用资源地址，统一缩略图也能挂上', async () => {
+    __clearTreeMediaUrls()
+    __clearTreeVideoThumbs()
+    expect(nodeVideoUrl(videoNode)).toBe(undefined)
+
+    await prefetchTreeMediaUrls([videoNode], async () => '/api/canvases/canvas/resources/hash.mp4')
+    expect(nodeVideoUrl(videoNode)).toBe('/api/canvases/canvas/resources/hash.mp4')
+
+    await prefetchVideoThumbs([nodeVideoUrl(videoNode)], async () => '/api/canvases/canvas/resources/poster.png')
+    expect(nodeThumbUrl(videoNode)).toBe('/api/canvases/canvas/resources/poster.png')
+    expect(buildCanvasTree([videoNode])[0]).toMatchObject({
+      thumb: '/api/canvases/canvas/resources/poster.png',
+      video: '/api/canvases/canvas/resources/hash.mp4',
+    })
+  })
+
+  it('同一个引用只解析一次；已有 data.url 时仍优先用解析结果', async () => {
+    __clearTreeMediaUrls()
+    let calls = 0
+    const node = { id: 'i', type: 'image', data: { resourceId: 'canvas/hash.png', url: '/old.png' } }
+    const resolve = async (): Promise<string> => {
+      calls += 1
+      return '/new.png'
+    }
+
+    expect(nodeThumbUrl(node)).toBe('/old.png')
+    expect(await prefetchTreeMediaUrls([node], resolve)).toBe(true)
+    expect(nodeThumbUrl(node)).toBe('/new.png')
+
+    expect(await prefetchTreeMediaUrls([node], resolve)).toBe(false)
+    expect(calls).toBe(1)
   })
 })
 

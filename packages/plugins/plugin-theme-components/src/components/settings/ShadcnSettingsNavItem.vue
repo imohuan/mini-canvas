@@ -50,8 +50,8 @@ const iconComponent = computed<Component>(() => asSettingsIcon(props.icon))
   justify-content: flex-start;
   gap: 9px;
   width: 100%;
-  /* 行高跟组件库尺寸档走：默认 32px，紧凑档 28px，大档跟着放大。
-     设置侧栏每行是一个可点条目，留出比普通 sm 按钮更松的呼吸感。 */
+  /* 行高跟组件库尺寸档走：24 / 28 / 32 / 36 / 40px。 */
+  height: var(--plume-size-control-h, 2.25rem);
   min-height: var(--plume-size-control-h, 2.25rem);
   box-sizing: border-box;
   padding: 0 10px;
@@ -63,7 +63,7 @@ const iconComponent = computed<Component>(() => asSettingsIcon(props.icon))
   /* 未选中统一用弱化的文字色；不靠 opacity，避免和插件自带样式叠加后深浅不一 */
   color: var(--ui-ink-dim, #6b7280);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--plume-size-control-font, 14px);
   font-weight: 500;
   line-height: 1.4;
   text-align: left;

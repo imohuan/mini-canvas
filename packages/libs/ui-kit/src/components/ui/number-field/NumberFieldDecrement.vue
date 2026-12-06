@@ -6,14 +6,14 @@ import { MinusIcon } from '@lucide/vue'
 import { reactiveOmit } from '@vueuse/core'
 import { cn } from 'cn'
 import { NumberFieldDecrement, useForwardProps } from 'reka-ui'
-import { numberFieldStepVariants } from '.'
+import { numberFieldStepVariants, type NumberFieldSize } from '.'
 
 /** 与 Button 同一套：自己声明 size，薄层会注入全局档位。 */
 const props = withDefaults(
   defineProps<
     NumberFieldDecrementProps & {
       class?: HTMLAttributes['class']
-      size?: 'sm' | 'default' | 'lg'
+      size?: NumberFieldSize
     }
   >(),
   { size: 'default' },
@@ -28,7 +28,7 @@ const forwarded = useForwardProps(delegatedProps)
     data-slot="decrement"
     v-bind="forwarded"
     :class="cn(
-      'absolute top-1/2 -translate-y-1/2 left-0 disabled:cursor-not-allowed disabled:opacity-20',
+      'absolute top-1/2 left-0.5 -translate-y-1/2 disabled:cursor-not-allowed disabled:opacity-20',
       numberFieldStepVariants({ size: props.size }),
       props.class,
     )"

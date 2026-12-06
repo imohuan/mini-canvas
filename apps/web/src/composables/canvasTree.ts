@@ -129,6 +129,73 @@ export interface CanvasNodeLike {
   data?: Record<string, unknown>
 }
 
+/**
+ * 资源引用 → 已解析地址的内存视图。
+ *
+ * 保存后的节点只留 `resourceId`，`data.url` 只是本次会话的显示投影。左侧树是同步渲染的，
+ * 而引用解析要走异步的资源服务，所以先把结果记在这里，解析到新地址后再重建一次树。
+ * 键用引用本身（内容寻址）：换图会换引用，不会读到上一张图的地址。
+ */
+const treeMediaUrlView = new Map<string, string>()
+
+/** 查已解析的资源地址（同步，渲染时直接用） */
+export function peekTreeMediaUrl(resourceId: string | undefined): string | undefined {
+  if (!resourceId) return undefined
+  return treeMediaUrlView.get(resourceId)
+}
+
+/**
+ * 预热节点媒体地址：只处理带 `resourceId` 且还没缓存的节点。
+ *
+ * @param nodes 画布节点（带 data.resourceId）
+ * @param resolve 资源解析能力（通常是 `resolveMediaSrc(hostCtx(), data)`）
+ * @returns 本次是否解析到了新地址（调用方据此重建一次树）
+ */
+export async function prefetchTreeMediaUrls(
+  nodes: Iterable<CanvasNodeLike>,
+  resolve: (data: Record<string, unknown>) => Promise<string | undefined>,
+): Promise<boolean> {
+  const todo = new Map<string, Record<string, unknown>>()
+  for (const n of nodes) {
+    const data = n.data ?? {}
+    const ref = typeof data.resourceId === 'string' ? data.resourceId.trim() : ''
+    if (!ref || treeMediaUrlView.has(ref)) continue
+    todo.set(ref, data)
+  }
+  if (todo.size === 0) return false
+
+  let touched = false
+  await Promise.all(
+    [...todo].map(async ([ref, data]) => {
+      try {
+        const got = await resolve(data)
+        if (got) {
+          treeMediaUrlView.set(ref, got)
+          touched = true
+        }
+      } catch {
+        /* 解析不到就保持图标兜底，下次刷新再试 */
+      }
+    }),
+  )
+  return touched
+}
+
+/** 测试用：清空资源地址视图 */
+export function __clearTreeMediaUrls(): void {
+  treeMediaUrlView.clear()
+}
+
+/** 节点当前可用的媒体地址：优先已解析的引用，其次会话里的 `data.url`。 */
+function mediaUrlOf(node: CanvasNodeLike): string | undefined {
+  const d = (node.data ?? {}) as Record<string, unknown>
+  const ref = typeof d.resourceId === 'string' ? d.resourceId.trim() : ''
+  const resolved = peekTreeMediaUrl(ref)
+  if (resolved) return resolved
+  const url = d.url
+  return typeof url === 'string' && url.trim() ? url : undefined
+}
+
 /** 类型 → 抽屉图标（与旧假数据同一套：group/image/video/text） */
 function iconOf(type: string): TreeNode['icon'] {
   if (type === 'video') return 'video'
@@ -193,19 +260,17 @@ export function nodeDisplayName(node: CanvasNodeLike, typeLabel?: (type: string)
  * 由渲染方用**视频图标 + 播放角标**兜底（不再是裂图）。
  */
 export function nodeThumbUrl(node: CanvasNodeLike): string | undefined {
-  const d = (node.data ?? {}) as Record<string, unknown>
   const t = effectiveType(node)
   // 视频：先看统一缩略图是否已就绪（同一张图全站复用）
   if (t === 'video') {
-    const v = typeof d.url === 'string' && d.url.trim() ? d.url : ''
+    const v = mediaUrlOf(node) ?? ''
     const ready = peekTreeVideoThumb(v)
     if (ready) return ready
     // 统一缩略图没就绪：没有单独的海报字段了，交给「视频图标 + 播放角标」兜底
     return undefined
   }
-  // 非视频：`data.url` 就是显示地址（用户 2026-12-02 统一）
-  const url = d.url
-  return typeof url === 'string' && url.trim() ? url : undefined
+  // 非视频：资源引用解析后的地址，或会话里的 `data.url`
+  return mediaUrlOf(node)
 }
 
 /**
@@ -216,9 +281,7 @@ export function nodeThumbUrl(node: CanvasNodeLike): string | undefined {
  */
 export function nodeVideoUrl(node: CanvasNodeLike): string | undefined {
   if (effectiveType(node) !== 'video') return undefined
-  const d = (node.data ?? {}) as Record<string, unknown>
-  const v = d.url
-  return typeof v === 'string' && v.trim() ? v : undefined
+  return mediaUrlOf(node)
 }
 
 /** meta 小字：尺寸 / 时长能给就给，给不了就空串（不硬编"待确认"那类假文案） */

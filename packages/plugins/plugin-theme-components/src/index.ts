@@ -52,6 +52,7 @@ import { SETTINGS_NAV_ICON_NAMES } from "./components/settings/navIconTable"
 import {
   applyThemeBridge,
   clearThemeBridge,
+  toRadiusPx,
   toThemeBridgeInput,
   type ThemeBridgeInput,
 } from "./theme/themeBridge"
@@ -106,6 +107,17 @@ export function apply(ctx: PluginScope, config?: ThemeComponentsConfig) {
     themeHeadingFont: config?.themeHeadingFont ?? DEFAULT_THEME_APPEARANCE.themeHeadingFont,
     themeSize: config?.themeSize ?? DEFAULT_THEME_APPEARANCE.themeSize,
   })
+  // 旧存档里的 themeRadius 可能是 "large" / "none" 这类档位字符串。
+  // 新 schema 是 number（滑块），这里先换成一个像素值再落库，
+  // 否则设置页滑块会显示 8，而页面实际还是旧档位。
+  const settingsStore = ctx.tryGet<{
+    get(key: string): unknown
+    set(key: string, value: string | number | boolean): boolean
+  }>('settings')
+  if (settingsStore && typeof settingsStore.get('themeRadius') !== 'number') {
+    const raw = settingsStore.get('themeRadius')
+    if (raw !== undefined) settingsStore.set('themeRadius', toRadiusPx(raw))
+  }
   applyThemeBridge(appearance)
   // 设置面板在画布树外，字段控件要走同一份 ui 目录：这里把宿主目录接上，
   // 面板就能按名取到 settingsField / settingsRow 等件。

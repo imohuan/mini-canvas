@@ -87,7 +87,7 @@ describe('ColorField', () => {
    * 设置字段自己写死 var(--radius-control) 会压过组件库的全局圆角规则，
    * 必须让它们走 --plume-radius。下拉触发器 / 输入框 / 数字框都不例外。
    */
-  it('设置字段的圆角走全局 --plume-radius，不再写死 --radius-control', () => {
+  it('设置字段的圆角走全局控件圆角 token，不再写死 --radius-control', () => {
     const here = fileURLToPath(new URL('.', import.meta.url))
     const field = readFileSync(here + '../../settings/SettingsSchemaField.vue', 'utf8')
 
@@ -96,10 +96,15 @@ describe('ColorField', () => {
       expect(block, cls + ' should exist').not.toMatch(/border-radius:/)
     }
 
-    // 组件库的宿主样式必须回落到项目 token，而不是 revert-layer
+    // 组件库的宿主样式必须让所有矩形控件吃同一个 token，而不是各写各的。
     const host = readFileSync(here + '../../../../../../libs/ui-kit/src/styles/host.css', 'utf8')
     expect(host).not.toMatch(/border-radius:\s*var\(--plume-radius,\s*revert-layer\)/)
-    expect(host).toMatch(/\[data-slot='select-trigger'\][\s\S]{0,200}var\(--radius-control/)
+    expect(host).toContain('--plume-control-radius: var(--plume-radius')
+    // 选择器列表很长，不能按固定字符数匹配；直接取出这条规则块再断言。
+    const controlRule = host.match(
+      /\[data-slot='select-trigger'\][\s\S]*?\{([\s\S]*?)\}/,
+    )?.[1] ?? ''
+    expect(controlRule).toMatch(/border-radius:\s*var\(--plume-control-radius\)/)
   })
 
   /**

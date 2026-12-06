@@ -37,7 +37,6 @@ import { Minus, Plus } from 'lucide-vue-next'
 import { componentConfig } from '@plume-canvas/ui-kit'
 import ShadcnSettingsRow from './ShadcnSettingsRow.vue'
 import ThemeFontField from './ThemeFontField.vue'
-import ThemeRadiusField from './ThemeRadiusField.vue'
 import ThemeSizeField from './ThemeSizeField.vue'
 
 /**
@@ -181,16 +180,15 @@ function onColor(value: string | { toString(): string } | null): void {
 }
 
 /**
- * 外观里的三个字段用专门控件（字体下拉 / 圆角单选 / 尺寸单选），形状和
- * 组件库预览页顶部那组一致；其余 select 仍是普通下拉。
+ * 外观里的字体与尺寸用专门控件；圆角是普通 number 字段，
+ * 走下面的「滑块 + 数字框」，和预览页顶部那颗滑块同义。
  *
  * 为什么按 key 分发、不给 SettingSchema 加新类型：schema 是内核契约，
  * 多一个 UI 专用字段会让别的设置皮也去理解它；这里只认本主题自己的三个 key。
  */
-const APPEARANCE_CONTROL: Readonly<Record<string, 'font' | 'fontFollow' | 'radius' | 'size'>> = {
+const APPEARANCE_CONTROL: Readonly<Record<string, 'font' | 'fontFollow' | 'size'>> = {
   themeFont: 'font',
   themeHeadingFont: 'fontFollow',
-  themeRadius: 'radius',
   themeSize: 'size',
 }
 
@@ -210,6 +208,7 @@ const appearanceControl = computed(() =>
       <Switch
         :id="fieldId"
         :model-value="!!entry.value"
+        :size="sizeTier"
         :aria-label="entry.schema.label ?? entry.key"
         @update:model-value="set(entry.key, $event)"
       />
@@ -233,18 +232,6 @@ const appearanceControl = computed(() =>
           @update:model-value="set(entry.key, $event)"
         />
       </div>
-    </ShadcnSettingsRow>
-
-    <ShadcnSettingsRow
-      v-else-if="appearanceControl === 'radius'"
-      :label="entry.schema.label ?? entry.key"
-      :description="entry.schema.description"
-      stacked
-    >
-      <ThemeRadiusField
-        :model-value="String(entry.value)"
-        @update:model-value="set(entry.key, $event)"
-      />
     </ShadcnSettingsRow>
 
     <ShadcnSettingsRow
@@ -286,6 +273,7 @@ const appearanceControl = computed(() =>
             v-for="option in entry.schema.options ?? []"
             :key="option.value"
             :value="option.value"
+            :size="sizeTier"
           >
             {{ option.label ?? option.value }}
           </SelectItem>
@@ -303,6 +291,7 @@ const appearanceControl = computed(() =>
       <div class="sf-number">
         <Slider
           class="sf-slider"
+          :size="sizeTier"
           :model-value="[localNumber]"
           :min="entry.schema.min ?? 0"
           :max="entry.schema.max ?? 100"
@@ -314,6 +303,7 @@ const appearanceControl = computed(() =>
         <NumberField
           class="sf-number-field"
           :model-value="localNumber"
+          :size="sizeTier"
           :min="entry.schema.min ?? 0"
           :max="entry.schema.max ?? 100"
           :step="entry.schema.step ?? 1"
@@ -321,14 +311,15 @@ const appearanceControl = computed(() =>
           @update:model-value="onNumberInput"
         >
           <NumberFieldContent>
-            <NumberFieldDecrement class="sf-number-btn">
+            <NumberFieldDecrement class="sf-number-btn" :size="sizeTier">
               <Minus :size="12" />
             </NumberFieldDecrement>
             <NumberFieldInput
               class="sf-number-input"
+              :size="sizeTier"
               :aria-label="entry.schema.label ?? entry.key"
             />
-            <NumberFieldIncrement class="sf-number-btn">
+            <NumberFieldIncrement class="sf-number-btn" :size="sizeTier">
               <Plus :size="12" />
             </NumberFieldIncrement>
           </NumberFieldContent>
@@ -400,6 +391,7 @@ const appearanceControl = computed(() =>
       <Input
         :id="fieldId"
         class="sf-input"
+        :size="sizeTier"
         :model-value="String(entry.value)"
         :placeholder="entry.schema.placeholder"
         :aria-label="entry.schema.label ?? entry.key"
@@ -429,8 +421,7 @@ const appearanceControl = computed(() =>
 .sf-input {
   width: 260px;
   max-width: 100%;
-  /* 高度交给全局控件尺寸：Input 自带 h-9，写死 32px 会让「小 / 大」档失效 */
-  height: auto;
+  /* 高度完全交给 Input 的 size 变体；这里再写 height 会盖掉 h-6 / h-7 / h-9 / h-10。 */
 }
 
 .sf-number {
@@ -451,9 +442,7 @@ const appearanceControl = computed(() =>
 }
 
 .sf-number-input {
-  /* 高度跟着全局尺寸档（NumberField 自己按 size 出 h-8/9/10），只保留左右留白 */
-  padding: 0 18px;
-  font-size: 12px;
+  /* 左右留白已按五档写进 numberFieldInputVariants，不能再用固定 padding 覆盖。 */
   font-variant-numeric: tabular-nums;
 }
 
@@ -484,16 +473,14 @@ const appearanceControl = computed(() =>
   gap: 8px;
   /* 给角标留出右侧空间：清除按钮压在色块内侧，不再盖住 hex 文本 */
   position: relative;
-  /* 高度跟设置行一起走（--plume-size-control-h 由尺寸档位写入） */
-  height: calc(var(--plume-size-control-h, 2.25rem) - 4px);
-  padding: 0 10px 0 5px;
+  /* 与同一行的 Input / Select / NumberField 同高，不再自己矮 4px。 */
+  height: var(--plume-size-control-h, 2.25rem);
+  padding: 0 10px 0 4px;
   border: 1px solid var(--ui-line, #e2e5ea);
-  /* 圆角交给组件库：全局圆角档位改的是 [data-slot] 本体，
-     这里写死 var(--radius-control) 会把它盖住（用户 2026-11-02 反馈「圆角没生效」）。 */
-  border-radius: var(--plume-radius, var(--radius-control, 8px));
+  border-radius: var(--plume-control-radius, var(--plume-radius, var(--radius-control, 8px)));
   background: transparent;
   color: var(--ui-ink, #18202b);
-  font-size: 12px;
+  font-size: var(--plume-size-control-font, 14px);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -503,9 +490,10 @@ const appearanceControl = computed(() =>
 }
 
 .sf-color-swatch {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
+  width: calc(var(--plume-size-control-h, 2.25rem) - 8px);
+  height: calc(var(--plume-size-control-h, 2.25rem) - 8px);
+  flex: none;
+  border-radius: calc(var(--plume-control-radius, 8px) * 0.6);
   border: 1px solid var(--ui-line, #e2e5ea);
 }
 
@@ -574,6 +562,6 @@ const appearanceControl = computed(() =>
   width: 272px;
   padding: 16px;
   border: 1px solid var(--ui-line, #e2e5ea);
-  border-radius: var(--plume-radius, var(--radius-open, 12px));
+  border-radius: var(--plume-control-radius, var(--plume-radius, var(--radius-open, 12px)));
 }
 </style>

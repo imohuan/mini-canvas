@@ -32,7 +32,14 @@ import TemplatePage from './TemplatePage.vue'
 const Button = useUiComponent('Button')
 const Input = useUiComponent('Input')
 const Badge = useUiComponent('Badge')
-const ShadcnSettingsSection = useUiComponent('settingsSection')
+const Tabs = useUiComponent('Tabs')
+const TabsList = useUiComponent('TabsList')
+const TabsTrigger = useUiComponent('TabsTrigger')
+const Select = useUiComponent('Select')
+const SelectContent = useUiComponent('SelectContent')
+const SelectItem = useUiComponent('SelectItem')
+const SelectTrigger = useUiComponent('SelectTrigger')
+const SelectValue = useUiComponent('SelectValue')
 
 const agent = useAgent()
 const s = agent.state
@@ -73,7 +80,6 @@ const activeProfile = computed(() =>
   s.profiles.find((p) => p.id === s.activeProfileId) ?? null,
 )
 const activeLabel = computed(() => activeProfile.value?.id ?? '（默认）')
-const profileOptions = computed(() => s.profiles.map((p) => ({ label: p.id, value: p.id })))
 const canvasChoices = computed(() => [
   { label: '（跟随全局默认）', value: FOLLOW_DEFAULT },
   ...s.profiles.map((p) => ({ label: p.id, value: p.id })),
@@ -88,6 +94,17 @@ function pickGlobal(key: string): void {
 function pickScoped(key: string): void {
   group.value = 'scoped'
   scopedTab.value = key as ScopedTabKey
+}
+
+/** 两排分类页签共用一个 Tabs 根；前缀区分「全局 / 当前配置」，同屏只会有一个激活项。 */
+const activeTabValue = computed(() =>
+  group.value === 'global' ? 'global:' + globalTab.value : 'scoped:' + scopedTab.value,
+)
+
+function pickTab(value: string): void {
+  const [nextGroup, key] = value.split(':')
+  if (nextGroup === 'global') pickGlobal(key)
+  else pickScoped(key)
 }
 
 /** 切「看哪一套配置」：chips 点谁是谁；切完把页签留在当前配置组 */
@@ -138,7 +155,7 @@ onMounted(async () => {
           <Layers2 :size="13" aria-hidden="true" />
           <strong>{{ canvasBindingLabel }}</strong>
         </span>
-        <Button variant="ghost" size="xs" type="button" @click="managing = !managing">
+        <Button variant="ghost" type="button" @click="managing = !managing">
           {{ managing ? '收起管理' : '管理配置' }}
         </Button>
       </div>
@@ -148,23 +165,27 @@ onMounted(async () => {
           <Sparkles :size="12" aria-hidden="true" />
           正在查看
         </span>
-        <div class="asp-chip-row" role="tablist" aria-label="Agent 配置">
-          <button
-            v-for="p in s.profiles"
-            :key="p.id"
-            type="button"
-            role="tab"
-            class="asp-chip"
-            :class="{ 'is-on': p.id === s.activeProfileId }"
-            :aria-selected="p.id === s.activeProfileId"
-            @click="pickProfile(p.id)"
+        <div class="asp-profile-switch">
+          <Tabs
+            :model-value="s.activeProfileId"
+            class="asp-profile-tabs"
+            @update:model-value="pickProfile(String($event))"
           >
-            {{ p.id }}
-            <span v-if="p.builtin" class="asp-chip-tag">默认</span>
-          </button>
-          <button type="button" class="asp-chip asp-chip-add" @click="managing = true; creating = true">
-            <FolderPlus :size="12" aria-hidden="true" /> 新建
-          </button>
+            <TabsList class="asp-profile-list" aria-label="Agent 配置">
+              <TabsTrigger
+                v-for="p in s.profiles"
+                :key="p.id"
+                :value="p.id"
+                class="asp-profile-tab"
+              >
+                {{ p.id }}
+                <Badge v-if="p.builtin" variant="secondary" class="asp-profile-badge">默认</Badge>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <Button variant="outline" type="button" @click="managing = true; creating = true">
+            <FolderPlus aria-hidden="true" /> 新建
+          </Button>
         </div>
       </div>
 
@@ -172,62 +193,63 @@ onMounted(async () => {
       <div v-if="managing" class="asp-manage">
         <div v-if="creating" class="asp-manage-row">
           <Input v-model="newProfileId" class="asp-manage-input" aria-label="新配置名" placeholder="配置名：字母 / 数字 / 下划线" />
-          <Button size="sm" type="button" :disabled="!newProfileId.trim()" @click="createProfile">创建</Button>
-          <Button variant="outline" size="sm" type="button" @click="creating = false">取消</Button>
+          <Button type="button" :disabled="!newProfileId.trim()" @click="createProfile">创建</Button>
+          <Button variant="outline" type="button" @click="creating = false">取消</Button>
         </div>
         <div v-else class="asp-manage-row">
           <span class="asp-hint">为当前画布指定默认配置；不指定 = 跟随全局默认。</span>
         </div>
         <div class="asp-manage-row">
           <span class="asp-manage-label">画布绑定</span>
-          <span class="asp-manage-value">{{ canvasBindingLabel }}</span>
-          <select class="asp-manage-select" :value="s.canvasProfileId || FOLLOW_DEFAULT" aria-label="选择当前画布使用的配置" @change="pickCanvasProfile(String(($event.target as HTMLSelectElement).value))">
-            <option v-for="c in canvasChoices" :key="c.value" :value="c.value">{{ c.label }}</option>
-          </select>
+          <Select
+            :model-value="s.canvasProfileId || FOLLOW_DEFAULT"
+            @update:model-value="pickCanvasProfile(String($event))"
+          >
+            <SelectTrigger class="asp-manage-select" aria-label="选择当前画布使用的配置">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent class="settings-floating-layer" position="popper" side="bottom">
+              <SelectItem v-for="c in canvasChoices" :key="c.value" :value="c.value">{{ c.label }}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
     </div>
 
-    <!-- ==================== 页签：全局组 ==================== -->
-    <div class="asp-group">
-      <div class="asp-group-head">
-        <Badge variant="secondary" class="asp-group-badge">全局 · 项目共享</Badge>
-        <span class="asp-group-desc">所有 Agent 共用，不随上面选的配置变</span>
+    <Tabs :model-value="activeTabValue" class="asp-groups" @update:model-value="pickTab(String($event))">
+      <!-- ==================== 页签：全局组 ==================== -->
+      <div class="asp-group">
+        <div class="asp-group-head">
+          <Badge variant="secondary" class="asp-group-badge">全局 · 项目共享</Badge>
+          <span class="asp-group-desc">所有 Agent 共用，不随上面选的配置变</span>
+        </div>
+        <TabsList variant="line" class="asp-tab-list" aria-label="全局设置分类">
+          <TabsTrigger
+            v-for="t in GLOBAL_TABS"
+            :key="t.key"
+            :value="'global:' + t.key"
+            class="asp-tab"
+            :title="t.desc"
+          >{{ t.label }}</TabsTrigger>
+        </TabsList>
       </div>
-      <div class="asp-chip-row asp-tab-row" role="tablist" aria-label="全局设置分类">
-        <button
-          v-for="t in GLOBAL_TABS"
-          :key="t.key"
-          type="button"
-          role="tab"
-          class="asp-chip asp-chip-tab"
-          :class="{ 'is-on': group === 'global' && globalTab === t.key }"
-          :aria-selected="group === 'global' && globalTab === t.key"
-          :title="t.desc"
-          @click="pickGlobal(t.key)"
-        >{{ t.label }}</button>
-      </div>
-    </div>
 
-    <!-- ==================== 页签：当前配置组 ==================== -->
-    <div class="asp-group">
-      <div class="asp-group-head">
-        <Badge variant="secondary" class="asp-group-badge asp-group-badge--scoped">当前配置 · {{ activeLabel }}</Badge>
-        <span class="asp-group-desc">只对选中配置生效；切配置后从这里看</span>
+      <!-- ==================== 页签：当前配置组 ==================== -->
+      <div class="asp-group">
+        <div class="asp-group-head">
+          <Badge variant="secondary" class="asp-group-badge asp-group-badge--scoped">当前配置 · {{ activeLabel }}</Badge>
+          <span class="asp-group-desc">只对选中配置生效；切配置后从这里看</span>
+        </div>
+        <TabsList variant="line" class="asp-tab-list" aria-label="当前配置设置分类">
+          <TabsTrigger
+            v-for="t in SCOPED_TABS"
+            :key="t.key"
+            :value="'scoped:' + t.key"
+            class="asp-tab"
+          >{{ t.label }}</TabsTrigger>
+        </TabsList>
       </div>
-      <div class="asp-chip-row asp-tab-row" role="tablist" aria-label="当前配置设置分类">
-        <button
-          v-for="t in SCOPED_TABS"
-          :key="t.key"
-          type="button"
-          role="tab"
-          class="asp-chip asp-chip-tab"
-          :class="{ 'is-on': group === 'scoped' && scopedTab === t.key }"
-          :aria-selected="group === 'scoped' && scopedTab === t.key"
-          @click="pickScoped(t.key)"
-        >{{ t.label }}</button>
-      </div>
-    </div>
+    </Tabs>
 
     <p v-if="s.error" class="asp-err" :title="s.error">{{ s.error }}</p>
 
@@ -246,56 +268,58 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-/* ===== 顶部：画布绑定 + 配置 chips ===== */
-.asp-top { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 1px solid var(--ui-line-soft, #eef0f4); border-radius: 10px; background: var(--ui-panel-soft, #f8fafc); }
-.asp-canvas-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.asp-canvas-label { flex: none; font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
-.asp-canvas-value { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; color: var(--ui-ink, #18202b); }
+/* ===== 顶部：画布绑定 + 配置页签 ===== */
+.asp-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line-soft, #eef0f4);
+  border-radius: var(--plume-control-radius, var(--radius-control, 8px));
+  background: var(--ui-panel-soft, #f8fafc);
+}
+ .asp-canvas-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.asp-canvas-label { flex: none; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
+.asp-canvas-value { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-ink, #18202b); }
 .asp-canvas-value strong { font-weight: 600; }
 .asp-profiles { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.asp-profiles-label { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
-.asp-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.asp-chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 26px; padding: 0 10px;
-  border: 1px solid var(--ui-line, #e2e5ea); border-radius: 999px;
-  background: transparent; color: var(--ui-ink-dim, #6b7280);
-  font-size: 12px; line-height: 24px; white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-.asp-chip:hover { border-color: var(--ui-ink-mute, #8c95a3); color: var(--ui-ink, #18202b); }
-.asp-chip.is-on {
-  border-color: var(--ui-accent, #0891b2);
-  background: var(--ui-accent-soft, rgb(8 145 178 / 0.12));
-  color: var(--ui-accent-hover, #0e7490);
-  font-weight: 600;
-}
-.asp-chip-tag { font-size: 10px; opacity: 0.8; }
-.asp-chip-add { border-style: dashed; }
+.asp-profiles-label { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
+.asp-profile-switch { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.asp-profile-tabs { min-width: 0; }
+/*
+ * 配置页签里带「默认」小徽章，按钮本身 22px 高；如果列表再留上下内边距，
+ * 整排会被撑到 26px（极小档实测），和同一行的 24px 按钮对不齐。
+ * 这里只去掉纵向内边距，让 min-height 精确落在 24 / 28 / 32 / 36 / 40 五档。
+ */
+.asp-profile-list { flex-wrap: wrap; justify-content: flex-start; height: auto; min-height: var(--plume-size-control-h, 2.25rem); padding-block: 0; row-gap: 4px; }
+.asp-profile-tab { flex: 0 0 auto; }
+.asp-profile-badge { flex: none; }
 
 /* 管理抽屉 */
-.asp-manage { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px dashed var(--ui-line, #e2e5ea); border-radius: 8px; }
-.asp-manage-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.asp-manage-label { flex: none; font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
-.asp-manage-value { font-size: 12px; color: var(--ui-ink, #18202b); font-weight: 600; }
-.asp-manage-input { width: 200px; }
-.asp-manage-select {
-  height: 28px; padding: 0 8px; max-width: 220px;
-  border: 1px solid var(--ui-line, #e2e5ea); border-radius: 8px;
-  background: var(--ui-panel, #fff); color: var(--ui-ink, #18202b); font-size: 12px;
-}
+.asp-manage { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px dashed var(--ui-line, #e2e5ea); border-radius: var(--plume-control-radius, var(--radius-control, 8px)); }
+ .asp-manage-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.asp-manage-label { flex: none; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
+ .asp-manage-input { flex: 1 1 12rem; width: auto; min-width: 0; }
+ .asp-manage-select { width: max-content; min-width: 10rem; max-width: 100%; }
 
 /* ===== 分组页签 ===== */
+.asp-groups { gap: 8px; }
 .asp-group { display: flex; flex-direction: column; gap: 6px; }
 .asp-group-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .asp-group-badge { flex: none; }
 .asp-group-badge--scoped { border-color: var(--ui-accent, #0891b2); color: var(--ui-accent-hover, #0e7490); }
-.asp-group-desc { font-size: 10px; color: var(--ui-ink-mute, #8c95a3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.asp-tab-row { padding-bottom: 2px; border-bottom: 1px solid var(--ui-line-soft, #eef0f4); }
-.asp-chip-tab { height: 28px; }
+.asp-group-desc { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-mute, #8c95a3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asp-tab-list {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--plume-size-control-h, 2.25rem);
+  padding: 0;
+  border-bottom: 1px solid var(--ui-line-soft, #eef0f4);
+}
+.asp-tab { flex: 0 0 auto; }
 
 .asp { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.asp-err { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: 8px; font-size: 12px; color: var(--ui-danger, #ef4444); }
+.asp-err { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: var(--plume-control-radius, var(--radius-control, 8px)); font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-danger, #ef4444); }
 .asp-body { display: flex; flex-direction: column; min-width: 0; }
 </style>

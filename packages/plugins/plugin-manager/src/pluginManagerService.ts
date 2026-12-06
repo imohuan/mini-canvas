@@ -37,6 +37,20 @@ export const INSTALLED_KEY = 'plugin-manager:installed'
  */
 export const INSTALLED_BACKUP_STORAGE_KEY = 'config:' + INSTALLED_KEY
 
+/**
+ * 从「市场/搜索拿到的最新版」和「服务端更新报告」里挑出真正的目标版本。
+ *
+ * 市场/搜索结果是 npm 的实时数据，优先；更新报告可能还是 30 分钟前的快照，
+ * 只作兜底。候选都等于已装版本时返回 undefined（没有更新）。
+ */
+export function resolveUpdateVersion(
+  installedVersion: string | undefined,
+  latestCandidates: Array<string | undefined>,
+): string | undefined {
+  if (!installedVersion) return undefined
+  return latestCandidates.find((version) => Boolean(version) && version !== installedVersion)
+}
+
 /** 一行清单 + 它此刻的运行态 */
 export interface PluginRow {
   entry: CatalogEntry

@@ -24,8 +24,8 @@ defineEmits<{
 <template>
   <header class="sdh">
     <div class="sdh-top">
-      <Button variant="ghost" size="xs" type="button" class="sdh-back" @click="$emit('back')">
-        <ArrowLeft :size="14" aria-hidden="true" /> {{ backLabel }}
+      <Button variant="ghost" type="button" class="sdh-back" @click="$emit('back')">
+        <ArrowLeft aria-hidden="true" /> {{ backLabel }}
       </Button>
       <slot name="actions" />
     </div>
@@ -50,9 +50,9 @@ defineEmits<{
   z-index: 2;
   background: var(--ui-panel, #fff);
 }
-.sdh-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.sdh-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; min-height: var(--plume-size-control-h, 2.25rem); }
 .sdh-back { margin-left: -8px; padding-inline: 8px; color: var(--ui-ink-dim, #6b7280); }
 .sdh-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.sdh-title { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.35; color: var(--ui-ink, #18202b); text-align: left; }
-.sdh-desc { margin: 0; font-size: 11px; line-height: 1.55; color: var(--ui-ink-dim, #6b7280); text-align: left; }
+.sdh-title { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) + 2px); font-weight: 700; line-height: 1.35; color: var(--ui-ink, #18202b); text-align: left; }
+.sdh-desc { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); line-height: 1.55; color: var(--ui-ink-dim, #6b7280); text-align: left; }
 </style>

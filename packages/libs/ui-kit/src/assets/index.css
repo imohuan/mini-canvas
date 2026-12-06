@@ -155,26 +155,54 @@
 }
 
 /*
- * 圆角必须直接读 `--radius`，不能只靠 `rounded-*` 工具类。
+ * 控件圆角只有一个真源：`--plume-control-radius`。
  *
- * 为什么：工具类在**构建期**就把 rem 写死了（`rounded-4xl` → `calc(0.875rem * 2.6)`），
- * 运行时改 `--radius` 对它没有任何作用。实测：把圆角切到「无圆角」，卡片变 0，
- * 按钮却还是 36.4px —— 用户读成「圆角配置没用」。
+ * 预览页读 `--radius`，真实应用读主题插件写的 `--plume-radius`；
+ * 两层都没有时回落到项目控件 token。所有矩形控件都直接吃这同一个值，
+ * 不再出现「按钮 ×2.6、菜单 ×1.8、卡片另一套」这种同名不同圆角的情况。
  *
- * 真实应用里这层由 `styles/host.css` 负责（它按 `--plume-radius` 覆盖 data-slot）；
- * 预览页没有宿主，这里用同一套写法接 `--radius`，于是两边的结论一致。
- *
- * **倍数必须保留组件原本的档位**（用户口径 2026-11-04 第二次反馈）：
- * 组件自带的是 rounded-3xl / rounded-4xl，即 2.2× / 2.6×。之前这里一律写成 1×，
- * 选「大 8px」时按钮只剩 8px，看起来像被缩水；而漏网的主按钮仍是原来的 2.6×（20.8px），
- * 于是同一个 size 下两种圆角。现在所有控件统一按 2.6×，和主按钮一致。
+ * 为什么不用 Tailwind 的 rounded-*：工具类在构建期就把 rem 写死了，
+ * 运行时改上面的变量对它没有作用。这里必须按 data-slot 直接覆盖。
  */
-[data-slot='button'][data-variant],
+:root {
+  --plume-control-radius: var(--plume-radius, var(--radius, var(--radius-control, 8px)));
+}
+
+[data-slot='button'],
 [data-slot='input'],
 [data-slot='select-trigger'],
-[data-slot='textarea'],
-[data-slot='input-group'] {
-  border-radius: calc(var(--radius, 0.875rem) * 2.6);
+[data-slot='input-group'],
+[data-slot='checkbox'],
+[data-slot='tabs-list'],
+[data-slot='tabs-trigger'],
+[data-slot='decrement'],
+[data-slot='increment'],
+[data-slot='select-item'],
+[data-slot='dropdown-menu-item'],
+[data-slot='dropdown-menu-radio-item'],
+[data-slot='dropdown-menu-checkbox-item'],
+[data-slot='dropdown-menu-sub-trigger'],
+[data-slot='context-menu-item'],
+[data-slot='context-menu-radio-item'],
+[data-slot='context-menu-checkbox-item'],
+[data-slot='context-menu-sub-trigger'],
+[data-slot='menubar-item'],
+[data-slot='menubar-radio-item'],
+[data-slot='menubar-checkbox-item'],
+[data-slot='menubar-sub-trigger'],
+[data-slot='combobox-item'],
+[data-slot='command-item'] {
+  border-radius: var(--plume-control-radius);
+}
+
+/* 行内页签保持直角，避免把 line 变体的下划线样式变成圆角块 */
+[data-slot='tabs-list'][data-variant='line'] [data-slot='tabs-trigger'] {
+  border-radius: 0;
+}
+
+/* 多行文本 / 弹层 / 大面板与普通控件用同一个像素值，不再单独封顶 */
+[data-slot='textarea'] {
+  border-radius: var(--plume-control-radius);
 }
 
 [data-slot='popover-content'],
@@ -185,24 +213,14 @@
 [data-slot='context-menu-sub-content'],
 [data-slot='menubar-content'],
 [data-slot='combobox-content'] {
-  /* 面板封顶 24px：圆角选「全圆」时控件是胶囊，面板不该跟着变成药丸 */
-  border-radius: min(calc(var(--radius, 0.875rem) * 2.6), 24px);
+  border-radius: var(--plume-control-radius);
 }
 
 [data-slot='card'],
 [data-slot='dialog-content'],
 [data-slot='alert-dialog-content'],
 [data-slot='sheet-content'] {
-  /* 卡片 / 弹窗封顶 24px，同上 */
-  border-radius: min(calc(var(--radius, 0.875rem) * 2.6), 24px);
-}
-
-/* 菜单行 / 选项行跟着同一档走，但最多到 8px，免得一列条目变成一排药丸。 */
-[data-slot='dropdown-menu-item'],
-[data-slot='select-item'],
-[data-slot='context-menu-item'],
-[data-slot='combobox-item'] {
-  border-radius: min(calc(var(--radius, 0.875rem) * 1.8), 12px);
+  border-radius: var(--plume-control-radius);
 }
 
 /*

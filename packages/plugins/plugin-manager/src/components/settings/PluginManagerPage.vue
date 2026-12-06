@@ -26,6 +26,9 @@ const {
   onNpmSearch,
   marketCards,
   visibleInstalledCards,
+  visibleUpdatableCards,
+  updatingAll,
+  onUpdateAll,
   installedCount,
   onRefresh,
   onCardAction,
@@ -69,6 +72,9 @@ const {
       :npm-error="npmError"
       :market-cards="marketCards"
       :visible-installed-cards="visibleInstalledCards"
+      :updatable-cards="visibleUpdatableCards"
+      :updating-all="updatingAll"
+      :on-update-all="onUpdateAll"
       :show-log-view="showLogView"
       :load-log="loadLog"
       :tab-count="tabCount"

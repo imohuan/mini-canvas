@@ -70,5 +70,5 @@ function insertToken(token: string): void {
 <style scoped>
 .ped { display: flex; flex-direction: column; gap: 8px; }
 /* 高度由调用方的 height 决定；auto 只做保底。正文框自身可滚，外层不再套滚动条。 */
-.ped-textarea { min-height: 140px; overflow-y: auto; field-sizing: fixed; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.6; }
+.ped-textarea { min-height: 140px; overflow-y: auto; field-sizing: fixed; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--plume-size-control-font, 0.875rem); line-height: 1.6; }
 </style>

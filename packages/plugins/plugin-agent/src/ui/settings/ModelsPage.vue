@@ -28,11 +28,13 @@ import './settings.css'
 const Button = useUiComponent('Button')
 const Input = useUiComponent('Input')
 const Badge = useUiComponent('Badge')
+const Checkbox = useUiComponent('Checkbox')
 const Select = useUiComponent('Select')
 const SelectContent = useUiComponent('SelectContent')
 const SelectItem = useUiComponent('SelectItem')
 const SelectTrigger = useUiComponent('SelectTrigger')
 const SelectValue = useUiComponent('SelectValue')
+const ScrollArea = useUiComponent('ScrollArea')
 const ShadcnSettingsRow = useUiComponent('settingsRow')
 const ShadcnSettingsSection = useUiComponent('settingsSection')
 
@@ -381,8 +383,8 @@ async function save(): Promise<void> {
     <template v-if="!editing">
       <div class="ap-list-head">
         <span class="ap-hint">{{ groups.length }} 个渠道 · {{ s.models.filter((m) => m.hasKey).length }} 个模型</span>
-        <Button size="sm" type="button" @click="startNew">
-          <Plus :size="13" aria-hidden="true" /> 添加渠道
+        <Button type="button" @click="startNew">
+          <Plus aria-hidden="true" /> 添加渠道
         </Button>
       </div>
 
@@ -391,12 +393,12 @@ async function save(): Promise<void> {
           <div class="ap-list-main">
             <div class="ap-list-title">
               <span class="ap-list-name">{{ g.provider }}</span>
-              <span v-if="g.defaultModel" class="ap-badge">默认 {{ g.defaultModel }}</span>
+              <Badge v-if="g.defaultModel" variant="secondary">默认 {{ g.defaultModel }}</Badge>
             </div>
             <div class="ap-list-desc">{{ g.baseUrl || '未填接口地址' }}</div>
             <div class="ap-list-meta">{{ g.models.length }} 个模型 · {{ g.clientType }}</div>
           </div>
-          <Button variant="outline" size="sm" type="button" :aria-label="'配置 ' + g.provider" @click="editGroup(g)">配置</Button>
+          <Button variant="outline" type="button" :aria-label="'配置 ' + g.provider" @click="editGroup(g)">配置</Button>
         </li>
       </ul>
       <p v-if="!groups.length" class="ap-empty">还没有渠道 —— 点右上「添加渠道」，填地址、拉模型、勾选后保存</p>
@@ -413,8 +415,8 @@ async function save(): Promise<void> {
       >
         <template #actions>
           <div class="ap-detail-actions">
-            <Button variant="outline" size="sm" type="button" @click="backToList">取消</Button>
-            <Button type="button" size="sm" :disabled="busy" @click="save">
+            <Button variant="outline" type="button" @click="backToList">取消</Button>
+            <Button type="button" :disabled="busy" @click="save">
               {{ busy ? '保存中…' : editingExisting ? '保存修改' : '添加渠道' }}
             </Button>
           </div>
@@ -449,10 +451,10 @@ async function save(): Promise<void> {
             description="不确定就选「自动检测」：会依次试通用协议。第三方端点通用的是 openai-chat / openai-responses / ant-messages。"
           >
             <Select v-model="form.clientType">
-              <SelectTrigger class="ap-select" size="sm" aria-label="接入协议">
+              <SelectTrigger class="ap-select" aria-label="接入协议">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent class="settings-floating-layer" position="popper" side="bottom" :side-offset="4">
+              <SelectContent class="settings-floating-layer" position="popper" side="bottom">
                 <SelectItem v-for="c in clientChoices" :key="c.value" :value="c.value">{{ c.label }}</SelectItem>
               </SelectContent>
             </Select>
@@ -469,7 +471,7 @@ async function save(): Promise<void> {
           <!-- ===== 编辑模型清单（多选 1）：决定保留哪些模型 ===== -->
           <template v-if="modelEditing">
             <div class="ap-model-pull">
-              <Button variant="outline" size="sm" type="button" @click="pullUpstream">拉取模型清单</Button>
+              <Button variant="outline" type="button" @click="pullUpstream">拉取模型清单</Button>
               <span class="ap-hint">{{ upstreamHint || '向上游要模型清单，再勾选要留下的模型' }}</span>
             </div>
 
@@ -481,8 +483,8 @@ async function save(): Promise<void> {
                 placeholder="上游没列出来？直接输入模型 ID"
                 @keydown.enter.prevent="addCustomModel"
               />
-              <Button variant="outline" size="sm" type="button" :disabled="!customModel.trim()" @click="addCustomModel">
-                <Plus :size="13" aria-hidden="true" /> 添加模型
+              <Button variant="outline" type="button" :disabled="!customModel.trim()" @click="addCustomModel">
+                <Plus aria-hidden="true" /> 添加模型
               </Button>
             </div>
 
@@ -490,31 +492,37 @@ async function save(): Promise<void> {
               <div class="ap-picker-head">
                 <span class="ap-hint">保留 {{ picked.size }} / {{ candidates.length }} 个</span>
                 <span class="ap-quick">
-                  <Button variant="outline" size="xs" type="button" @click="pickAll">全选</Button>
-                  <Button variant="outline" size="xs" type="button" @click="invertPick">反选</Button>
-                  <Button variant="outline" size="xs" type="button" @click="clearPick">清空</Button>
+                  <Button variant="outline" type="button" @click="pickAll">全选</Button>
+                  <Button variant="outline" type="button" @click="invertPick">反选</Button>
+                  <Button variant="outline" type="button" @click="clearPick">清空</Button>
                 </span>
               </div>
-              <div class="ap-tagpool" role="listbox" aria-multiselectable="true" aria-label="选择要保留的模型">
-                <Button
-                  v-for="m in candidates"
-                  :key="m"
-                  :variant="picked.has(m) ? 'default' : 'outline'"
-                  size="xs"
-                  type="button"
-                  class="ap-tagchip"
-                  :class="{ 'is-on': picked.has(m) }"
-                  role="option"
-                  :aria-selected="picked.has(m)"
-                  :title="m"
-                  @click="togglePick(m)"
-                >{{ m }}</Button>
-              </div>
+              <ScrollArea
+                class="ap-tagpool"
+                type="auto"
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label="选择要保留的模型"
+              >
+                <div class="ap-tagpool-inner">
+                  <Button
+                    v-for="m in candidates"
+                    :key="m"
+                    :variant="picked.has(m) ? 'default' : 'outline'"
+                    type="button"
+                    class="ap-tagchip"
+                    role="option"
+                    :aria-selected="picked.has(m)"
+                    :title="m"
+                    @click="togglePick(m)"
+                  >{{ m }}</Button>
+                </div>
+              </ScrollArea>
             </div>
             <p v-else class="ap-hint">还没有候选模型 —— 点「拉取模型清单」，或在上面手填模型 ID。</p>
 
             <div class="ap-edit-foot">
-              <Button variant="outline" size="sm" type="button" @click="finishModelEdit">完成编辑</Button>
+              <Button variant="outline" type="button" @click="finishModelEdit">完成编辑</Button>
             </div>
           </template>
 
@@ -522,33 +530,37 @@ async function save(): Promise<void> {
           <template v-else>
             <div class="ap-test-toolbar">
               <span class="ap-hint">勾选模型后点「测试选中」——每个都会真发一句请求</span>
-              <Button variant="outline" size="sm" type="button" @click="startModelEdit">编辑模型</Button>
+              <Button variant="outline" type="button" @click="startModelEdit">编辑模型</Button>
             </div>
 
             <div v-if="savedModels.length" class="ap-saved-list">
               <label v-for="m in savedModels" :key="m" class="ap-saved-row" :class="{ 'is-test-on': testSelected.has(m) }">
-                <input
-                  type="checkbox"
+                <Checkbox
                   class="ap-saved-check"
-                  :checked="testSelected.has(m)"
+                  :model-value="testSelected.has(m)"
                   :aria-label="'选择测试 ' + m"
-                  @change="toggleTest(m)"
+                  @update:model-value="toggleTest(m)"
                 />
                 <span class="ap-saved-name">{{ m }}</span>
-                <span v-if="probeResults[m]" class="ap-saved-result" :class="{ 'is-ok': probeResults[m].ok }">
+                <Badge
+                  v-if="probeResults[m]"
+                  variant="outline"
+                  class="ap-saved-result"
+                  :class="{ 'is-ok': probeResults[m].ok }"
+                >
                   <template v-if="probeResults[m].ok">通 · {{ probeResults[m].clientType }} · {{ probeResults[m].latencyMs }}ms</template>
                   <template v-else>没通</template>
-                </span>
+                </Badge>
               </label>
             </div>
             <p v-else class="ap-hint">还没有模型 —— 点「编辑模型」添加。</p>
 
             <div class="ap-test-actions">
               <span class="ap-quick">
-                <Button variant="outline" size="xs" type="button" @click="testAllSaved">全选</Button>
-                <Button variant="outline" size="xs" type="button" @click="clearTest">清空</Button>
+                <Button variant="outline" type="button" @click="testAllSaved">全选</Button>
+                <Button variant="outline" type="button" @click="clearTest">清空</Button>
               </span>
-              <Button variant="outline" size="sm" type="button" :disabled="probing || !testSelected.size" @click="testSelectedModels">
+              <Button variant="outline" type="button" :disabled="probing || !testSelected.size" @click="testSelectedModels">
                 {{ probing
                   ? '测试中…（' + probeProgress.done + '/' + probeProgress.total + '）'
                   : '测试选中（' + testSelected.size + '）' }}
@@ -581,34 +593,33 @@ async function save(): Promise<void> {
 </template>
 
 <style scoped>
-.ap-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ap-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .ap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.ap-list-row { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: 10px; }
+.ap-list-row { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: var(--plume-control-radius, 8px); }
 .ap-list-row:hover { background: var(--ui-hover, #f4f6f9); }
 .ap-list-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .ap-list-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ap-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--ui-ink, #18202b); }
-.ap-badge { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--ui-accent-soft, rgb(8 145 178 / 0.12)); font-size: 10px; color: var(--ui-accent-hover, #0e7490); }
-.ap-list-desc, .ap-list-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
-.ap-list-meta { font-size: 10.5px; color: var(--ui-ink-mute, #8c95a3); }
+.ap-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; color: var(--ui-ink, #18202b); }
+.ap-list-desc, .ap-list-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
+.ap-list-meta { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-mute, #8c95a3); }
 .ap-model-form { padding-bottom: 4px; }
 .ap-model-pull { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0 10px; }
 .ap-custom-row { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; }
 .ap-custom-row .ap-input { flex: 1; min-width: 0; }
 .ap-input { width: 100%; }
-.ap-select { width: 200px; }
+.ap-select { width: max-content; min-width: 10rem; max-width: 100%; }
 .ap-detail-actions { display: flex; align-items: center; gap: 8px; }
-.ap-tagchip { height: 24px; max-width: 100%; padding: 0 8px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10px; }
+.ap-tagchip { max-width: 100%; font-family: var(--font-mono, ui-monospace, monospace); }
 /* 当前要测的那个：在选中态之外再加一圈虚线，用户一眼知道「测试」测的是谁 */
 .ap-edit-foot { display: flex; justify-content: flex-end; padding-top: 10px; }
 .ap-test-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0 8px; }
 .ap-test-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
 .ap-saved-list { display: flex; flex-direction: column; gap: 1px; }
 /* 正常态的行：复选框 + 模型名 + 测试结果；选中只靠复选框，不再额外描边 */
-.ap-saved-row { display: flex; align-items: center; gap: 8px; padding: 7px 6px; border-radius: 8px; cursor: pointer; }
+.ap-saved-row { display: flex; align-items: center; gap: 8px; padding: 7px 6px; border-radius: var(--plume-control-radius, 8px); cursor: pointer; }
 .ap-saved-row:hover { background: var(--ui-hover, #f4f6f9); }
-.ap-saved-check { flex: none; width: 14px; height: 14px; accent-color: var(--ui-accent, #0891b2); }
-.ap-saved-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-family: var(--font-mono, ui-monospace, monospace); color: var(--ui-ink, #18202b); }
+.ap-saved-check { flex: none; }
+.ap-saved-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--plume-size-control-font, 0.875rem); font-family: var(--font-mono, ui-monospace, monospace); color: var(--ui-ink, #18202b); }
 /* 状态色固定：成功绿、失败红。这里不跟主题强调色走 —— 强调色可能本身就是红色，
    会把「成功」也画成红框（2026-11-11 截图）。
    写成组件私有色板：默认块给亮色值，暗色块给提亮一档的值，避免暗画布上看不清。 */
@@ -620,23 +631,23 @@ html.dark .ap-models {
   --ap-state-ok: #4ade80;
   --ap-state-bad: #f87171;
 }
-.ap-saved-result { flex: none; font-size: 10px; color: var(--ap-state-bad); }
+.ap-saved-result { flex: none; border-color: currentColor; color: var(--ap-state-bad); }
 .ap-saved-result.is-ok { color: var(--ap-state-ok); }
 .ap-probe-results { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
-.ap-probe-model { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
+.ap-probe-model { font-family: var(--font-mono, ui-monospace, monospace); font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
 /* 信息卡片：默认灰框；成功绿框、失败红框。只有这一块用状态色，选中效果仍用主题色。 */
-.ap-probe-result { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 1px solid var(--ui-line, #e2e5ea); border-radius: 8px; }
+.ap-probe-result { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 1px solid var(--ui-line, #e2e5ea); border-radius: var(--plume-control-radius, 8px); }
 .ap-probe-result.is-ok { border-color: var(--ap-state-ok); }
 .ap-probe-result.is-ok .ap-probe-title > svg { color: var(--ap-state-ok); }
 .ap-probe-result:not(.is-ok) { border-color: var(--ap-state-bad); }
 .ap-probe-result:not(.is-ok) .ap-probe-title > svg { color: var(--ap-state-bad); }
-.ap-probe-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--ui-ink, #18202b); }
-.ap-probe-title .ap-probe-model { font-size: 12px; font-weight: 600; color: var(--ui-ink, #18202b); }
-.ap-probe-state { margin-left: auto; font-size: 10px; font-weight: 600; }
+.ap-probe-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-ink, #18202b); }
+.ap-probe-title .ap-probe-model { font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; color: var(--ui-ink, #18202b); }
+.ap-probe-state { margin-left: auto; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); font-weight: 600; }
 .ap-probe-state.is-ok { color: var(--ap-state-ok); }
 .ap-probe-state.is-bad { color: var(--ap-state-bad); }
 /* 描述放第二行：协议 / 耗时（或失败原因） */
-.ap-probe-desc { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ui-ink-dim, #6b7280); }
-.ap-probe-reply { margin: 0; font-size: 10px; line-height: 1.5; color: var(--ui-ink-mute, #8c95a3); }
+.ap-probe-desc { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); line-height: 1.5; color: var(--ui-ink-dim, #6b7280); }
+.ap-probe-reply { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); line-height: 1.5; color: var(--ui-ink-mute, #8c95a3); }
 .ap-flush-card :deep(.shadcn-settings-section__body) { border: 0; background: transparent; padding: 0; overflow: visible; }
 </style>

@@ -5,8 +5,12 @@
  * 按钮 / 徽标 / 勾选 / 开关 / 滑块 / 输入 / 分隔线 —— 一张卡片里按行排好，
  * 高度随内容，不和旁边卡片互相对齐（用户口径 2026-11-04：卡片墙）。
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { PlusIcon, SparklesIcon } from '@lucide/vue'
+import {
+  BUTTON_ICON_SIZE_BY_COMPONENT_SIZE,
+  componentConfig,
+} from '../../componentConfig'
 import {
   Badge,
   Button,
@@ -27,6 +31,9 @@ const checked = ref(true)
 const enabled = ref(true)
 const level = ref<number[]>([24])
 const text = ref('')
+const iconButtonSize = computed(
+  () => BUTTON_ICON_SIZE_BY_COMPONENT_SIZE[componentConfig.size],
+)
 </script>
 
 <template>
@@ -47,7 +54,7 @@ const text = ref('')
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <Button size="icon-sm" aria-label="新增"><PlusIcon /></Button>
+        <Button :size="iconButtonSize" aria-label="新增"><PlusIcon /></Button>
         <Button variant="outline"><SparklesIcon /> 图标 + 文字</Button>
         <Button variant="secondary" disabled>已禁用</Button>
       </div>

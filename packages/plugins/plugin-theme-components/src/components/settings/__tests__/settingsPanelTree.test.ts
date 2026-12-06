@@ -175,7 +175,8 @@ describe('PluginSettingsContent 右内容：二级小标题 + 卡片 + 分割线
     )
     expect(SECTION).toMatch(/shadcn-settings-section__title/)
     expect(SECTION).toMatch(/border: 1px solid var\(--ui-line/)
-    expect(SECTION).toMatch(/border-radius: var\(--radius-panel/)
+    // 圆角统一由「外观 → 形状」的滑块驱动；--radius-panel 只留作旧主题兜底。
+    expect(SECTION).toMatch(/border-radius: var\(--plume-control-radius, var\(--radius-panel/)
     const ROW = read(
       '../ShadcnSettingsRow.vue',
     )

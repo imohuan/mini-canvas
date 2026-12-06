@@ -55,7 +55,7 @@ defineProps<{
 }
 
 .shadcn-settings-row__label {
-  font-size: 13px;
+  font-size: var(--plume-size-control-font, 0.875rem);
   font-weight: 500;
   line-height: 1.4;
   color: var(--ui-ink, #18202b);
@@ -63,7 +63,7 @@ defineProps<{
 }
 
 .shadcn-settings-row__desc {
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
   line-height: 1.5;
   color: var(--ui-ink-dim, #6b7280);
   text-align: left;
@@ -72,8 +72,10 @@ defineProps<{
 .shadcn-settings-row__control {
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+  gap: 6px;
 }
 
 /* 独占一行：文字在上、控件在下，颜色/路径这类宽控件不挤压布局 */

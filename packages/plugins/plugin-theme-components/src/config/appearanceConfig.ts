@@ -6,10 +6,13 @@
  */
 import type { ConfigSchema } from "@plume-canvas/plugin-sdk";
 import {
+  RADIUS_PX_DEFAULT,
+  RADIUS_PX_MAX,
+  RADIUS_PX_MIN,
+} from "@plume-canvas/ui-kit/theme/fonts";
+import {
   THEME_FONT_CHOICES,
   THEME_FONT_LABELS,
-  THEME_RADIUS_CHOICES,
-  THEME_RADIUS_LABELS,
   THEME_SIZE_CHOICES,
   THEME_SIZE_HINTS,
   THEME_SIZE_LABELS,
@@ -20,7 +23,7 @@ import {
  * 全部取「跟随项目原有值」，装上新版本看不出变化，只有用户主动改才生效。
  */
 export const DEFAULT_THEME_APPEARANCE = {
-  themeRadius: "default",
+  themeRadius: RADIUS_PX_DEFAULT,
   themeFont: "inherit",
   themeHeadingFont: "inherit",
   themeSize: "inherit",
@@ -76,16 +79,15 @@ export const AppearanceConfig: ConfigSchema = {
   },
   // —— 外观：交接给组件库的形状 / 字体（颜色仍走 canvas-render 的 --ui-* 色板）——
   themeRadius: {
-    type: "select",
+    type: "number",
     default: DEFAULT_THEME_APPEARANCE.themeRadius,
+    min: RADIUS_PX_MIN,
+    max: RADIUS_PX_MAX,
+    step: 1,
     label: "圆角",
     group: "外观/形状",
     description:
-      "组件库（按钮 / 输入框 / 卡片 / 弹层）的圆角档位。默认跟随项目原有的 8px 控件圆角。",
-    options: THEME_RADIUS_CHOICES.map((id) => ({
-      value: id,
-      label: THEME_RADIUS_LABELS[id],
-    })),
+      "按钮 / 输入框 / 菜单 / 卡片 / 弹窗统一使用这个圆角，范围 0–24px；拖滑块或直接输入像素值。",
   },
   themeFont: {
     type: "select",
@@ -110,7 +112,7 @@ export const AppearanceConfig: ConfigSchema = {
     label: "控件尺寸",
     group: "外观/尺寸",
     description:
-      "统一所有组件库控件（按钮 / 输入框 / 下拉 / 开关 / 页签 / 菜单行 / 卡片）的高度与字号。默认「跟随组件默认」= 各组件按自己的 size prop 显示。",
+      "统一组件库控件（按钮 / 输入框 / 下拉 / 开关 / 页签 / 菜单行）的高度与字号，从极小 24px 到超大 40px 共五档。默认「跟随组件默认」= 各组件按自己的 size prop 显示。",
     options: THEME_SIZE_CHOICES.map((id) => ({
       value: id,
       label: THEME_SIZE_LABELS[id] + (THEME_SIZE_HINTS[id] ? " · " + THEME_SIZE_HINTS[id] : ""),

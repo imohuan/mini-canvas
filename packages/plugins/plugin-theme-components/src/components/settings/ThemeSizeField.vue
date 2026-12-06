@@ -3,9 +3,9 @@
  * ThemeSizeField —— 「外观 → 尺寸」的控件尺寸单选。
  *
  * 和组件库预览页顶部那组一致：每一项左侧圆点、中间画一个该档位的方块高度、
- * 右侧写「小 / 标准 / 大」。最前面保留「跟随组件默认」（各组件的 size prop 各管各的）。
+ * 右侧写「极小 / 小 / 中 / 大 / 超大」。最前面保留「跟随组件默认」。
  *
- * 方块高度只是**示意**（6 / 10 / 14px，装在同一尺寸的框里居中），
+ * 方块高度只是**示意**（4 / 7 / 10 / 13 / 16px，装在同一尺寸的框里居中），
  * 不参与布局；真实高度由组件库 size 档位决定。
  */
 import { computed } from 'vue'
@@ -25,8 +25,14 @@ interface SizeChoice {
   blockHeight: number
 }
 
-/** 三档互相差 4px：缩略图看得出层次，又不会把行撑高 */
-const BLOCK_HEIGHT: Readonly<Record<string, number>> = { sm: 6, default: 10, lg: 14 }
+/** 五档按真实高度等比例缩小：缩略图看得出层次，又不会把行撑高 */
+const BLOCK_HEIGHT: Readonly<Record<string, number>> = {
+  '2xs': 4,
+  xs: 7,
+  sm: 10,
+  default: 13,
+  lg: 16,
+}
 
 const choices = computed<SizeChoice[]>(() =>
   THEME_SIZE_CHOICES.map((id) => ({
@@ -73,7 +79,7 @@ const choices = computed<SizeChoice[]>(() =>
   width: auto;
   gap: 6px;
   padding: 0 6px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 /* 20×20 的固定框：里面只换方块高度，行高恒定 */

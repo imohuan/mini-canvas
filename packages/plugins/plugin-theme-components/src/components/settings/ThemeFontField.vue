@@ -97,7 +97,7 @@ function pick(value: string): void {
     >
       <template v-if="followLabel">
         <DropdownMenuLabel>跟随</DropdownMenuLabel>
-        <DropdownMenuItem @select="pick(FOLLOW)">
+        <DropdownMenuItem class="h-auto py-1.5" @select="pick(FOLLOW)">
           <span class="tff-item">
             <span class="tff-item-name">
               <Check v-if="modelValue === FOLLOW" class="tff-check" aria-hidden="true" />
@@ -116,6 +116,7 @@ function pick(value: string): void {
         <DropdownMenuItem
           v-for="font in group.items"
           :key="font.id"
+          class="h-auto py-1.5"
           @select="pick(font.id)"
         >
           <span class="tff-item">

@@ -44,7 +44,7 @@ defineProps<{
 
 .shadcn-settings-section__title {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) + 1px);
   font-weight: 700;
   line-height: 1.35;
   color: var(--ui-ink, #18202b);
@@ -53,7 +53,7 @@ defineProps<{
 
 .shadcn-settings-section__desc {
   margin: 0;
-  font-size: 11px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
   line-height: 1.55;
   color: var(--ui-ink-dim, #6b7280);
   text-align: left;
@@ -65,7 +65,7 @@ defineProps<{
   flex-direction: column;
   padding: 2px 16px;
   border: 1px solid var(--ui-line, #e2e5ea);
-  border-radius: var(--radius-panel, 16px);
+  border-radius: var(--plume-control-radius, var(--radius-panel, 16px));
   background: var(--ui-panel, #fff);
   overflow: hidden;
 }

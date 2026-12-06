@@ -67,18 +67,17 @@ export interface RadiusOption {
   value: string
 }
 
+/** 圆角像素滑块的统一范围：预览页与真实设置共用，避免两边范围不一致。 */
+export const RADIUS_PX_MIN = 0
+export const RADIUS_PX_MAX = 24
+export const RADIUS_PX_DEFAULT = 8
+
 /**
- * 圆角档位。
+ * 旧的圆角档位（只保留给外部引用，不再出现在任何设置界面）。
  *
- * 用户口径 2026-11-04：原来的档位整体偏大（最小也有 0.45rem，最大 0.875rem），
- * 每一档看起来都很圆；而且用「默认」当标签分不清轻重。
- * 现在改成**无 / 极小 / 小 / 中 / 大**五档，步长 2px 起，默认档落在 6px。
- *
- * 「全圆（胶囊）」那一档已删除（用户 2026-11-04 二次反馈）：
- * 卡片、面板这类大块用它很怪，平时也没有必须设成全圆的场景。
- *
- * 关于 id：'default' 这一档保留（旧的存档里 themeRadius 可能写的是 default），
- * 但它现在表示「中 6px」，标签上不再出现“默认”两个字。
+ * 用户口径 2026-12-05：预设圆角都不喜欢，改成可拖动像素滑块。
+ * 这里保留常量只是为了兼容已经发布的导出；新代码请读写
+ * `RADIUS_PX_MIN / RADIUS_PX_MAX / RADIUS_PX_DEFAULT`。
  */
 export const RADIUS_OPTIONS: RadiusOption[] = [
   { id: 'none', label: '无（0px）', value: '0rem' },

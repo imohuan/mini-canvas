@@ -12,7 +12,7 @@
  */
 import { computed } from 'vue'
 
-const props = withDefaults(defineProps<{ icon?: string; title?: string; size?: number }>(), {
+const props = withDefaults(defineProps<{ icon?: string; title?: string; size?: number | string }>(), {
   size: 32,
 })
 
@@ -32,7 +32,7 @@ const letter = computed(() => {
   return t ? t.charAt(0).toUpperCase() : '?'
 })
 
-const px = computed(() => props.size + 'px')
+const px = computed(() => (typeof props.size === 'number' ? props.size + 'px' : props.size))
 </script>
 
 <template>
@@ -42,16 +42,16 @@ const px = computed(() => props.size + 'px')
 </template>
 
 <style scoped>
-.pi-img { flex-shrink: 0; border-radius: 9px; object-fit: cover; }
-.pi-svg { flex-shrink: 0; display: block; overflow: hidden; border-radius: 9px; }
+.pi-img { flex-shrink: 0; border-radius: var(--plume-control-radius, 8px); object-fit: cover; }
+.pi-svg { flex-shrink: 0; display: block; overflow: hidden; border-radius: var(--plume-control-radius, 8px); }
 .pi-svg :deep(svg) { width: 100%; height: 100%; display: block; }
 .pi-fallback {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: var(--plume-control-radius, 8px);
   background: var(--ui-hover-soft);
-  font-size: 13px;
+  font-size: var(--plume-size-control-font, 0.875rem);
   font-weight: 700;
   color: var(--ui-ink-dim);
 }

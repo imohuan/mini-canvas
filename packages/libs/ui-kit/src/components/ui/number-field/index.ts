@@ -21,9 +21,17 @@ export { default as NumberFieldInput } from './NumberFieldInput.vue'
 export const numberFieldInputVariants = cva('', {
   variants: {
     size: {
-      sm: 'h-8 text-sm',
-      default: 'h-9 text-base md:text-sm',
-      lg: 'h-10 text-base',
+      /*
+       * 左右内边距 = 按钮内缩 2px + 按钮宽度 + 与数字的间隔 4px。
+       * 数字框里的加减号是绝对定位的兄弟节点，**不能**靠 `:has()` 从输入框里找它们；
+       * 这条留白必须直接写在输入框自己的尺寸变体上（2026-12-05 实测：
+       * 原规则一条都没命中，极小档减号按钮左边缘与输入框外框完全重合）。
+       */
+      '2xs': 'h-6 px-[26px] py-0 text-sm',
+      'xs': 'h-7 px-[30px] py-0 text-sm',
+      sm: 'h-8 px-[34px] py-0 text-sm',
+      default: 'h-9 px-[38px] py-0 text-sm',
+      lg: 'h-10 px-[42px] py-0 text-sm',
     },
   },
   defaultVariants: {
@@ -31,13 +39,19 @@ export const numberFieldInputVariants = cva('', {
   },
 })
 
-/** 两侧加减按钮：内边距跟着高度走，避免大档里图标挤在一起 */
+/** 两侧加减按钮：外框和输入框同高，图标随档位缩小，避免溢出输入框 */
 export const numberFieldStepVariants = cva('', {
   variants: {
     size: {
-      sm: 'p-2',
-      default: 'p-3',
-      lg: 'p-4',
+      /*
+       * 按钮比输入框矮 4px，配合 left/right/top 的 2px 内缩，
+       * 四周各留 2px，圆角不会被压到外框边缘上。
+       */
+      '2xs': 'size-5 [&_svg]:size-3',
+      'xs': 'size-6 [&_svg]:size-3.5',
+      sm: 'size-7 [&_svg]:size-4',
+      default: 'size-8 [&_svg]:size-4',
+      lg: 'size-9 [&_svg]:size-5',
     },
   },
   defaultVariants: {

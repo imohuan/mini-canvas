@@ -7,7 +7,7 @@ import type { PluginManagerCardView } from '../pluginCardTypes'
 import type { PluginManagerService } from '../../../pluginManagerService'
 import type { TabId } from './usePluginManagerPage'
 
-defineProps<{
+const props = defineProps<{
   s: PluginManagerService['state']
   pluginTabs: Array<{ id: string; label: string; sourceId: string; section: string }>
   activeTabId: string
@@ -18,6 +18,9 @@ defineProps<{
   npmError?: string
   marketCards: PluginManagerCardView[]
   visibleInstalledCards: PluginManagerCardView[]
+  updatableCards: PluginManagerCardView[]
+  updatingAll: boolean
+  onUpdateAll: () => void | Promise<void>
   showLogView: boolean
   loadLog: Array<{ pkg: string; message: string; version: string }>
   tabCount: (id: string) => number
@@ -39,6 +42,15 @@ const TabsTrigger = useUiComponent('TabsTrigger')
  * 只会改本地副本，父组件不变、界面不刷新 —— 用户看到的就是「点了没反应」（2026-12-01）。
  */
 const emit = defineEmits<{ 'close-log': [] }>()
+
+function initialOf(title: string): string {
+  return (title.trim().replace(/^[@#\s]+/, '')[0] || '?').toUpperCase()
+}
+
+function updateCard(card: PluginManagerCardView): void {
+  const action = card.actions.find((item) => item.key.startsWith('npm-update:'))
+  if (action) void props.onCardAction(action.key)
+}
 </script>
 
 <template>
@@ -59,7 +71,7 @@ const emit = defineEmits<{ 'close-log': [] }>()
     </div>
     <!-- 日志二级面板（用户口径 2026-11-24）：对齐详情页二级面板结构 —— 返回按钮 + 标题 + 分区块 -->
     <div v-if="showLogView" class="pmp-detail">
-      <Button variant="ghost" size="xs" type="button" class="pmp-detail-back" @click="emit('close-log')">
+      <Button variant="ghost" type="button" class="pmp-detail-back" @click="emit('close-log')">
         ← 返回插件列表
       </Button>
       <h2 class="pmp-log-title">插件加载日志</h2>
@@ -90,7 +102,14 @@ const emit = defineEmits<{ 'close-log': [] }>()
         </template>
       </div>
       <div v-else class="pmp-grid">
-        <PluginCard v-for="card in marketCards" :key="card.id" :card="card" @action="onCardAction" @detail="openDetail" />
+        <PluginCard
+          v-for="card in marketCards"
+          :key="card.id"
+          :card="card"
+          :allow-uninstall="false"
+          @action="onCardAction"
+          @detail="openDetail"
+        />
       </div>
     </div>
 
@@ -104,9 +123,79 @@ const emit = defineEmits<{ 'close-log': [] }>()
           v-for="card in visibleInstalledCards"
           :key="card.id"
           :card="card"
+          :allow-uninstall="true"
           @action="onCardAction"
           @detail="openDetail"
         />
+      </div>
+    </div>
+
+    <div v-else-if="activeSection === 'updates'" class="pmp-panel">
+      <div class="pmp-updates-head">
+        <div class="pmp-updates-copy">
+          <div class="pmp-updates-title">需要更新的插件</div>
+          <div class="pmp-updates-desc">
+            共 {{ updatableCards.length }} 个；更新完成后会自动从列表移除。
+          </div>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          class="pmp-update-all"
+          :disabled="!updatableCards.length || updatingAll"
+          @click="onUpdateAll()"
+        >
+          <Loader2 v-if="updatingAll" class="spin" :size="14" aria-hidden="true" />
+          {{ updatingAll ? '更新中…' : '一键更新' }}
+        </Button>
+      </div>
+
+      <div v-if="!updatableCards.length" class="pmp-empty">
+        <PackageSearch :size="20" aria-hidden="true" />
+        所有插件都是最新版本。
+      </div>
+      <div v-else class="pmp-update-table-wrap">
+        <table class="pmp-update-table">
+          <thead>
+            <tr>
+              <th>插件</th>
+              <th class="pmp-col-ver">当前版本</th>
+              <th class="pmp-col-ver">最新版本</th>
+              <th class="pmp-col-action">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="card in updatableCards" :key="card.id">
+              <td>
+                <button type="button" class="pmp-update-name" @click="openDetail(card.id)">
+                  <span class="pmp-update-icon" aria-hidden="true">{{ initialOf(card.title) }}</span>
+                  <span class="pmp-update-name-text">
+                    <span class="pmp-update-title" :title="card.title">{{ card.title }}</span>
+                    <span class="pmp-update-pkg" :title="card.id">{{ card.id }}</span>
+                  </span>
+                </button>
+              </td>
+              <td class="pmp-update-ver">{{ card.versionDiff?.from }}</td>
+              <td class="pmp-update-ver pmp-update-to">{{ card.versionDiff?.to }}</td>
+              <td class="pmp-col-action">
+                <Button
+                  type="button"
+                  size="xs"
+                  :disabled="card.busy"
+                  @click="updateCard(card)"
+                >
+                  <Loader2
+                    v-if="card.busyAction && card.busyAction.startsWith('npm-update:')"
+                    class="spin"
+                    :size="12"
+                    aria-hidden="true"
+                  />
+                  {{ card.busyAction && card.busyAction.startsWith('npm-update:') ? '更新中…' : '更新' }}
+                </Button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </Tabs>
@@ -115,7 +204,7 @@ const emit = defineEmits<{ 'close-log': [] }>()
 <style scoped>
 .pmp-input {
   width: 100%;
-  font-size: 12px;
+  font-size: var(--plume-size-control-font, 0.875rem);
 }
 
 .pmp-tabs {
@@ -149,10 +238,10 @@ const emit = defineEmits<{ 'close-log': [] }>()
 }
 
 .pmp-tab-count {
-  height: 16px;
-  min-width: 16px;
-  padding: 0 4px;
-  font-size: 10px;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 5px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 4px);
   font-weight: 700;
 }
 
@@ -165,10 +254,7 @@ const emit = defineEmits<{ 'close-log': [] }>()
 
 .pmp-tab {
   flex: none;
-  height: 32px;
-  gap: 5px;
-  padding: 0 10px;
-  font-size: 12px;
+  gap: 6px;
   font-weight: 600;
 }
 
@@ -182,7 +268,7 @@ const emit = defineEmits<{ 'close-log': [] }>()
   padding: 8px 10px;
   border: 1px solid var(--ui-danger, #ef4444);
   border-radius: var(--radius-control, 8px);
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
   color: var(--ui-danger, #ef4444);
 }
 
@@ -198,14 +284,14 @@ const emit = defineEmits<{ 'close-log': [] }>()
 /* 日志视图：二级面板风格（对齐详情页），标题/描述用与设置面板一致的字体层级 */
 .pmp-log-title {
   margin: 0;
-  font-size: 16px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) + 2px);
   font-weight: 700;
   color: var(--ui-ink, #374151);
 }
 
 .pmp-log-desc {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
   color: var(--ui-ink-dim, #6b7280);
 }
 
@@ -218,11 +304,11 @@ const emit = defineEmits<{ 'close-log': [] }>()
 .pmp-log-item {
   padding: 12px 14px;
   border: 1px solid var(--ui-line, rgba(127, 127, 127, 0.25));
-  border-radius: 10px;
+  border-radius: var(--plume-control-radius, 8px);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
   line-height: 1.6;
   color: var(--ui-ink, #374151);
 }
@@ -234,19 +320,158 @@ const emit = defineEmits<{ 'close-log': [] }>()
 }
 
 .pmp-log-pkg {
-  font-size: 13px;
+  font-size: var(--plume-size-control-font, 0.875rem);
   font-weight: 600;
 }
 
 .pmp-log-ver {
   color: var(--ui-ink-mute, #9ca3af);
-  font-size: 11px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px);
 }
 
 .pmp-log-msg {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--ui-danger, #ef4444);
+}
+
+.pmp-updates-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0 8px;
+}
+
+.pmp-updates-copy {
+  min-width: 0;
+}
+
+.pmp-updates-title {
+  font-size: calc(var(--plume-size-control-font, 0.875rem) + 1px);
+  font-weight: 700;
+  color: var(--ui-ink, #18202b);
+}
+
+.pmp-updates-desc {
+  margin-top: 3px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px);
+  color: var(--ui-ink-mute, #8c95a3);
+}
+
+.pmp-update-all {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pmp-update-table-wrap {
+  overflow: hidden;
+  border: 1px solid var(--ui-line, rgb(0 0 0 / 0.1));
+  border-radius: calc(var(--radius, 0.625rem) + 2px);
+}
+
+.pmp-update-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
+}
+
+.pmp-update-table th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ui-line, rgb(0 0 0 / 0.1));
+  background: var(--ui-veil, rgb(127 127 127 / 0.06));
+  color: var(--ui-ink-mute, #8c95a3);
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
+  font-weight: 650;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.pmp-update-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--ui-line-soft, #eef0f4);
+  color: var(--ui-ink-dim, #6b7280);
+  vertical-align: middle;
+}
+
+.pmp-update-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.pmp-update-table tbody tr:hover td {
+  background: var(--ui-hover-soft, rgb(127 127 127 / 0.04));
+}
+
+.pmp-update-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pmp-update-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ui-line-soft, rgb(0 0 0 / 0.06));
+  border-radius: 8px;
+  background: var(--ui-accent-soft, rgb(8 145 178 / 0.12));
+  color: var(--ui-accent-hover, #0e7490);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.pmp-update-name-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pmp-update-title {
+  overflow: hidden;
+  color: var(--ui-ink, #18202b);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pmp-update-pkg {
+  overflow: hidden;
+  color: var(--ui-ink-mute, #8c95a3);
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pmp-col-ver {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.pmp-update-ver {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pmp-update-to {
+  color: var(--ui-accent-hover, #0e7490) !important;
+  font-weight: 700;
+}
+
+.pmp-col-action {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .pmp-grid {
@@ -264,7 +489,7 @@ const emit = defineEmits<{ 'close-log': [] }>()
   justify-content: center;
   gap: 7px;
   padding: 32px 12px;
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
   color: var(--ui-ink-dim, #6b7280);
   text-align: center;
 }

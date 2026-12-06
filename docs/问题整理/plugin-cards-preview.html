@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>插件卡片与可更新列表预览</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --page: #141414;
+        --panel: #262626;
+        --card: #2f2f2f;
+        --line: #363636;
+        --line-soft: #2a2a2a;
+        --ink: #f7f7f7;
+        --ink-dim: #a3a3a3;
+        --ink-mute: #8c8c8c;
+        --accent: #b9a3ff;
+        --accent-strong: #d4c5ff;
+        --accent-soft: rgb(167 139 250 / 0.16);
+        --primary: #f4f4f5;
+        --primary-ink: #18181b;
+        --danger: #f87171;
+        --danger-soft: rgb(248 113 113 / 0.12);
+        --warn: #fbbf24;
+        --veil: rgb(255 255 255 / 0.06);
+        --hover: rgb(255 255 255 / 0.04);
+        --shadow: 0 2px 10px rgb(0 0 0 / 0.28);
+        --shadow-hover: 0 20px 40px rgb(0 0 0 / 0.42);
+      }
+
+      body[data-theme='light'] {
+        color-scheme: light;
+        --page: #f5f6f8;
+        --panel: #ffffff;
+        --card: #fbfbfc;
+        --line: #e2e5ea;
+        --line-soft: #eef0f4;
+        --ink: #18202b;
+        --ink-dim: #6b7280;
+        --ink-mute: #8c95a3;
+        --accent: #7c5ce5;
+        --accent-strong: #6746d8;
+        --accent-soft: rgb(124 92 229 / 0.12);
+        --primary: #1f2937;
+        --primary-ink: #ffffff;
+        --danger: #dc2626;
+        --danger-soft: rgb(220 38 38 / 0.1);
+        --warn: #b45309;
+        --veil: rgb(0 0 0 / 0.04);
+        --hover: rgb(0 0 0 / 0.035);
+        --shadow: 0 2px 10px rgb(0 0 0 / 0.05);
+        --shadow-hover: 0 20px 40px rgb(0 0 0 / 0.1);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at 50% 0%, rgb(120 90 220 / 0.08), transparent 42%),
+          var(--page);
+        color: var(--ink);
+        font-family:
+          'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+      }
+
+      .page {
+        width: min(980px, calc(100vw - 48px));
+        margin: 36px auto 72px;
+      }
+
+      .top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 14px;
+      }
+
+      .eyebrow {
+        margin: 0 0 6px;
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 22px;
+        letter-spacing: -0.02em;
+      }
+
+      .sub {
+        margin: 7px 0 0;
+        color: var(--ink-dim);
+        font-size: 13px;
+        line-height: 1.6;
+      }
+
+      .theme-toggle {
+        flex: none;
+        height: 32px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--card);
+        color: var(--ink);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .theme-toggle:hover {
+        border-color: var(--accent);
+        color: var(--accent-strong);
+      }
+
+      .panel {
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+      }
+
+      .panel + .panel {
+        margin-top: 18px;
+      }
+
+      .panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 14px;
+      }
+
+      .panel-title {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+      }
+
+      .panel-desc {
+        margin: 4px 0 0;
+        color: var(--ink-mute);
+        font-size: 12px;
+      }
+
+      .tabs {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+
+      .tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 9px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--ink-dim);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: default;
+      }
+
+      .tab.active {
+        color: var(--ink);
+        background: var(--veil);
+      }
+
+      .count {
+        min-width: 18px;
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--veil);
+        color: var(--ink-mute);
+        font-size: 10.5px;
+        font-weight: 700;
+        text-align: center;
+      }
+
+      .section-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 22px 0 10px;
+        color: var(--ink-mute);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .section-label::after {
+        height: 1px;
+        flex: 1;
+        background: var(--line-soft);
+        content: '';
+      }
+
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(286px, 1fr));
+        gap: 12px;
+      }
+
+      .card {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--card);
+        box-shadow: var(--shadow);
+        transition:
+          border-color 0.18s ease,
+          box-shadow 0.18s ease,
+          transform 0.18s ease;
+      }
+
+      .card:hover {
+        border-color: var(--accent);
+        box-shadow: var(--shadow-hover);
+        transform: translateY(-1px);
+      }
+
+      .card-head {
+        display: grid;
+        grid-template-areas:
+          'icon title actions'
+          'icon meta meta';
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: start;
+        column-gap: 10px;
+        row-gap: 5px;
+        min-width: 0;
+      }
+
+      .card-icon {
+        grid-area: icon;
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 38px;
+        height: 38px;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+        font-size: 14px;
+        font-weight: 750;
+      }
+
+      .card-heading {
+        grid-area: title;
+        min-width: 0;
+        padding-top: 1px;
+      }
+
+      .card-title {
+        overflow: hidden;
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 650;
+        line-height: 1.3;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .card-subline {
+        grid-area: meta;
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 6px;
+        margin: 0;
+        overflow: hidden;
+        color: var(--ink-mute);
+        font-size: 12px;
+        line-height: 1.35;
+        white-space: nowrap;
+      }
+
+      .card-meta {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .card-meta .old {
+        color: var(--danger);
+        text-decoration: line-through;
+        text-decoration-thickness: 1px;
+      }
+
+      .card-meta .arrow {
+        margin: 0 2px;
+        color: var(--ink-mute);
+        font-weight: 650;
+      }
+
+      .card-meta .new {
+        color: var(--accent);
+        font-weight: 650;
+      }
+
+      .card-actions {
+        grid-area: actions;
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 6px;
+        align-self: start;
+      }
+
+      .btn {
+        display: inline-flex;
+        height: 28px;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 7px;
+        background: var(--primary);
+        color: var(--primary-ink);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 650;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        filter: brightness(1.06);
+      }
+
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+        filter: none;
+      }
+
+      .btn.danger {
+        background: transparent;
+        color: var(--danger);
+      }
+
+      .btn.danger:hover {
+        background: var(--danger-soft);
+      }
+
+      .btn.sm {
+        height: 32px;
+        padding: 0 12px;
+        font-size: 12.5px;
+      }
+
+      .btn.xs {
+        height: 26px;
+        padding: 0 8px;
+        font-size: 11.5px;
+      }
+
+      .card-desc {
+        display: -webkit-box;
+        overflow: hidden;
+        margin: 9px 0 0;
+        color: var(--ink-dim);
+        font-size: 13px;
+        line-height: 1.6;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+      }
+
+      .caption {
+        margin: 0 0 8px;
+        color: var(--ink-mute);
+        font-size: 11.5px;
+        font-weight: 650;
+      }
+
+      .update-table-wrap {
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+      }
+
+      th {
+        padding: 9px 11px;
+        border-bottom: 1px solid var(--line);
+        background: var(--veil);
+        color: var(--ink-mute);
+        font-size: 10.5px;
+        font-weight: 650;
+        text-align: left;
+        white-space: nowrap;
+      }
+
+      td {
+        padding: 10px 11px;
+        border-bottom: 1px solid var(--line-soft);
+        color: var(--ink-dim);
+        vertical-align: middle;
+      }
+
+      tr:last-child td {
+        border-bottom: 0;
+      }
+
+      tbody tr:hover td {
+        background: var(--hover);
+      }
+
+      .plugin-cell {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .plugin-icon {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+        font-size: 11px;
+        font-weight: 750;
+      }
+
+      .plugin-text {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .plugin-name {
+        overflow: hidden;
+        color: var(--ink);
+        font-weight: 650;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .plugin-pkg {
+        overflow: hidden;
+        color: var(--ink-mute);
+        font-size: 10.5px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ver {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .ver.new {
+        color: var(--accent);
+        font-weight: 700;
+      }
+
+      .action-col {
+        width: 1%;
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .spin {
+        width: 12px;
+        height: 12px;
+        border: 1.5px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .spin {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="top">
+        <div>
+          <p class="eyebrow">Plugin Manager · Preview</p>
+          <h1>插件卡片与可更新列表</h1>
+          <p class="sub">
+            独立预览，不改动实际插件页。重点看「更新 + 卸载」并排时的排版，以及「可更新」表格和右上角的一键更新。
+          </p>
+        </div>
+        <button class="theme-toggle" id="themeToggle" type="button">切换到亮色</button>
+      </header>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">插件</h2>
+            <p class="panel-desc">版本号在标题下；安装状态由右上角按钮表达，不再写「已安装」。</p>
+          </div>
+        </div>
+
+        <div class="tabs" aria-label="插件分类">
+          <span class="tab">市场 <span class="count">1</span></span>
+          <span class="tab">已装 <span class="count">32</span></span>
+          <span class="tab active">可更新 <span class="count">3</span></span>
+          <span class="tab">本机 <span class="count">2</span></span>
+        </div>
+
+        <div class="section-label">卡片状态</div>
+        <div class="cards">
+          <article class="card">
+            <p class="caption">未安装 · 只显示「安装」</p>
+            <div class="card-head">
+              <div class="card-icon">示</div>
+              <div class="card-heading">
+                <div class="card-title">示例·插件演练场</div>
+              </div>
+                <div class="card-subline">
+                  <span class="card-meta">v0.1.3</span>
+                </div>
+              <div class="card-actions">
+                <button class="btn" type="button">＋ 安装</button>
+              </div>
+            </div>
+            <p class="card-desc">
+              开发演示合集：组件展厅、插槽与工具栏、外壳插槽、热重载靶子。装一个就够，不混进产品冷启动。
+            </p>
+          </article>
+
+          <article class="card">
+            <p class="caption">已装页 · 只显示「卸载」</p>
+            <div class="card-head">
+              <div class="card-icon">热</div>
+              <div class="card-heading">
+                <div class="card-title">热重载</div>
+              </div>
+                <div class="card-subline">
+                  <span class="card-meta">v0.1.3 · @plume-canvas/plugin-hot-reload</span>
+                </div>
+              <div class="card-actions">
+                <button class="btn danger" type="button">⌫ 卸载</button>
+              </div>
+            </div>
+            <p class="card-desc">
+              调试用：把 watch 上报过的插件列出来，看监听在不在线，一键重装 / 卸载。安装后设置里多出「调试」。
+            </p>
+          </article>
+
+          <article class="card">
+            <p class="caption">已装页 · 有更新，显示「更新 + 卸载」</p>
+            <div class="card-head">
+              <div class="card-icon">节</div>
+              <div class="card-heading">
+                <div class="card-title">节点搜索</div>
+              </div>
+                <div class="card-subline">
+                  <span class="card-meta">
+                    <span class="old">v0.0.3</span>
+                    <span class="arrow">→</span>
+                    <span class="new">v0.1.0</span>
+                  </span>
+                </div>
+              <div class="card-actions">
+                <button class="btn" type="button">↓ 更新</button>
+                <button class="btn danger" type="button">⌫ 卸载</button>
+              </div>
+            </div>
+            <p class="card-desc">Ctrl/Cmd+F 搜索并定位节点，支持按标题、类型和内容过滤。</p>
+          </article>
+
+          <article class="card">
+            <p class="caption">已装页 · 更新中，按钮显示加载态</p>
+            <div class="card-head">
+              <div class="card-icon">光</div>
+              <div class="card-heading">
+                <div class="card-title">光标特效</div>
+              </div>
+                <div class="card-subline">
+                  <span class="card-meta">
+                    <span class="old">v0.1.4</span>
+                    <span class="arrow">→</span>
+                    <span class="new">v0.1.6</span>
+                  </span>
+                </div>
+              <div class="card-actions">
+                <button class="btn" type="button" disabled>
+                  <span class="spin" aria-hidden="true"></span>
+                  更新中
+                </button>
+                <button class="btn danger" type="button" disabled>⌫ 卸载</button>
+              </div>
+            </div>
+            <p class="card-desc">画布光标样式 + 跟随特效 + 点击特效（烟花/星芒/彩纸…），带可视化设置页。</p>
+          </article>
+
+          <article class="card">
+            <p class="caption">已装页 · 超长标题仍不撑破</p>
+            <div class="card-head">
+              <div class="card-icon">超</div>
+              <div class="card-heading">
+                <div
+                  class="card-title"
+                  title="超长名称测试：这是一个非常非常非常长的插件标题用来检查布局"
+                >
+                  超长名称测试：这是一个非常非常非常长的插件标题用来检查布局
+                </div>
+              </div>
+                <div class="card-subline">
+                  <span class="card-meta">
+                    <span class="old">v1.12.0</span>
+                    <span class="arrow">→</span>
+                    <span class="new">v1.13.2</span>
+                  </span>
+                </div>
+              <div class="card-actions">
+                <button class="btn" type="button">↓ 更新</button>
+                <button class="btn danger" type="button">⌫ 卸载</button>
+              </div>
+            </div>
+            <p class="card-desc">标题只占一行，超出自动省略；鼠标悬停可看完整名称，按钮不会被挤走。</p>
+          </article>
+
+          <article class="card">
+            <p class="caption">市场页 · 已安装且有更新，只显示「更新」</p>
+            <div class="card-head">
+              <div class="card-icon">节</div>
+              <div class="card-heading">
+                <div class="card-title">节点搜索</div>
+              </div>
+                <div class="card-subline">
+                  <span class="card-meta">
+                    <span class="old">v0.0.3</span>
+                    <span class="arrow">→</span>
+                    <span class="new">v0.1.0</span>
+                  </span>
+                </div>
+              <div class="card-actions">
+                <button class="btn" type="button">↓ 更新</button>
+              </div>
+            </div>
+            <p class="card-desc">市场页不提供卸载；已安装但没有新版本时，这里不再显示卸载按钮。</p>
+          </article>
+        </div>
+
+        <div class="section-label">可更新表格 · 放在「已装」右侧</div>
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">需要更新的插件</h2>
+            <p class="panel-desc">共 3 个；更新完成后会自动从列表移除。</p>
+          </div>
+          <button class="btn sm" type="button">↓ 一键更新</button>
+        </div>
+        <div class="update-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>插件</th>
+                <th>当前版本</th>
+                <th>最新版本</th>
+                <th class="action-col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <div class="plugin-cell">
+                    <span class="plugin-icon">节</span>
+                    <span class="plugin-text">
+                      <span class="plugin-name">节点搜索</span>
+                      <span class="plugin-pkg">@plume-canvas/plugin-node-find</span>
+                    </span>
+                  </div>
+                </td>
+                <td class="ver">v0.0.3</td>
+                <td class="ver new">v0.1.0</td>
+                <td class="action-col"><button class="btn xs" type="button">更新</button></td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="plugin-cell">
+                    <span class="plugin-icon">光</span>
+                    <span class="plugin-text">
+                      <span class="plugin-name">光标特效</span>
+                      <span class="plugin-pkg">@plume-canvas/plugin-cursor-effect</span>
+                    </span>
+                  </div>
+                </td>
+                <td class="ver">v0.1.4</td>
+                <td class="ver new">v0.1.6</td>
+                <td class="action-col"><button class="btn xs" type="button">更新</button></td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="plugin-cell">
+                    <span class="plugin-icon">主</span>
+                    <span class="plugin-text">
+                      <span class="plugin-name">主题通用组件</span>
+                      <span class="plugin-pkg">@plume-canvas/plugin-theme-components</span>
+                    </span>
+                  </div>
+                </td>
+                <td class="ver">v0.1.13</td>
+                <td class="ver new">v0.1.16</td>
+                <td class="action-col"><button class="btn xs" type="button">更新</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const toggle = document.getElementById('themeToggle')
+      toggle.addEventListener('click', () => {
+        const light = document.body.dataset.theme === 'light'
+        document.body.dataset.theme = light ? 'dark' : 'light'
+        toggle.textContent = light ? '切换到亮色' : '切换到暗色'
+      })
+    </script>
+  </body>
+</html>

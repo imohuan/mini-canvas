@@ -203,37 +203,69 @@
  * 结果连用户自己写的 class="rounded-none" 也压不住，属于不该有的硬约束。
  */
 /*
- * 注意选择器用 `[data-slot='button']`，不要写成 `[data-variant]`：
- * TabsList / Item / Bubble 也会写 data-variant，前者本该是胶囊（rounded-full），
- * 被这条 8px 规则一盖，胶囊和父容器圆角就对不上了（2026-11-05 用户截图：
- * 「生成历史」范围页签、Agent 模型面板的卡片/分栏页签，父容器都成了 8px 方角）。
- * Button 的 as-child 包装只会额外加一个 data-slot，`[data-slot='button']` 仍然命中按钮本体。
+ * 控件圆角只有一个真源：`--plume-control-radius`。
+ *
+ * 预览页读 `--radius`，真实应用读主题插件写的 `--plume-radius`；
+ * 两层都没有时回落到项目控件 token。所有矩形控件都直接吃这同一个值，
+ * 不再出现「按钮一个值、菜单另一个值、页签永远胶囊」这种同名不同圆角的情况。
+ *
+ * 选择器用 `[data-slot='button']`，不要写成 `[data-variant]`：
+ * TabsList / Item / Bubble 也会写 data-variant，不能把它们误当按钮。
  */
-[data-slot='button'] {
-  /* 默认档 = 项目控件圆角（8px）；选了档位则全站统一成那个值 */
-  border-radius: var(--plume-radius, var(--radius-control, 8px));
+:root {
+  --plume-control-radius: var(--plume-radius, var(--radius, var(--radius-control, 8px)));
 }
 
+[data-slot='button'],
 [data-slot='input'],
 [data-slot='select-trigger'],
-[data-slot='input-group'] {
-  border-radius: var(--plume-radius, var(--radius-control, 8px));
+[data-slot='input-group'],
+[data-slot='checkbox'],
+[data-slot='tabs-list'],
+[data-slot='tabs-trigger'],
+[data-slot='decrement'],
+[data-slot='increment'],
+[data-slot='select-item'],
+[data-slot='dropdown-menu-item'],
+[data-slot='dropdown-menu-radio-item'],
+[data-slot='dropdown-menu-checkbox-item'],
+[data-slot='dropdown-menu-sub-trigger'],
+[data-slot='context-menu-item'],
+[data-slot='context-menu-radio-item'],
+[data-slot='context-menu-checkbox-item'],
+[data-slot='context-menu-sub-trigger'],
+[data-slot='menubar-item'],
+[data-slot='menubar-radio-item'],
+[data-slot='menubar-checkbox-item'],
+[data-slot='menubar-sub-trigger'],
+[data-slot='combobox-item'],
+[data-slot='command-item'] {
+  border-radius: var(--plume-control-radius);
 }
 
-/* 多行文本域封顶 20px：选「全圆」时单行控件是胶囊，高盒子拉成胶囊会畸形 */
+/* 行内页签保持直角，避免把 line 变体的下划线样式变成圆角块 */
+[data-slot='tabs-list'][data-variant='line'] [data-slot='tabs-trigger'] {
+  border-radius: 0;
+}
+
+/* 多行文本 / 弹层 / 大面板与普通控件用同一个像素值，不再单独封顶 */
 [data-slot='textarea'] {
-  border-radius: min(var(--plume-radius, var(--radius-control, 8px)), 20px);
-}
-
-[data-slot='card'] {
-  /* 封顶 24px：主题选「全圆」时控件是胶囊，卡片不该跟着变成药丸 */
-  border-radius: min(var(--plume-radius, var(--radius-panel, 16px)), 24px);
+  border-radius: var(--plume-control-radius);
 }
 
 [data-slot='popover-content'],
 [data-slot='dropdown-menu-content'],
-[data-slot='select-content'] {
-  border-radius: min(var(--plume-radius, var(--radius-open, 12px)), 20px);
+[data-slot='dropdown-menu-sub-content'],
+[data-slot='select-content'],
+[data-slot='context-menu-content'],
+[data-slot='context-menu-sub-content'],
+[data-slot='menubar-content'],
+[data-slot='combobox-content'] {
+  border-radius: var(--plume-control-radius);
+}
+
+[data-slot='card'] {
+  border-radius: var(--plume-control-radius);
 }
 
 /*
@@ -265,7 +297,7 @@
  * 即使设置了 --plume-radius 也不生效。这里只覆盖需要统一的那一档。
  */
 [data-slot='dialog-content'] {
-  border-radius: min(var(--plume-radius, var(--radius-panel, 16px)), 24px);
+  border-radius: var(--plume-control-radius);
   /*
    * 应用内弹窗的外层不留内边距（2026-11-02 用户实测：全局设置顶部、生成历史标题与卡片区都多了一圈）。
    *
@@ -303,25 +335,12 @@
  * 规则单独写一份，不动上面那条已经被其它弹窗依赖的契约。
  */
 [data-slot='alert-dialog-content'] {
-  border-radius: min(var(--plume-radius, var(--radius-panel, 16px)), 24px);
+  border-radius: var(--plume-control-radius);
   padding: 0 !important;
   gap: 0 !important;
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
-}
-
-/*
- * 菜单行 / 提示语块：跟着同一档圆角走，但最多到行高的一半。
- * 用户把圆角调到 14px 时，行高 32px 的菜单项若直接吃 14px 会变成胶囊，
- * 一列条目看起来像一排药丸；min() 让它在「跟主题」和「仍是行」之间取平衡。
- */
-[data-slot='dropdown-menu-item'],
-[data-slot='select-item'],
-[data-slot='dropdown-menu-sub-content'],
-[data-slot='context-menu-content'],
-[data-slot='menubar-content'] {
-  border-radius: min(var(--plume-radius, var(--radius-row, 10px)), 8px);
 }
 
 /*

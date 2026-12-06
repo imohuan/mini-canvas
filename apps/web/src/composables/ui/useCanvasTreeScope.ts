@@ -1,5 +1,13 @@
 import { computed, reactive } from 'vue'
-import { buildCanvasTree, filterTree, prefetchVideoThumbs } from '../canvasTree'
+import { resolveMediaSrc } from '@plume-canvas/canvas-data'
+import {
+  buildCanvasTree,
+  filterTree,
+  nodeVideoUrl,
+  prefetchTreeMediaUrls,
+  prefetchVideoThumbs,
+} from '../canvasTree'
+import type { CanvasNodeLike } from '../canvasTree'
 import type { UiState } from './createUiState'
 import type { UiHostScope } from './useUiHost'
 import type { TreeNode } from './types'
@@ -37,6 +45,12 @@ export function createCanvasTreeScope(state: UiState, host: UiHostScope) {
     const nodes = (docSvc()?.getNodes?.() ?? []) as never
     const built = buildCanvasTree(nodes, typeLabelOf)
     tree.splice(0, tree.length, ...built)
+    // 保存后的节点只有 resourceId（url 只是会话投影）。左侧树同步渲染，
+    // 所以先异步解析进缓存，解析到新地址后再重建一次；失败就保持图标兜底。
+    const ctx = hostCtx()
+    void prefetchTreeMediaUrls(nodes as CanvasNodeLike[], (data) => resolveMediaSrc(ctx, data)).then((touched) => {
+      if (touched) refreshCanvasTree()
+    })
     // 视频缩略图：统一走 video 服务（一个视频一张图，全站复用）。
     // 这里只负责"预热 + 取到后重绘一次"；取不到就保持图标兜底，不阻塞渲染。
     // 服务可能没装（没装 video 插件）→ get 会抛，用 try 兜住，静默保持图标兜底
@@ -48,11 +62,8 @@ export function createCanvasTreeScope(state: UiState, host: UiHostScope) {
     }
     if (videoSvc && typeof videoSvc.thumb === 'function') {
       const thumb = videoSvc.thumb.bind(videoSvc)
-      const urls = (nodes as Array<{ type?: string; data?: Record<string, unknown> }>).map((n) => {
-        const d = n.data ?? {}
-        const v = d.url
-        return typeof v === 'string' && v.trim() ? v : undefined
-      })
+      // 用解析后的播放地址取缩略图：只有 resourceId 的视频节点也要能出图
+      const urls = (nodes as CanvasNodeLike[]).map((n) => nodeVideoUrl(n))
       void prefetchVideoThumbs(urls, thumb).then((touched) => {
         if (touched) refreshCanvasTree()
       })

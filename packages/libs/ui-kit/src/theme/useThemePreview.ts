@@ -8,7 +8,7 @@
  */
 import { onBeforeUnmount, watchEffect, type Ref } from 'vue'
 import { resolveThemeVars, type ThemeSelection } from './colors'
-import { findFont, findRadius, loadFont } from './fonts'
+import { RADIUS_PX_MAX, RADIUS_PX_MIN, findFont, loadFont } from './fonts'
 import {
   setComponentConfig,
   resetComponentConfig,
@@ -21,8 +21,8 @@ export interface PreviewThemeConfig extends ThemeSelection {
   font: string
   /** 标题字体 id；`inherit` = 跟随正文 */
   heading: string
-  /** 圆角档位 id（RADIUS_OPTIONS 里的 id） */
-  radius: string
+  /** 圆角像素值（0–24，滑块直接给数字） */
+  radius: number
   /** 带 size prop 的组件的默认档 */
   size: ComponentSize
   /** 浮层是否画箭头 */
@@ -70,8 +70,13 @@ export function applyThemePreview(
     }
     writtenVars.push('--font-heading-font')
 
-    el.style.setProperty('--radius', findRadius(config.radius).value)
-    writtenVars.push('--radius')
+    // 一个数字对应所有圆角出口：控件、浮层、面板都用同一个像素值，
+    // 不再按 1.5 / 2 倍放大（用户口径 2026-12-05：UI 的圆角必须一致）。
+    const radius = `${Math.min(RADIUS_PX_MAX, Math.max(RADIUS_PX_MIN, config.radius))}px`
+    for (const name of ['--radius', '--radius-control', '--radius-open', '--radius-panel']) {
+      el.style.setProperty(name, radius)
+      writtenVars.push(name)
+    }
   }
 
   const patch: Partial<ComponentConfig> = {

@@ -13,9 +13,14 @@
  * （remapKeys/resetKeys，宿主统一分发立即生效；持久化由本包引擎 save 落盘）。
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useUiComponent } from '@plume-canvas/canvas-render'
+import { AlertTriangle, RotateCcw } from 'lucide-vue-next'
 import type { V2ShortcutHelpItem, V2ShortcutManager } from './v2ShortcutManager'
 import { getShortcutManager } from './shortcutState'
 import ShortcutKeys from './ShortcutKeys.vue'
+
+const Button = useUiComponent('Button')
+const Badge = useUiComponent('Badge')
 
 const props = defineProps<{ item: V2ShortcutHelpItem }>()
 const emit = defineEmits<{ close: [] }>()
@@ -249,9 +254,10 @@ onBeforeUnmount(() => {
 
       <div class="remap-panel-row">
         <span class="remap-panel-label">新键位</span>
-        <button
+        <Button
           class="remap-listen-btn"
           :class="{ listening, 'has-value': !!newKeys && !listening }"
+          :variant="listening ? 'secondary' : 'outline'"
           @click="startListening"
           type="button"
         >
@@ -259,31 +265,32 @@ onBeforeUnmount(() => {
             <span class="listening-dot" />等待按键…
           </template>
           <template v-else-if="newKeys">
-            <ShortcutKeys :keys="newKeys" :id-prefix="`new-${item.id}`" :wrapper-class="'remap-keys-newkey'" size="sm" />
+            <ShortcutKeys :keys="newKeys" :id-prefix="`new-${item.id}`" :wrapper-class="'remap-keys-newkey'" />
           </template>
           <template v-else>
             点击录制新快捷键
           </template>
-        </button>
+        </Button>
       </div>
     </div>
 
     <div class="remap-panel-actions">
       <div class="remap-feedback-slot">
-        <span v-if="conflict" class="remap-feedback-inline is-conflict">⚠ {{ conflict }}</span>
-        <span v-else-if="newKeys && dirty()" class="remap-feedback-inline is-pending">点「完成」生效</span>
+        <Badge v-if="conflict" variant="destructive">
+          <AlertTriangle aria-hidden="true" />
+          {{ conflict }}
+        </Badge>
+        <Badge v-else-if="newKeys && dirty()" variant="secondary">点「完成」生效</Badge>
       </div>
       <div class="remap-actions-right">
-        <button class="remap-text-btn" @click="resetToDefault" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>
-          </svg>
+        <Button variant="ghost" @click="resetToDefault" type="button">
+          <RotateCcw aria-hidden="true" />
           重置默认
-        </button>
-        <button class="remap-text-btn" @click="startListening" :disabled="listening" type="button">
+        </Button>
+        <Button variant="ghost" @click="startListening" :disabled="listening" type="button">
           重新录制
-        </button>
-        <button class="remap-confirm-btn" @click="confirmRemap" :disabled="listening || !!conflict" type="button">完成</button>
+        </Button>
+        <Button @click="confirmRemap" :disabled="listening || !!conflict" type="button">完成</Button>
       </div>
     </div>
   </div>
@@ -295,26 +302,16 @@ onBeforeUnmount(() => {
    写死 rgba 的话用户改了品牌色这里还是青的。兜底值为改造前的浅色值。 */
 
 .remap-panel {
-  /* 组件私有色板（规范 §3.2）：内嵌卡走高程 e1 档，主题表只有 e2/e3 两档，直接套 e2 会把
-     这块小卡的阴影放大一圈，所以自持一格 —— 亮/暗成对给值，暗色块见下方 html.dark。 */
-  --remap-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
   width: 100%;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  background: var(--ui-panel, #ffffff);
-  border: 1px solid color-mix(in srgb, var(--ui-accent, #0891b2) 16%, transparent);
-  border-radius: 10px;
-  box-shadow: var(--remap-shadow);
+  background: var(--ui-panel-soft, var(--ui-panel, #ffffff));
+  border: 1px solid var(--ui-line-soft, var(--ui-line, #eef0f4));
+  border-radius: var(--plume-control-radius, var(--radius-control, 8px));
   animation: remap-panel-in 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-/* html.dark（0,2,1）压住上面 scoped 的默认块（0,2,0）：写 .dark 会因同分靠加载顺序而输 */
-html.dark .remap-panel {
-  /* 暗色下阴影要明显更深才压得住（与共享 --ui-shadow-md 亮→暗同向放大） */
-  --remap-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
 }
 
 .remap-panel-body {
@@ -327,12 +324,12 @@ html.dark .remap-panel {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 28px;
+  min-height: var(--plume-size-control-h, 2.25rem);
 }
 
 .remap-panel-label {
   flex: 0 0 48px;
-  font-size: 11px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px);
   font-weight: 700;
   color: var(--ui-ink-dim, #6b7280);
   letter-spacing: 0.04em;
@@ -348,41 +345,8 @@ html.dark .remap-panel {
 .remap-listen-btn {
   flex: 1;
   min-width: 0;
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 1px dashed color-mix(in srgb, var(--ui-ink, #18202b) 18%, transparent);
-  border-radius: 8px;
-  background: var(--ui-hover-soft, rgba(0, 0, 0, 0.03));
-  color: var(--ui-ink-dim, #6b7280);
-  font-size: 12px;
-  font-weight: 600;
+  justify-content: flex-start;
   text-align: left;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
-}
-
-.remap-listen-btn:hover {
-  border-color: color-mix(in srgb, var(--ui-accent, #0891b2) 50%, transparent);
-  background: color-mix(in srgb, var(--ui-accent, #0891b2) 6%, transparent);
-  color: var(--ui-ink, #111827);
-}
-
-.remap-listen-btn.listening {
-  border-style: solid;
-  border-color: var(--ui-accent, #0891b2);
-  color: var(--ui-accent-hover, #0e7490);
-  background: var(--ui-accent-soft, rgba(8, 145, 178, 0.1));
-  animation: remap-pulse 1.2s ease-in-out infinite;
-}
-
-.remap-listen-btn.has-value {
-  border-style: solid;
-  border-color: var(--ui-line, rgba(0, 0, 0, 0.1));
-  color: var(--ui-ink, #111827);
-  background: var(--ui-panel, #ffffff);
 }
 
 .listening-dot {
@@ -410,75 +374,14 @@ html.dark .remap-panel {
 .remap-actions-right {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .remap-feedback-slot {
   display: inline-flex;
   align-items: center;
-  min-height: 22px;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.remap-feedback-inline {
-  padding: 4px 8px;
-  border-radius: 6px;
-}
-
-.remap-feedback-inline.is-conflict {
-  color: var(--ui-warn, #b45309);
-  background: color-mix(in srgb, var(--ui-warn, #b45309) 16%, transparent);
-}
-
-.remap-feedback-inline.is-pending {
-  color: var(--ui-accent-hover, #0e7490);
-  background: var(--ui-accent-soft, rgba(8, 145, 178, 0.1));
-}
-
-.remap-text-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--ui-ink-dim, #6b7280);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  border-radius: 6px;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-.remap-text-btn :deep(svg) {
-  width: 12px;
-  height: 12px;
-}
-.remap-text-btn:hover:not(:disabled) {
-  background: var(--ui-hover, rgba(0, 0, 0, 0.05));
-  color: var(--ui-ink, #111827);
-}
-.remap-text-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.remap-confirm-btn {
-  padding: 6px 14px;
-  border: 0;
-  background: var(--ui-accent, #0891b2);
-  color: var(--ui-on-accent, #fff);
-  font-size: 12px;
-  font-weight: 700;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease;
-}
-.remap-confirm-btn:hover {
-  background: var(--ui-accent-hover, #0e7490);
-}
-.remap-confirm-btn:active {
-  transform: scale(0.97);
+  min-height: var(--plume-size-control-h, 2.25rem);
 }
 
 @keyframes remap-panel-in {
@@ -486,29 +389,11 @@ html.dark .remap-panel {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes remap-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-accent, #0891b2) 40%, transparent); }
-  50%      { box-shadow: 0 0 0 6px transparent; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .remap-panel,
-  .remap-listen-btn,
-  .remap-confirm-btn {
+  .remap-listen-btn {
     animation: none !important;
     transition: none !important;
   }
-}
-
-.remap-listen-btn,
-.remap-text-btn,
-.remap-confirm-btn {
-  outline: none;
-}
-.remap-listen-btn:focus-visible,
-.remap-text-btn:focus-visible,
-.remap-confirm-btn:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ui-accent, #0891b2) 60%, transparent);
-  outline-offset: 1px;
 }
 </style>

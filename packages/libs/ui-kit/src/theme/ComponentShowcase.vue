@@ -22,7 +22,7 @@ const themeConfig = ref<PreviewThemeConfig>({
   theme: 'neutral',
   font: 'montserrat',
   heading: 'inherit',
-  radius: 'large',
+  radius: 8,
   size: 'default',
   arrowVisible: false,
   gap: 8,

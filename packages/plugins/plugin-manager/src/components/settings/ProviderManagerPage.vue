@@ -122,6 +122,9 @@ const Button = useUiComponent('Button')
 const Input = useUiComponent('Input')
 const Switch = useUiComponent('Switch')
 const Badge = useUiComponent('Badge')
+const Tabs = useUiComponent('Tabs')
+const TabsList = useUiComponent('TabsList')
+const TabsTrigger = useUiComponent('TabsTrigger')
 
 onMounted(() => void svc.refresh())
 
@@ -154,6 +157,15 @@ const FILTERS = [
 ] as const
 const filterCounts = computed(() => svc.filterCounts())
 const rowsShown = computed(() => svc.visibleRows())
+
+function setView(v: string | number): void {
+  svc.setView(v === 'calls' ? 'calls' : 'platforms')
+}
+
+function setFilter(v: string | number): void {
+  const hit = FILTERS.find((f) => f.key === v)
+  if (hit) svc.setFilter(hit.key)
+}
 
 /**
  * 复制按钮的短暂反馈（用户 2026-12-03）：点完显示「已复制」，1.2 秒后复原。
@@ -208,12 +220,12 @@ function fmtTime(iso: string | undefined): string {
 <template>
   <div class="pmp">
     <p v-if="s.error" class="pmp-error" role="alert">{{ s.error }}</p>
-    <div class="pmp-tabs" role="tablist" aria-label="平台与调用记录">
-      <button type="button" role="tab" class="pmp-tab" :class="{ 'is-on': s.view === 'platforms' }"
-        :aria-selected="s.view === 'platforms'" @click="svc.setView('platforms')">平台</button>
-      <button type="button" role="tab" class="pmp-tab" :class="{ 'is-on': s.view === 'calls' }"
-        :aria-selected="s.view === 'calls'" @click="svc.setView('calls')">调用记录</button>
-    </div>
+    <Tabs :model-value="s.view" class="pmp-view-tabs" aria-label="平台与调用记录" @update:model-value="setView">
+      <TabsList>
+        <TabsTrigger value="platforms">平台</TabsTrigger>
+        <TabsTrigger value="calls">调用记录</TabsTrigger>
+      </TabsList>
+    </Tabs>
 
     <!-- ==================== 平台列表 ==================== -->
     <!-- ==================== 调用记录 ==================== -->
@@ -226,17 +238,15 @@ function fmtTime(iso: string | undefined): string {
       -->
       <div class="pmp-call-toolbar">
         <template v-if="s.callDetail">
-          <Button variant="ghost" size="xs" type="button" @click="svc.closeCall()">← 返回记录列表</Button>
+          <Button variant="ghost" type="button" @click="svc.closeCall()">← 返回记录列表</Button>
           <span class="pmp-flex" />
           <Button
             variant="outline"
-            size="xs"
             type="button"
             @click="() => void copyText('detail-log', svc.callLogText())"
           >{{ copiedKey === 'detail-log' ? '已复制' : '复制整个内容' }}</Button>
           <Button
             variant="outline"
-            size="xs"
             type="button"
             @click="() => void copyText('detail-url', svc.callLogUrl(s.callDetail!.jobId))"
           >{{ copiedKey === 'detail-url' ? '已复制' : '复制链接' }}</Button>
@@ -244,7 +254,7 @@ function fmtTime(iso: string | undefined): string {
         <template v-else>
           <span class="pmp-hint">原始请求与回复（密钥已打码）</span>
           <span class="pmp-flex" />
-          <Button variant="outline" size="xs" type="button" :disabled="s.callsLoading" @click="() => void svc.refreshCalls()">
+          <Button variant="outline" type="button" :disabled="s.callsLoading" @click="() => void svc.refreshCalls()">
             {{ s.callsLoading ? '刷新中…' : '刷新' }}
           </Button>
         </template>
@@ -294,25 +304,27 @@ function fmtTime(iso: string | undefined): string {
         分类筛选（用户 2026-12-03）：默认「全部」，自带排在最上面。
         每项带数量 —— 空分类一眼就能看出来，不用点进去才发现是空的。
       -->
-      <div class="pmp-filters" role="tablist" :aria-label="'平台分类，共 ' + s.rows.length + ' 个平台'">
-        <button
-          v-for="f in FILTERS"
-          :key="f.key"
-          type="button"
-          role="tab"
-          class="pmp-filter"
-          :class="{ 'is-on': s.filter === f.key }"
-          :aria-selected="s.filter === f.key"
-          @click="svc.setFilter(f.key)"
-        >
-          <span>{{ f.label }}</span>
-          <span class="pmp-filter-count">{{ filterCounts[f.key] }}</span>
-        </button>
-      </div>
+      <Tabs
+        :model-value="s.filter"
+        class="pmp-filter-tabs"
+        :aria-label="'平台分类，共 ' + s.rows.length + ' 个平台'"
+        @update:model-value="setFilter"
+      >
+        <TabsList>
+          <TabsTrigger v-for="f in FILTERS" :key="f.key" :value="f.key" class="pmp-filter">
+            <span>{{ f.label }}</span>
+            <span class="pmp-filter-count">{{ filterCounts[f.key] }}</span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <ul class="pmp-list">
         <li v-for="row in rowsShown" :key="row.id + ':' + (row.origin ?? '') + ':' + row.file" class="pmp-row">
-          <ProviderIcon :icon="row.icon" :title="svc.titleOf(row)" :size="34" />
+          <ProviderIcon
+            :icon="row.icon"
+            :title="svc.titleOf(row)"
+            size="calc(var(--plume-size-control-h, 2.25rem) * 0.95)"
+          />
           <div class="pmp-row-main">
             <div class="pmp-row-title">
               <span class="pmp-name" :class="{ 'is-off': !row.enabled }">{{ svc.titleOf(row) }}</span>
@@ -340,11 +352,10 @@ function fmtTime(iso: string | undefined): string {
                 :aria-label="'启用 ' + svc.titleOf(row)"
                 @update:model-value="() => void svc.toggleEnabled(row).then(fail)"
               />
-              <Button v-if="row.file" variant="outline" size="xs" type="button" @click="svc.openEdit(row)">配置</Button>
+              <Button v-if="row.file" variant="outline" type="button" @click="svc.openEdit(row)">配置</Button>
               <Button
                 v-if="svc.canDelete(row)"
                 variant="outline"
-                size="xs"
                 type="button"
                 :disabled="s.busy"
                 @click="() => void svc.remove(row).then(fail)"
@@ -363,10 +374,14 @@ function fmtTime(iso: string | undefined): string {
     <!-- ==================== 平台配置 ==================== -->
     <template v-if="editingRow">
       <div class="pmp-edit-head">
-        <Button variant="ghost" size="xs" type="button" @click="svc.closeEdit()">← 返回平台列表</Button>
+        <Button variant="ghost" type="button" @click="svc.closeEdit()">← 返回平台列表</Button>
       </div>
       <div class="pmp-platform-head">
-        <ProviderIcon :icon="editingRow.icon" :title="svc.titleOf(editingRow)" :size="44" />
+        <ProviderIcon
+          :icon="editingRow.icon"
+          :title="svc.titleOf(editingRow)"
+          size="calc(var(--plume-size-control-h, 2.25rem) * 1.22)"
+        />
         <div class="pmp-row-main">
           <div class="pmp-platform-title">{{ svc.titleOf(editingRow) }}</div>
           <div class="pmp-row-desc">{{ editingRow.description || editingRow.id }}</div>
@@ -415,18 +430,18 @@ function fmtTime(iso: string | undefined): string {
           <h4>账号</h4>
           <span>展开可看这个号的全部配置；标「默认」的就是不选号时用的</span>
           <span class="pmp-flex" />
-          <Button variant="outline" size="xs" type="button" @click="svc.addAccount()">+ 添加账号</Button>
+          <Button variant="outline" type="button" @click="svc.addAccount()">+ 添加账号</Button>
         </header>
 
         <div v-for="(acc, ai) in s.accounts" :key="ai" class="pmp-account">
           <div class="pmp-account-head">
-            <button type="button" class="pmp-account-toggle" :aria-expanded="svc.isExpanded(ai)" @click="svc.toggleExpanded(ai)">
+            <Button variant="ghost" type="button" class="pmp-account-toggle" :aria-expanded="svc.isExpanded(ai)" @click="svc.toggleExpanded(ai)">
               <svg class="pmp-caret" :class="{ 'is-open': svc.isExpanded(ai) }" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m9 18 6-6-6-6" />
               </svg>
               <span class="pmp-account-no">{{ ai + 1 }}</span>
-            </button>
+            </Button>
             <Input
               :model-value="acc.name"
               class="pmp-input pmp-account-name"
@@ -435,12 +450,12 @@ function fmtTime(iso: string | undefined): string {
             />
             <span class="pmp-account-id">id: {{ acc.id }}</span>
             <Badge v-if="acc.isDefault" variant="secondary">默认</Badge>
-            <Button v-else variant="outline" size="xs" type="button" @click="svc.setDefaultAccount(ai)">设为默认</Button>
+            <Button v-else variant="outline" type="button" @click="svc.setDefaultAccount(ai)">设为默认</Button>
             <span class="pmp-flex" />
-            <Button variant="outline" size="xs" type="button" @click="svc.toggleEditShared(ai)">
+            <Button variant="outline" type="button" @click="svc.toggleEditShared(ai)">
               {{ svc.isEditingShared(ai) ? '完成' : '编辑全局属性' }}
             </Button>
-            <Button variant="outline" size="xs" type="button" :disabled="s.accounts.length <= 1" @click="svc.removeAccount(ai)">删除</Button>
+            <Button variant="outline" type="button" :disabled="s.accounts.length <= 1" @click="svc.removeAccount(ai)">删除</Button>
           </div>
 
           <div v-if="svc.isExpanded(ai)" class="pmp-account-body">
@@ -524,8 +539,8 @@ function fmtTime(iso: string | undefined): string {
 
       <div class="pmp-edit-actions">
         <span class="pmp-flex" />
-        <Button variant="outline" size="sm" type="button" @click="svc.closeEdit()">取消</Button>
-        <Button size="sm" type="button" :disabled="s.busy" @click="onSave">{{ s.busy ? '保存中…' : '保存' }}</Button>
+        <Button variant="outline" type="button" @click="svc.closeEdit()">取消</Button>
+        <Button type="button" :disabled="s.busy" @click="onSave">{{ s.busy ? '保存中…' : '保存' }}</Button>
       </div>
     </template>
 
@@ -534,35 +549,27 @@ function fmtTime(iso: string | undefined): string {
 
 <style scoped>
 /*
- * 控件尺寸统一（用户 2026-11-10：「输入框这么大，按钮这么小，全局统一一下」）。
- * 项目 Input 默认 h-9（36px）、Button 默认 h-9；但设置页里之前混用了 size="xs"（24px），
- * 于是同一行里输入框 36、按钮 24，看着像两套东西。这里把设置页的 Button 统一到 32px，
- * 输入框也压到 32px，行高才对齐。
+ * 控件高度全部交给组件库的全局尺寸档：这里不再写死 32px / 28px。
+ * 调用点也不传 size —— 显式 size 会盖过全局档，五个档位就又只剩一种高度了。
  */
-.pmp :deep([data-slot='button']) { height: 32px; }
-.pmp :deep([data-slot='button'][data-size='xs']) { height: 28px; padding-inline: 8px; }
-.pmp :deep([data-slot='input']) { height: 32px; padding-block: 4px; }
 .pmp { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-/* 顶部视图切换：两枚胶囊，当前项用主色底（与底栏模型下拉的选中态同一套观感） */
-.pmp-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); align-self: flex-start; }
-.pmp-tab { border: 0; background: transparent; padding: 4px 12px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--ui-ink-dim); cursor: pointer; }
-.pmp-tab:hover { color: var(--ui-ink); }
-.pmp-tab.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-ink) 8%, transparent); }
-
-/*
- * 分类筛选条（用户 2026-12-03）：与上方「平台 / 调用记录」同一套胶囊观感，
- * 但更小一档、可换行。
- *
- * 宽度**按内容收缩**（用户 2026-12-03 第二次反馈）：它是一个 div，默认会撑满整行，
- * 浅灰底就变成了横贯全屏的一条带子。`width: fit-content` + 靠左，底只包住按钮本身。
- */
-.pmp-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px; border-radius: 9px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); width: fit-content; max-width: 100%; align-self: flex-start; }
-.pmp-filter { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 3px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 500; color: var(--ui-ink-dim); cursor: pointer; white-space: nowrap; }
-.pmp-filter:hover { color: var(--ui-ink); }
-.pmp-filter:focus-visible { outline: 2px solid var(--ui-accent, #0891b2); outline-offset: 1px; }
-.pmp-filter.is-on { background: var(--ui-panel, #fff); color: var(--ui-ink); box-shadow: 0 1px 2px color-mix(in srgb, var(--ui-ink) 8%, transparent); }
-.pmp-filter-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.06)); font-size: 10px; line-height: 15px; text-align: center; color: var(--ui-ink-mute, #8c95a3); }
-.pmp-filter.is-on .pmp-filter-count { background: var(--ui-accent-soft, rgba(8, 145, 178, 0.12)); color: var(--ui-accent, #0891b2); }
+/* 顶部视图切换 / 分类筛选：统一用组件库 Tabs，高度与字号跟全局尺寸档走 */
+.pmp-view-tabs { align-self: flex-start; }
+.pmp-filter-tabs { align-self: flex-start; max-width: 100%; }
+.pmp-filter-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ui-hover-soft, rgba(0, 0, 0, 0.06));
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 4px);
+  line-height: 1.5;
+  text-align: center;
+  color: var(--ui-ink-mute, #8c95a3);
+}
+.pmp-filter[data-state='active'] .pmp-filter-count {
+  background: var(--ui-accent-soft, rgba(8, 145, 178, 0.12));
+  color: var(--ui-accent, #0891b2);
+}
 
 /* 调用记录 */
 .pmp-call-row { cursor: pointer; }
@@ -570,19 +577,19 @@ function fmtTime(iso: string | undefined): string {
 .pmp-call-dot[data-status='done'] { background: var(--ui-accent); }
 .pmp-call-dot[data-status='error'] { background: var(--ui-danger, #ef4444); }
 .pmp-call-dot[data-status='running'] { background: var(--ui-warn); }
-.pmp-call-go { font-size: 18px; line-height: 1; color: var(--ui-ink-mute); }
+.pmp-call-go { font-size: calc(var(--plume-size-control-font, 0.875rem) + 2px); line-height: 1; color: var(--ui-ink-mute); }
 /* 详情工具条：返回在左、两个复制在最右（用户 2026-12-03） */
 .pmp-call-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pmp-call-head { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--ui-line, #e2e5ea); }
-.pmp-call-title { font-size: 14px; font-weight: 700; color: var(--ui-ink); }
-.pmp-call-meta { font-size: 11.5px; color: var(--ui-ink-mute); }
-.pmp-call-error { font-size: 11px; color: var(--ui-danger, #ef4444); }
+.pmp-call-title { font-size: calc(var(--plume-size-control-font, 0.875rem) + 1px); font-weight: 700; color: var(--ui-ink); }
+.pmp-call-meta { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-mute); }
+.pmp-call-error { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-danger, #ef4444); }
 /*
  * 日志正文（用户 2026-12-03 第二次纠正）：**跟随标题的字体**，不要自己换等宽字体。
  * 之前用 ui-monospace 与页面其它文字割裂，看着像另一个产品；现在继承界面字体栈，
  * 只保留等宽数字（tabular-nums）让 JSON 里的数字仍能对齐。
  */
-.pmp-json { margin: 4px 12px 10px; padding: 10px 12px; border-radius: 8px; background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); font-family: inherit; font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums; color: var(--ui-ink); white-space: pre-wrap; word-break: break-word; }
+.pmp-json { margin: 4px 12px 10px; padding: 10px 12px; border-radius: var(--plume-control-radius, 8px); background: var(--ui-hover-soft, rgba(0, 0, 0, 0.04)); font-family: inherit; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); line-height: 1.7; font-variant-numeric: tabular-nums; color: var(--ui-ink); white-space: pre-wrap; word-break: break-word; }
 /*
  * 整份日志（用户 2026-12-03）：**不要自己的滚动条**。
  * 设置面板最外层已经有一个滚动容器，这里再套一层会出现双滚动条：
@@ -592,39 +599,39 @@ function fmtTime(iso: string | undefined): string {
 .pmp-log { margin: 0; padding: 12px 14px; }
 .pmp-hint-row { display: flex; align-items: center; gap: 8px; }
 .pmp-flex { flex: 1; }
-.pmp-hint { font-size: 10px; color: var(--ui-ink-dim); }
-.pmp-error { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: 8px; font-size: 12px; color: var(--ui-danger, #ef4444); }
-.pmp-empty { padding: 16px 12px; text-align: center; font-size: 12px; color: var(--ui-ink-mute, #8c95a3); }
+.pmp-hint { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-dim); }
+.pmp-error { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: var(--plume-control-radius, 8px); font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-danger, #ef4444); }
+.pmp-empty { padding: 16px 12px; text-align: center; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-mute, #8c95a3); }
 
 .pmp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.pmp-row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 10px; }
+.pmp-row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: var(--plume-control-radius, 8px); flex-wrap: wrap; }
 .pmp-row:hover { background: var(--ui-hover); }
-.pmp-row-main { min-width: 0; flex: 1; }
+.pmp-row-main { min-width: 0; flex: 1 1 12rem; }
 .pmp-row-title { display: flex; align-items: center; gap: 6px; }
-.pmp-name { font-size: 13px; font-weight: 600; color: var(--ui-ink); }
+.pmp-name { font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; color: var(--ui-ink); }
 .pmp-name.is-off { opacity: .6; }
-.pmp-row-desc { font-size: 11px; color: var(--ui-ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pmp-row-meta { font-size: 10.5px; color: var(--ui-ink-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pmp-row-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.pmp-readonly { font-size: 11px; color: var(--ui-ink-mute); }
+.pmp-row-desc { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmp-row-meta { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmp-row-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.pmp-readonly { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-mute); }
 
 .pmp-edit-head { display: flex; }
 .pmp-platform-head { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--ui-line, #e2e5ea); }
-.pmp-platform-title { font-size: 14px; font-weight: 700; color: var(--ui-ink); }
+.pmp-platform-title { font-size: calc(var(--plume-size-control-font, 0.875rem) + 1px); font-weight: 700; color: var(--ui-ink); }
 
-.pmp-section { border: 1px solid var(--ui-line, #e2e5ea); border-radius: 12px; }
+.pmp-section { border: 1px solid var(--ui-line, #e2e5ea); border-radius: var(--plume-control-radius, 8px); }
 .pmp-section-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--ui-line, #e2e5ea); }
-.pmp-section-head h4 { margin: 0; font-size: 12px; font-weight: 700; color: var(--ui-ink); }
-.pmp-section-head span { font-size: 10.5px; color: var(--ui-ink-mute); }
+.pmp-section-head h4 { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) + 1px); font-weight: 700; color: var(--ui-ink); }
+.pmp-section-head span { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-mute); }
 .pmp-field { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--ui-line, #e2e5ea); }
 .pmp-field:first-of-type { border-top: 0; }
 .pmp-field-main { min-width: 130px; flex: 1; }
-.pmp-field-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; font-weight: 500; color: var(--ui-ink); }
+.pmp-field-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--plume-size-control-font, 0.875rem); font-weight: 500; color: var(--ui-ink); }
 .pmp-field-title > span:first-child { white-space: nowrap; }
-.pmp-field-desc { margin-top: 2px; font-size: 10.5px; color: var(--ui-ink-mute); }
+.pmp-field-desc { margin-top: 2px; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-mute); }
 /* 右侧控件不给收缩：以前允许收缩，窄窗时「账号级」三个字被挤成一列（用户 2026-11-10 截图） */
 .pmp-field-control { display: flex; align-items: center; gap: 10px; flex-shrink: 0; min-width: 0; }
-.pmp-switch-label { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; font-size: 10.5px; color: var(--ui-ink-dim); }
+.pmp-switch-label { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim); }
 .pmp-switch-label > span { white-space: nowrap; }
 .pmp-input { width: 100%; max-width: 320px; }
 .pmp-field-control .pmp-input { width: 220px; max-width: 220px; flex-shrink: 0; }
@@ -637,24 +644,24 @@ function fmtTime(iso: string | undefined): string {
  */
 .pmp-account { margin-top: 0; border: 0; border-radius: 0; background: transparent; }
 .pmp-account + .pmp-account { border-top: 1px solid var(--ui-line, #e2e5ea); }
-.pmp-account-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.pmp-account-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; flex-wrap: wrap; }
 .pmp-account-head:hover { background: var(--ui-hover-soft); }
-.pmp-account-toggle { display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; cursor: pointer; }
-.pmp-caret { flex-shrink: 0; width: 15px; height: 15px; color: var(--ui-ink-dim); transition: transform .14s ease; }
+.pmp-account-toggle { display: flex; align-items: center; gap: 6px; padding-inline: 4px; cursor: pointer; }
+.pmp-caret { flex-shrink: 0; width: calc(var(--plume-size-control-font, 0.875rem) * 1.1); height: calc(var(--plume-size-control-font, 0.875rem) * 1.1); color: var(--ui-ink-dim); transition: transform .14s ease; }
 .pmp-caret.is-open { transform: rotate(90deg); }
-.pmp-account-no { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 999px; background: var(--ui-panel); font-size: 10px; font-weight: 700; color: var(--ui-ink-dim); box-shadow: inset 0 0 0 1px var(--ui-line, #e2e5ea); }
+.pmp-account-no { width: calc(var(--plume-size-control-h, 2.25rem) * 0.5); height: calc(var(--plume-size-control-h, 2.25rem) * 0.5); display: grid; place-items: center; border-radius: 999px; background: var(--ui-panel); font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px); font-weight: 700; color: var(--ui-ink-dim); box-shadow: inset 0 0 0 1px var(--ui-line, #e2e5ea); }
 .pmp-account-name { min-width: 120px; max-width: 150px; }
-.pmp-account-id { font-size: 10.5px; color: var(--ui-ink-mute); }
+.pmp-account-id { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-mute); }
 /*
  * 展开区与外层账号卡片同一块底：以前这里另起一块浅灰 + 圆角，看起来像「卡里又套了一张卡」，
  * 与账号卡片的圆角打架（用户 2026-11-20 截图）。现在只留一条分隔线，左右内缩与外层一致。
  */
 .pmp-account-body { padding: 8px 12px 10px 34px; border-top: 1px solid var(--ui-line, #e2e5ea); }
-.pmp-account-note { margin: 0 0 6px; font-size: 10.5px; color: var(--ui-ink-mute); }
-.pmp-account-field { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-.pmp-account-field-label { width: 84px; flex-shrink: 0; text-align: right; font-size: 11px; color: var(--ui-ink-dim); }
-.pmp-shared-value { font-size: 11.5px; color: var(--ui-ink); }
-.pmp-shared-note { font-size: 9.5px; color: var(--ui-accent, #0891b2); }
+.pmp-account-note { margin: 0 0 6px; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-mute); }
+.pmp-account-field { display: flex; align-items: center; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+.pmp-account-field-label { width: 84px; flex-shrink: 0; text-align: right; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim); }
+.pmp-shared-value { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink); }
+.pmp-shared-note { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-accent, #0891b2); }
 
 /*
  * 模型列表：与左侧底栏「生成模型」下拉**同一套信息层次**（用户口径 2026-11-20）。
@@ -663,22 +670,22 @@ function fmtTime(iso: string | undefined): string {
  * 不再画每行之间的横线 —— 下拉里也没有，靠间距分行。
  */
 .pmp-model-list { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
-.pmp-model-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; }
+.pmp-model-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--plume-control-radius, 8px); }
 .pmp-model-row:hover { background: var(--ui-hover, rgb(0 0 0 / 0.06)); }
 .pmp-model-brand {
   display: grid;
   place-items: center;
-  width: 35px;
-  height: 35px;
+  width: calc(var(--plume-size-control-h, 2.25rem) * 0.97);
+  height: calc(var(--plume-size-control-h, 2.25rem) * 0.97);
   flex: none;
-  border-radius: 9px;
+  border-radius: var(--plume-control-radius, 8px);
   background: var(--ui-panel, #fff);
   color: var(--ui-ink, #374151);
   box-shadow: inset 0 0 0 1px var(--ui-line-soft, rgba(0, 0, 0, 0.05));
 }
-.pmp-model-brand :deep(svg) { width: 22px; height: 22px; display: block; }
+.pmp-model-brand :deep(svg) { width: calc(var(--plume-size-control-h, 2.25rem) * 0.61); height: calc(var(--plume-size-control-h, 2.25rem) * 0.61); display: block; }
 /* provider 自带图标走 <img>：给同一档尺寸，否则 1×1 会缩成 0、大图撑破图标托 */
-.pmp-model-brand :deep(img) { width: 22px; height: 22px; display: block; object-fit: contain; border-radius: 6px; }
+.pmp-model-brand :deep(img) { width: calc(var(--plume-size-control-h, 2.25rem) * 0.61); height: calc(var(--plume-size-control-h, 2.25rem) * 0.61); display: block; object-fit: contain; border-radius: calc(var(--plume-control-radius, 8px) * 0.75); }
 /* 认不出平台时的通用线稿：沿用底栏那套家族色 */
 /*
  * 品牌色是平台标识（Seedream / Kling / Runway 各不相同），不是界面语义色：
@@ -719,7 +726,7 @@ function fmtTime(iso: string | undefined): string {
 .pmp-model-brand[data-tone='text'] { color: var(--ui-ink-dim, #6b7280); }
 .pmp-model-main { flex: 1; min-width: 0; }
 .pmp-model-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pmp-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; line-height: 1.4; color: var(--ui-ink); }
+.pmp-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; line-height: 1.4; color: var(--ui-ink); }
 /*
  * 设置页的描述（用户口径 2026-11-20）：直接显示完整内容，最多 4 行。
  * 与底栏下拉不同 —— 那边是「平台前缀 + 单行省略 + 气泡」，这边把话说完就够，
@@ -732,7 +739,7 @@ function fmtTime(iso: string | undefined): string {
   -webkit-line-clamp: 4;
   white-space: normal;
   word-break: break-word;
-  font-size: 10.5px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
   line-height: 1.45;
   color: var(--ui-ink-mute, #9ca3af);
 }

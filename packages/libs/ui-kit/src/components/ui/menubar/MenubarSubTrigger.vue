@@ -6,10 +6,17 @@ import { ChevronRightIcon } from '@lucide/vue'
 import { reactiveOmit } from '@vueuse/core'
 import { cn } from 'cn'
 import { MenubarSubTrigger, useForwardProps } from 'reka-ui'
+import { menuItemSizeVariants, type MenuItemSize } from '../menuItemSize'
 
-const props = defineProps<MenubarSubTriggerProps & { class?: HTMLAttributes['class'], inset?: boolean }>()
+const props = withDefaults(defineProps<MenubarSubTriggerProps & {
+  class?: HTMLAttributes['class']
+  inset?: boolean
+  size?: MenuItemSize
+}>(), {
+  size: 'default',
+})
 
-const delegatedProps = reactiveOmit(props, 'class', 'inset')
+const delegatedProps = reactiveOmit(props, 'class', 'inset', 'size')
 const forwardedProps = useForwardProps(delegatedProps)
 </script>
 
@@ -17,9 +24,11 @@ const forwardedProps = useForwardProps(delegatedProps)
   <MenubarSubTrigger
     data-slot="menubar-sub-trigger"
     :data-inset="inset ? '' : undefined"
+    :data-size="props.size"
     v-bind="forwardedProps"
     :class="cn(
-      'focus:bg-accent focus:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground gap-2 rounded-2xl px-3 py-2 text-sm font-medium data-inset:pl-9.5 [&_svg:not([class*=size-])]:size-4 flex cursor-default items-center outline-none select-none',
+      'focus:bg-accent focus:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground rounded-2xl font-medium data-inset:pl-9.5! flex cursor-default items-center outline-none select-none',
+      menuItemSizeVariants({ size: props.size }),
       props.class,
     )"
   >

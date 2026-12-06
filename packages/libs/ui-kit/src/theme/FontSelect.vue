@@ -85,7 +85,7 @@ function pick(value: unknown): void {
       <DropdownMenuRadioGroup :model-value="modelValue" @update:model-value="pick">
         <template v-if="allowFollow">
           <DropdownMenuLabel class="text-xs text-muted-foreground">跟随</DropdownMenuLabel>
-          <DropdownMenuRadioItem :value="FOLLOW_BODY" class="py-1.5">
+          <DropdownMenuRadioItem :value="FOLLOW_BODY" class="h-auto py-1.5">
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="flex items-center gap-2 text-sm">
                 <span
@@ -108,7 +108,7 @@ function pick(value: unknown): void {
             v-for="font in group.items"
             :key="font.id"
             :value="font.id"
-            :class="['py-1.5', modelValue === font.id ? 'bg-primary/10' : '']"
+            :class="['h-auto py-1.5', modelValue === font.id ? 'bg-primary/10' : '']"
           >
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="flex items-center gap-2 text-xs text-muted-foreground">

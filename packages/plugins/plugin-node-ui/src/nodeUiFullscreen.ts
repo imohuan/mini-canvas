@@ -123,8 +123,9 @@ export const UI_FS_STYLE_ID = 'plume-ui-page-fullscreen-style'
  * 也不需要改 `position`（改它会把画布坐标重置）。
  *
  * ⚠️ 语义是「祖先链 + **后代里也有全屏 iframe 的所有元素**」：规则会命中全屏 iframe 的
- * 兄弟分支（例如画布上其它节点）。后果可接受（它们本来就被全屏层盖住，overflow 放开/抬层
- * 不影响可见结果），但不要把它当成「只影响祖先」。
+ * 兄弟分支（例如画布上其它节点）。这正是下面要额外锁住页面滚动的原因 ——
+ * 放开 overflow 后，画布上远处的节点会撑大整页（2026-12-04 真机：全屏出现全局滚动条）。
+ * 不要把它当成「只影响祖先」。
  */
 export function fullscreenAncestorCss(): string {
   return [
@@ -132,6 +133,15 @@ export function fullscreenAncestorCss(): string {
     ':where(:has(iframe.ui-frame.is-page-fullscreen):not(html):not(body)) {',
     '  overflow: visible !important;',
     '  z-index: ' + FULLSCREEN_Z_INDEX + ' !important;',
+    '}',
+    /*
+     * ★ 2026-12-04 真机：上面把祖先的 overflow 放开后，画布上**远处的节点**不再被
+     * .vue-flow 的 hidden 裁掉，于是整页出现横向/纵向滚动条（全屏时最刺眼）。
+     * 全屏期间锁住页面滚动：内容已经固定在视口上，滚动只会露出画布边角。
+     */
+    'html:has(iframe.ui-frame.is-page-fullscreen),',
+    'body:has(iframe.ui-frame.is-page-fullscreen) {',
+    '  overflow: hidden !important;',
     '}',
   ].join('\n')
 }

@@ -97,11 +97,11 @@ async function restoreDefault(): Promise<void> {
         <span v-else-if="dirty" class="ap-hint">有未保存的修改</span>
         <span v-else class="ap-hint">每次新会话都会带上它（放在系统提示词的 [developer_instructions] 块里）</span>
         <span class="ap-detail-actions">
-          <Button variant="outline" size="sm" type="button" aria-label="恢复 Agent 提示词的默认内容" @click="restoreDefault">
-            <RotateCcw :size="13" aria-hidden="true" /> 恢复默认
+          <Button variant="outline" type="button" aria-label="恢复 Agent 提示词的默认内容" @click="restoreDefault">
+            <RotateCcw aria-hidden="true" /> 恢复默认
           </Button>
-          <Button type="button" size="sm" :disabled="busy || !dirty" @click="save">
-          <Save :size="13" aria-hidden="true" /> 保存
+          <Button type="button" :disabled="busy || !dirty" @click="save">
+          <Save aria-hidden="true" /> 保存
           </Button>
         </span>
       </div>
@@ -126,12 +126,12 @@ async function restoreDefault(): Promise<void> {
 .ap-prompt-form { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .ap-field { display: flex; flex-direction: column; gap: 6px; }
 .ap-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ap-field-label { font-size: 12px; font-weight: 600; color: var(--ui-ink, #18202b); }
-.ap-count { font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
-.ap-detail-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.ap-detail-actions { display: inline-flex; align-items: center; gap: 8px; }
+.ap-field-label { font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; color: var(--ui-ink, #18202b); }
+.ap-count { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-dim, #6b7280); }
+.ap-detail-foot { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.ap-detail-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ap-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-accent, #0891b2); }
-.ap-warnblock { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--ui-warn, #b45309); border-radius: var(--radius-control, 8px); }
-.ap-warnline { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--ui-warn, #b45309); }
+.ap-warnblock { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--ui-warn, #b45309); border-radius: var(--plume-control-radius, var(--radius-control, 8px)); }
+.ap-warnline { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-warn, #b45309); }
 .ap-warnline code { font-family: var(--font-mono, ui-monospace, monospace); }
 </style>

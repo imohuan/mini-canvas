@@ -15,30 +15,49 @@
  * 薄层是透明的：attrs / slots / 事件原样透传，不新增 DOM。
  */
 import { defineComponent, h, type Component } from 'vue'
-import { componentConfig, type ComponentSize } from './componentConfig'
+import {
+  COMPONENT_SIZE_CHOICES,
+  componentConfig,
+  type ComponentSize,
+} from './componentConfig'
 
 /**
  * 各组件的 size 词表（**唯一真源在这里**，不要在组件里再抄一份）。
  *
- * 为什么必须有这张表（2026-11-04 实测踩到）：全局档位是 sm / default / lg 三档，
- * 但不少组件只声明了其中两档（Switch、SelectTrigger 只有 sm/default；Card 只有 default/sm）。
+ * 为什么必须有这张表（2026-11-04 实测踩到）：全局档位已经扩到五档，
+ * 但不少组件只实现了其中一部分（Card 只有 sm/default）。
  * 直接把 `lg` 注入进去，组件里 `data-[size=default]:h-5 data-[size=sm]:h-4` 一条都不命中，
  * 开关就**塌成一个点**，看起来像坏了。
  *
  * 这里的约定：
  * - 表里写了组件 → 只允许表里的档；不支持的档回落到组件自己的默认档；
- * - 表里没写组件 → 认为它支持全部三档（Button / Input 这类）。
+ * - 表里没写组件 → 认为它支持全部五档（Button / Input 这类）。
  */
 const SUPPORTED_SIZES: Record<string, readonly string[]> = {
-  // Switch 原组件只有 sm / default：全局选“大”时收敛成 default，不塞它不认识的 lg
-  Switch: ['sm', 'default'],
-  SelectTrigger: ['sm', 'default', 'lg'],
+  // 控件类组件都覆盖完整五档；这里显式列出，避免以后模板和全局词表再次漂移。
+  Switch: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  SelectTrigger: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  SelectItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  Slider: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  DropdownMenuItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  DropdownMenuRadioItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  DropdownMenuCheckboxItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  DropdownMenuSubTrigger: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  ContextMenuItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  ContextMenuRadioItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  ContextMenuCheckboxItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  ContextMenuSubTrigger: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  CommandItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  MenubarItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  MenubarRadioItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  MenubarCheckboxItem: ['2xs', 'xs', 'sm', 'default', 'lg'],
+  MenubarSubTrigger: ['2xs', 'xs', 'sm', 'default', 'lg'],
   Card: ['sm', 'default'],
   AlertDialogContent: ['sm', 'default'],
   InputGroupButton: ['xs', 'sm', 'icon-xs', 'icon-sm'],
 }
 
-/** 组件能显示的档位：表里没登记就当作三档全支持。 */
+/** 组件能显示的档位：表里没登记就当作五档全支持。 */
 export function supportedSizes(name: string): readonly string[] {
   /*
    * 名字可能是 "Switch"、"Switch.Switch"、"DropdownMenu.Sub" 这几种写法：
@@ -47,7 +66,7 @@ export function supportedSizes(name: string): readonly string[] {
    * （2026-11-04 用户截图：最大尺寸只剩 4×4）。
    */
   const key = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : name
-  return SUPPORTED_SIZES[key] ?? ['sm', 'default', 'lg']
+  return SUPPORTED_SIZES[key] ?? COMPONENT_SIZE_CHOICES
 }
 
 /**

@@ -32,7 +32,7 @@ const html = computed(() => {
 
 <template>
   <div class="pmp-detail">
-    <Button variant="ghost" size="xs" type="button" class="pmp-detail-back" @click="emit('close')">
+    <Button variant="ghost" type="button" class="pmp-detail-back" @click="emit('close')">
       ← 返回插件列表
     </Button>
     <div v-if="meta" class="pmp-detail-meta">
@@ -68,7 +68,7 @@ const html = computed(() => {
   gap: 8px;
   padding: 24px 0;
   color: var(--ink-mute, #888);
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
 }
 .pmp-detail-error {
   color: var(--tone-err, #c44);
@@ -77,7 +77,7 @@ const html = computed(() => {
   /* 整页默认 user-select:none（app.css 桌面式口径），README 是内容文本要能复制（用户 2026-11-21） */
   user-select: text;
   -webkit-user-select: text;
-  font-size: 12.5px;
+  font-size: var(--plume-size-control-font, 0.875rem);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -91,19 +91,19 @@ const html = computed(() => {
   -webkit-user-select: text;
   align-self: flex-start;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--plume-control-radius, 8px);
   background: var(--thumb-soft, rgba(127, 127, 127, 0.15));
-  font-size: 11.5px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
 }
 .pmp-detail-plumedesc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--plume-size-control-font, 0.875rem);
   color: var(--ink, #374151);
 }
 .pmp-detail-readme :deep(h1),
 .pmp-detail-readme :deep(h2),
 .pmp-detail-readme :deep(h3) {
-  font-size: 14px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) + 2px);
   margin: 14px 0 8px;
 }
 .pmp-detail-readme :deep(p) {
@@ -147,7 +147,7 @@ const html = computed(() => {
 .pmp-detail-readme :deep(table) {
   border-collapse: collapse;
   margin: 10px 0;
-  font-size: 12px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
 }
 .pmp-detail-readme :deep(th),
 .pmp-detail-readme :deep(td) {
@@ -161,19 +161,19 @@ const html = computed(() => {
 .pmp-detail-readme :deep(code) {
   background: var(--thumb-soft, rgba(127, 127, 127, 0.15));
   padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 11.5px;
+  border-radius: calc(var(--plume-control-radius, 8px) * 0.7);
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
 }
 .pmp-detail-readme :deep(pre) {
   background: var(--thumb-soft, rgba(127, 127, 127, 0.12));
   padding: 10px;
-  border-radius: 8px;
+  border-radius: var(--plume-control-radius, 8px);
   overflow-x: auto;
   margin: 10px 0;
 }
 .pmp-detail-readme :deep(img) {
   max-width: 100%;
-  border-radius: 6px;
+  border-radius: var(--plume-control-radius, 8px);
 }
 .pmp-detail-readme :deep(blockquote) {
   margin: 8px 0;

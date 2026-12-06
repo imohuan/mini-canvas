@@ -19,6 +19,7 @@ import './settings.css'
 
 const Button = useUiComponent('Button')
 const Input = useUiComponent('Input')
+const Badge = useUiComponent('Badge')
 const Switch = useUiComponent('Switch')
 const ShadcnSettingsRow = useUiComponent('settingsRow')
 const ShadcnSettingsSection = useUiComponent('settingsSection')
@@ -148,23 +149,22 @@ async function restoreAll(): Promise<void> {
     <!-- ==================== 编辑一条规则（二级页） ==================== -->
     <template v-if="editing">
       <div class="ap-rule-detail-head">
-        <Button variant="ghost" size="xs" type="button" class="ap-rule-back" @click="backToList">
-          <ArrowLeft :size="14" aria-hidden="true" /> 返回规则列表
+        <Button variant="ghost" type="button" class="ap-rule-back" @click="backToList">
+          <ArrowLeft aria-hidden="true" /> 返回规则列表
         </Button>
         <span class="ap-rule-detail-actions">
           <Button
             v-if="defaultOf(editing)"
             variant="outline"
-            size="sm"
             type="button"
             :disabled="busy"
             aria-label="恢复这条规则的默认值"
             @click="restoreOne(editing)"
           >
-            <RotateCcw :size="13" aria-hidden="true" /> 恢复默认
+            <RotateCcw aria-hidden="true" /> 恢复默认
           </Button>
-          <Button type="button" size="sm" :disabled="busy || !editDirty" @click="saveEdit">
-            <Save :size="13" aria-hidden="true" /> 保存
+          <Button type="button" :disabled="busy || !editDirty" @click="saveEdit">
+            <Save aria-hidden="true" /> 保存
           </Button>
         </span>
       </div>
@@ -192,8 +192,8 @@ async function restoreAll(): Promise<void> {
     <template v-else>
       <div class="ap-rule-toolbar">
         <span class="ap-hint">{{ s.policy.rules.length }} 条规则 · 点「编辑」改模式与说明</span>
-        <Button variant="outline" size="sm" type="button" :disabled="busy" @click="restoreAll">
-          <RotateCcw :size="13" aria-hidden="true" /> 恢复默认
+        <Button variant="outline" type="button" :disabled="busy" @click="restoreAll">
+          <RotateCcw aria-hidden="true" /> 恢复默认
         </Button>
       </div>
 
@@ -215,7 +215,7 @@ async function restoreAll(): Promise<void> {
           <div class="ap-rule-main">
             <div class="ap-rule-title">
               <span class="ap-rule-pattern">{{ r.pattern }}</span>
-              <span v-if="defaultOf(r)" class="ap-rule-badge">出厂</span>
+              <Badge v-if="defaultOf(r)" variant="secondary">出厂</Badge>
             </div>
             <div class="ap-rule-desc">{{ r.label || (r.ask ? '命中即询问' : '直接放行') }}</div>
           </div>
@@ -225,16 +225,15 @@ async function restoreAll(): Promise<void> {
               :aria-label="'切换 ' + r.pattern + ' 是否需要审批'"
               @update:model-value="toggleRule(r)"
             />
-            <Button variant="outline" size="xs" type="button" :aria-label="'编辑规则 ' + r.pattern" @click="openEdit(r)">编辑</Button>
+            <Button variant="outline" type="button" :aria-label="'编辑规则 ' + r.pattern" @click="openEdit(r)">编辑</Button>
             <Button
               variant="destructive"
-              size="icon-sm"
               type="button"
               :aria-label="'删除规则 ' + r.pattern"
               :disabled="busy"
               @click="removeRule(r)"
             >
-              <Trash2 :size="13" aria-hidden="true" />
+              <Trash2 aria-hidden="true" /> 删除
             </Button>
           </div>
         </div>
@@ -245,15 +244,15 @@ async function restoreAll(): Promise<void> {
         <form class="ap-form-stack ap-rule-form" @submit.prevent="addRule">
           <div class="ap-form-actions">
             <Input v-model="draft" aria-label="匹配模式" placeholder="例如：mcp__{服务名}__*" />
-            <Button type="submit" size="sm" :disabled="busy || !draft.trim()">
-              <Plus :size="13" aria-hidden="true" /> 添加
+            <Button type="submit" :disabled="busy || !draft.trim()">
+              <Plus aria-hidden="true" /> 添加
             </Button>
           </div>
           <div class="ap-quick">
             <span class="ap-tag">快加：</span>
-            <Button variant="outline" size="xs" type="button" @click="quickAdd('mcp__smart__*', 'smart MCP 全部工具')">smart MCP</Button>
-            <Button variant="outline" size="xs" type="button" @click="quickAdd('exec_command', '执行命令')">执行命令</Button>
-            <Button variant="outline" size="xs" type="button" @click="quickAdd('write_file', '写文件')">写文件</Button>
+            <Button variant="outline" type="button" @click="quickAdd('mcp__smart__*', 'smart MCP 全部工具')">smart MCP</Button>
+            <Button variant="outline" type="button" @click="quickAdd('exec_command', '执行命令')">执行命令</Button>
+            <Button variant="outline" type="button" @click="quickAdd('write_file', '写文件')">写文件</Button>
           </div>
         </form>
       </ShadcnSettingsSection>
@@ -262,7 +261,7 @@ async function restoreAll(): Promise<void> {
 </template>
 
 <style scoped>
-.ap-rule-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ap-rule-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .ap-rule-form { padding: 10px 0; }
 .ap-form-actions { display: flex; align-items: center; gap: 8px; }
 .ap-form-actions :deep(input) { flex: 1; }
@@ -271,13 +270,12 @@ async function restoreAll(): Promise<void> {
 .ap-rule-row + .ap-rule-row { border-top: 1px solid var(--ui-line-faint, #eef0f4); }
 .ap-rule-main { flex: 1; min-width: 0; }
 .ap-rule-title { display: flex; align-items: center; gap: 6px; }
-.ap-rule-pattern { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-family: var(--font-mono, ui-monospace, monospace); color: var(--ui-ink, #18202b); }
-.ap-rule-badge { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--ui-hover, #f4f6f9); font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
-.ap-rule-desc { font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
+.ap-rule-pattern { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--plume-size-control-font, 0.875rem); font-family: var(--font-mono, ui-monospace, monospace); color: var(--ui-ink, #18202b); }
+.ap-rule-desc { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
 .ap-rule-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ap-rule-back { margin-left: -8px; padding-inline: 8px; color: var(--ui-ink-dim, #6b7280); }
 .ap-rule-detail-actions { display: flex; align-items: center; gap: 8px; }
-.ap-rule-detail-title { margin: 6px 0 0; font-size: 14px; font-weight: 700; color: var(--ui-ink, #18202b); }
+.ap-rule-detail-title { margin: 6px 0 0; font-size: calc(var(--plume-size-control-font, 0.875rem) + 2px); font-weight: 700; color: var(--ui-ink, #18202b); }
 .ap-input { width: 100%; }
 .ap-flush-card :deep(.shadcn-settings-section__body) { border: 0; background: transparent; padding: 0; overflow: visible; }
 </style>

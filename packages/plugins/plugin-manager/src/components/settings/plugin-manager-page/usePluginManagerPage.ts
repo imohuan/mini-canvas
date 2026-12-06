@@ -9,7 +9,7 @@ import { useCanvasContextOrRender } from '@plume-canvas/canvas-render'
 import type { FeedbackService } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/plugin-sdk'
 import { usePluginManager } from '../../../usePluginManager'
-import { baseOfCatalogUrl, type PluginRow } from '../../../pluginManagerService'
+import { baseOfCatalogUrl, resolveUpdateVersion, type PluginRow } from '../../../pluginManagerService'
 import { pluginPackageName, pluginShortName, pluginTitleOf } from '../../../pluginTitles'
 import type {
   PluginCardAction,
@@ -19,7 +19,7 @@ import type {
 } from '../pluginCardTypes'
 
 type Row = PluginRow
-export type TabId = 'market' | 'installed' | 'local'
+export type TabId = 'market' | 'installed' | 'updates' | 'local'
 
 /**
  * 当前是否在画布会话内。
@@ -50,7 +50,7 @@ export function usePluginManagerPage() {
     // 刷新 = 重拉清单 + 清市场缓存（否则用户以为刷新了市场列表其实没刷，2026-11-22 复核）
     clearMarketCache()
     void svc.refresh()
-    void loadMarket(true)
+    void loadMarket(true, true)
   }
 
   /** 带后台的插件必须先确认：后台代码以服务端权限运行。 */
@@ -177,13 +177,6 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
           variant: 'destructive',
           disabled: row.busy,
         })
-        actions.push({
-          key: 'reinstall:' + row.entry.id,
-          label: '重装',
-          variant: 'outline',
-          disabled: row.busy,
-          title: '卸载后按最新产物重新安装',
-        })
       }
 
       return {
@@ -238,7 +231,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         : [],
       footerNote: justUpdated.value.has(pluginPackageName(row.entry))
         ? '已更新到 v' + (justUpdatedVersion.value.get(pluginPackageName(row.entry)) ?? '')
-        : '随应用启动，不能卸载',
+        : undefined,
     })),
   )
 
@@ -252,6 +245,8 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   /** 并发更新的 busy 集合：每个包各自显示自己的加载态(用户实测:同时更新两个只显示后点的) */
   /** pkg → 正在进行的动作 key（npm-install:/npm-update:/npm-uninstall: + pkg）：卡片据此把对应按钮变加载态 */
   const npmBusyPkgs = ref(new Map<string, string>())
+  /** 「一键更新」正在进行：按钮进入加载态，避免重复点击。 */
+  const updatingAll = ref(false)
   /** 报告里标记 builtin 的包（有更新的那些） */
   const reportBuiltinPkgs = ref(new Set<string>())
   /** 自带插件集合（builtin 清单 + 报告标记）：即使从 NPM 装的也不给卸载按钮（用户口径 2026-11-23） */
@@ -312,6 +307,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     const out: PluginTab[] = [
       { id: 'local:market', label: '市场', sourceId: 'local', section: 'market' },
       { id: 'local:installed', label: '已装', sourceId: 'local', section: 'installed' },
+      { id: 'local:updates', label: '可更新', sourceId: 'local', section: 'updates' },
       { id: 'local:local', label: '本机', sourceId: 'local', section: 'local' },
     ]
     // 第三方源：每个源一个页签，展示该源的市场列表
@@ -345,6 +341,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     if (tab.sourceId !== s.activeSourceId) return -1
     if (tab.section === 'market') return marketCards.value.length
     if (tab.section === 'installed') return visibleInstalledCards.value.length
+    if (tab.section === 'updates') return visibleUpdatableCards.value.length
     return visibleLocalCards.value.length
   }
 
@@ -375,7 +372,10 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       const installedVersion = brokenRow ? undefined : recordVersion
       const busyAction = npmBusyPkgs.value.get(item.pkg)
       const busy = busyAction !== undefined
-      const update = npmUpdates.value[item.pkg]
+      const update = resolveUpdateVersion(installedVersion, [
+        item.version,
+        npmUpdates.value[item.pkg],
+      ])
       const actions: PluginCardAction[] = []
       if (!installedVersion) {
         actions.push({
@@ -440,7 +440,10 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       const hit = marketList.value.find((item) => item.pkg === entry.pkg)
       const busyAction = npmBusyPkgs.value.get(entry.pkg)
       const busy = busyAction !== undefined
-      const update = npmUpdates.value[entry.pkg]
+      const update = resolveUpdateVersion(entry.version, [
+        hit?.version,
+        npmUpdates.value[entry.pkg],
+      ])
       const actions: PluginCardAction[] = []
       // 自带插件不给卸载按钮（用户口径 2026-11-23）
       if (!builtinNpmPkgs.value.has(entry.pkg)) {
@@ -468,7 +471,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         versionDiff: update && entry.version !== update
           ? { from: 'v' + entry.version, to: 'v' + update }
           : undefined,
-        meta: 'v' + entry.version + ' · ' + entry.pkg,
+        meta: 'v' + entry.version,
         status: busy ? '处理中' : '已安装',
         tone: busy ? 'warn' : 'on',
         busy,
@@ -513,6 +516,9 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   const norm = (id: string): string =>
     id.replace(/^@[^/]+\//, '').replace(/^plume-canvas__/, '')
   const visibleInstalledCards = computed(() => filterCards(installedNpmCards.value))
+  /** 「可更新」页：只列已装且检测到新版本的插件。 */
+  const updatableCards = computed(() => installedNpmCards.value.filter((card) => card.versionDiff))
+  const visibleUpdatableCards = computed(() => filterCards(updatableCards.value))
   const visibleLocalCards = computed(() => {
     const npmIds = new Set(installedNpmCards.value.map((c) => norm(c.id)))
     const seen = new Set<string>()
@@ -579,7 +585,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     }
   }
 
-  async function fetchMarket(): Promise<void> {
+  async function fetchMarket(forceUpdateCheck = false): Promise<void> {
     npmSearching.value = true
     npmError.value = ''
     // 看门狗：market 接口在真实网络里可能长时间不返回（用户 2026-12-02 实测：
@@ -601,7 +607,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       }
       npmInstalled.value = await svc.listNpmInstalled()
       // 更新表与自带名单统一走 refreshUpdateState：优先服务端报告（启动/定时已算好），没有再全量比对
-      await refreshUpdateState()
+      await refreshUpdateState(forceUpdateCheck)
       writeMarketCache({
         marketList: marketList.value,
       })
@@ -614,13 +620,13 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
   }
 
   /** 进 tab / 刷新按钮走这里：有新鲜缓存直接用，过期才发请求。force = 无视缓存。 */
-  async function loadMarket(force = false): Promise<void> {
+  async function loadMarket(force = false, forceUpdateCheck = false): Promise<void> {
     // 已装清单与更新表**永远实时取**：它们是本地/服务端缓存接口，很便宜；
     // 而装/卸/更新之后旧缓存会让「可更新」判断和加载态全部失真（用户实测 2026-11-23）。
     const liveRefresh = async (): Promise<void> => {
       try {
         npmInstalled.value = await svc.listNpmInstalled()
-        await refreshUpdateState()
+        await refreshUpdateState(forceUpdateCheck)
       } catch (err) {
         // 失败保留旧值；但要让用户知道（notify + 日志，用户口径 2026-11-24）
         logError('插件源「' + (s.sources.find((x) => x.id === s.activeSourceId)?.name || s.activeSourceId) + '」数据刷新', err)
@@ -634,13 +640,13 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         return
       }
     }
-    await fetchMarket()
+    await fetchMarket(forceUpdateCheck)
   }
 
   async function onNpmSearch(): Promise<void> {
     const q = npmQuery.value.trim()
     if (!q) {
-      await loadMarket(true)
+      await loadMarket(true, true)
       return
     }
     npmSearching.value = true
@@ -650,7 +656,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
       npmInstalled.value = await svc.listNpmInstalled()
       // 搜索结果可能是另一次请求（或另一个源）来的：更新表与自带名单要跟着重取，
       // 否则「可更新」用的是上一批包的版本，列表会出现假的更新按钮。
-      await refreshUpdateState()
+      await refreshUpdateState(true)
       // 搜索结果也进缓存：下次进 tab 直接用（30 分钟内足够新鲜；更新表沿用当前值）
       writeMarketCache({
         marketList: marketList.value,
@@ -668,9 +674,10 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
    * 抽成一个函数是因为以前每处各写一遍，搜索结果、缓存路径都漏了其中一步，
    * 表现为「刚更新完还挂着更新按钮」「自带件出现卸载按钮」。
    */
-  async function refreshUpdateState(): Promise<void> {
+  async function refreshUpdateState(forceLive = false): Promise<void> {
     try {
-      const report = await svc.fetchUpdateReport()
+      // 用户主动搜索/刷新时必须实时比对，不能继续用服务端 30 分钟前的快照。
+      const report = forceLive ? null : await svc.fetchUpdateReport()
       npmUpdates.value = report ?? await svc.checkNpmUpdates()
       void svc.fetchBuiltinPkgs().then((set) => { reportBuiltinPkgs.value = set })
     } catch {
@@ -733,6 +740,45 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
 
     } finally {
       npmBusyPkgs.value.delete(pkg)
+    }
+  }
+
+  /** 一键更新「可更新」页里的全部插件：逐个更新，最后只刷新一次列表。 */
+  async function onUpdateAll(): Promise<void> {
+    if (updatingAll.value) return
+    const targets = visibleUpdatableCards.value.filter((card) => card.versionDiff)
+    if (!targets.length) return
+    updatingAll.value = true
+    npmError.value = ''
+    let updated = 0
+    let failed = 0
+    try {
+      for (const card of targets) {
+        const pkg = card.id
+        if (npmBusyPkgs.value.has(pkg)) continue
+        npmBusyPkgs.value.set(pkg, 'npm-update:' + pkg)
+        try {
+          const r = await svc.updateFromNpm(pkg)
+          if (r.updated) {
+            justUpdatedVersion.value.set(pkg, r.to ?? '')
+            delete npmUpdates.value[pkg]
+            updated += 1
+          }
+        } catch (err) {
+          failed += 1
+          npmError.value = err instanceof Error ? err.message : String(err)
+          logError(pkg, err)
+        } finally {
+          npmBusyPkgs.value.delete(pkg)
+        }
+      }
+      npmInstalled.value = await svc.listNpmInstalled()
+      clearMarketCache()
+      await loadMarket(true)
+      if (updated) notify?.success('已更新 ' + updated + ' 个插件')
+      if (failed) notify?.error(failed + ' 个插件更新失败')
+    } finally {
+      updatingAll.value = false
     }
   }
 
@@ -839,6 +885,9 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     npmError,
     marketCards,
     visibleInstalledCards,
+    visibleUpdatableCards,
+    updatingAll,
+    onUpdateAll,
     visibleLocalCards,
     onCardAction,
     openDetail: svc.openDetail,

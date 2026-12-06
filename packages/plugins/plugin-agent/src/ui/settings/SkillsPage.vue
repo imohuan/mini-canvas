@@ -15,6 +15,7 @@ import './settings.css'
 
 const Button = useUiComponent('Button')
 const Input = useUiComponent('Input')
+const Badge = useUiComponent('Badge')
 const ShadcnSettingsRow = useUiComponent('settingsRow')
 const ShadcnSettingsSection = useUiComponent('settingsSection')
 
@@ -166,9 +167,9 @@ function timeText(ms: number | null | undefined): string {
         label="清单来源"
         :description="s.skillRegistry?.url ? s.skillRegistry.url : '未配置远程清单，只用内置技能'"
       >
-        <span class="ap-tag">{{ s.skillRegistry?.count ?? 0 }} 条</span>
-        <span class="ap-tag">{{ s.skillRegistry?.fromCache ? '使用缓存' : '已是最新' }}</span>
-        <span class="ap-tag">{{ timeText(s.skillRegistry?.checkedAt) }}</span>
+        <Badge variant="secondary">{{ s.skillRegistry?.count ?? 0 }} 条</Badge>
+        <Badge variant="secondary">{{ s.skillRegistry?.fromCache ? '使用缓存' : '已是最新' }}</Badge>
+        <Badge variant="outline">{{ timeText(s.skillRegistry?.checkedAt) }}</Badge>
       </ShadcnSettingsRow>
       <div class="ap-registry-form">
         <Input
@@ -176,10 +177,10 @@ function timeText(ms: number | null | undefined): string {
           aria-label="技能清单地址"
           placeholder="https://example.com/skills-registry.json"
         />
-        <Button variant="outline" size="sm" type="button" :disabled="busy" @click="saveRegistryUrl">
+        <Button variant="outline" type="button" :disabled="busy" @click="saveRegistryUrl">
           保存并刷新
         </Button>
-        <Button variant="outline" size="sm" type="button" :disabled="busy" @click="refreshRegistry">
+        <Button variant="outline" type="button" :disabled="busy" @click="refreshRegistry">
           刷新
         </Button>
       </div>
@@ -208,7 +209,6 @@ function timeText(ms: number | null | undefined): string {
       >
         <Button
           variant="outline"
-          size="sm"
           type="button"
           :disabled="busy"
           :aria-label="'重跑启动任务 ' + t.id"
@@ -218,7 +218,6 @@ function timeText(ms: number | null | undefined): string {
         </Button>
         <Button
           variant="destructive"
-          size="sm"
           type="button"
           :disabled="busy"
           :aria-label="'删除启动任务 ' + t.id"
@@ -242,11 +241,10 @@ function timeText(ms: number | null | undefined): string {
           (k.error ? ' · 失败：' + k.error : '')
         "
       >
-        <span v-if="k.state === 'ready'" class="ap-tag">已装{{ k.source ? ' · ' + k.source : '' }}</span>
+        <Badge v-if="k.state === 'ready'" variant="secondary">已装{{ k.source ? ' · ' + k.source : '' }}</Badge>
         <Button
           v-else
           variant="outline"
-          size="sm"
           type="button"
           :disabled="busy"
           :aria-label="'安装技能 ' + k.key"
@@ -269,13 +267,13 @@ function timeText(ms: number | null | undefined): string {
         :label="r.actionTitle"
         :description="r.providerTitle + ' · ' + r.actionId"
       >
-        <span
+        <Badge
           v-for="x in r.refs"
           :key="(x.key || 'ref') + JSON.stringify(x.ref)"
-          class="ap-tag"
+          variant="outline"
         >
           {{ x.key || '外部引用' }}{{ x.installed ? ' ✓' : '' }}
-        </span>
+        </Badge>
       </ShadcnSettingsRow>
       <p v-if="!s.skillRefs.length" class="ap-empty">还没有模型引用技能</p>
     </ShadcnSettingsSection>
@@ -287,8 +285,8 @@ function timeText(ms: number | null | undefined): string {
         :label="k.name"
         :description="(k.sharedDir ? '共享库：' + k.sharedDir + ' · ' : '') + (k.description || '（无描述）')"
       >
-        <Button variant="destructive" size="sm" type="button" :aria-label="'卸载 ' + k.name" @click="agent.removeSkill(k.name)">
-          <Trash2 :size="13" aria-hidden="true" /> 卸载
+        <Button variant="destructive" type="button" :aria-label="'卸载 ' + k.name" @click="agent.removeSkill(k.name)">
+          <Trash2 aria-hidden="true" /> 卸载
         </Button>
       </ShadcnSettingsRow>
       <p v-if="!s.skills.length" class="ap-empty">还没有安装技能</p>
@@ -305,13 +303,12 @@ function timeText(ms: number | null | undefined): string {
         :label="k.name"
         :description="k.description || '（无描述）'"
       >
-        <span v-if="s.skills.some((x) => x.name === k.name)" class="ap-tag">已挂载</span>
-        <Button v-else variant="outline" size="sm" type="button" :disabled="busy" :aria-label="'挂到当前 Agent: ' + k.name" @click="linkSkill(k.name)">
+        <Badge v-if="s.skills.some((x) => x.name === k.name)" variant="secondary">已挂载</Badge>
+        <Button v-else variant="outline" type="button" :disabled="busy" :aria-label="'挂到当前 Agent: ' + k.name" @click="linkSkill(k.name)">
           挂到当前 Agent
         </Button>
         <Button
           variant="destructive"
-          size="sm"
           type="button"
           :disabled="busy"
           :aria-label="'删除共享技能 ' + k.name"
@@ -330,8 +327,8 @@ function timeText(ms: number | null | undefined): string {
         :label="c.name"
         :description="c.description || '（无描述）'"
       >
-        <span v-if="c.installed" class="ap-tag">已安装</span>
-        <Button v-else variant="outline" size="sm" type="button" :aria-label="'导入 ' + c.name" @click="agent.importSkill(c.dir)">
+        <Badge v-if="c.installed" variant="secondary">已安装</Badge>
+        <Button v-else variant="outline" type="button" :aria-label="'导入 ' + c.name" @click="agent.importSkill(c.dir)">
           导入
         </Button>
       </ShadcnSettingsRow>
@@ -346,8 +343,8 @@ function timeText(ms: number | null | undefined): string {
           placeholder="{技能来源目录}/<技能名>"
         />
         <div class="ap-form-actions">
-          <Button type="submit" size="sm" :disabled="busy || !dir.trim()">
-            <Upload :size="13" aria-hidden="true" /> {{ busy ? '导入中…' : '导入' }}
+          <Button type="submit" :disabled="busy || !dir.trim()">
+            <Upload aria-hidden="true" /> {{ busy ? '导入中…' : '导入' }}
           </Button>
           <span class="ap-hint">填技能目录在来源目录下的绝对路径</span>
         </div>

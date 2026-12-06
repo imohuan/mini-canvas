@@ -42,6 +42,28 @@ const selectEntry: SettingEntry = {
   value: 'a',
 }
 
+const stringEntry: SettingEntry = {
+  group: '上游',
+  key: 'demoInput',
+  schema: {
+    type: 'text',
+    default: '',
+    label: '演示输入框',
+  },
+  value: '',
+}
+
+const colorEntry: SettingEntry = {
+  group: '外观/品牌',
+  key: 'demoColor',
+  schema: {
+    type: 'color',
+    default: '#000000',
+    label: '演示颜色',
+  },
+  value: '#000000',
+}
+
 let app: App | undefined
 
 beforeEach(() => {
@@ -84,6 +106,14 @@ describe('设置面板控件跟「尺寸」档位走', () => {
     componentConfig.size = 'sm'
     await nextTick()
     expect(triggerOf()!.getAttribute('data-size')).toBe('sm')
+
+    componentConfig.size = 'xs'
+    await nextTick()
+    expect(triggerOf()!.getAttribute('data-size')).toBe('xs')
+
+    componentConfig.size = '2xs'
+    await nextTick()
+    expect(triggerOf()!.getAttribute('data-size')).toBe('2xs')
   })
 
   /**
@@ -94,7 +124,7 @@ describe('设置面板控件跟「尺寸」档位走', () => {
    * `getComputedStyle(row).minHeight` 恒为空。所以一段量**真实运行**的写入，
    * 一段量**组件样式确实引用这个变量**；中间那层继承是浏览器标准行为。
    */
-  it('尺寸档把行高变量写进根节点（小 < 标准 < 大）', async () => {
+  it('尺寸档把行高变量写进根节点（极小 < 小 < 中 < 大 < 超大）', async () => {
     const { applyThemeBridge } = await import('../../../theme/themeBridge')
     const rowVar = (): number => {
       const value = document.documentElement.style.getPropertyValue('--plume-size-control-h').trim()
@@ -103,15 +133,21 @@ describe('设置面板控件跟「尺寸」档位走', () => {
       return Number(rem![1]) * 16
     }
 
-    applyThemeBridge({ radius: 'inherit', font: 'inherit', heading: 'inherit', size: 'sm' })
+    applyThemeBridge({ radius: 8, font: 'inherit', heading: 'inherit', size: '2xs' })
+    const tiny = rowVar()
+    applyThemeBridge({ radius: 8, font: 'inherit', heading: 'inherit', size: 'xs' })
     const small = rowVar()
-    applyThemeBridge({ radius: 'inherit', font: 'inherit', heading: 'inherit', size: 'default' })
-    const normal = rowVar()
-    applyThemeBridge({ radius: 'inherit', font: 'inherit', heading: 'inherit', size: 'lg' })
+    applyThemeBridge({ radius: 8, font: 'inherit', heading: 'inherit', size: 'sm' })
+    const medium = rowVar()
+    applyThemeBridge({ radius: 8, font: 'inherit', heading: 'inherit', size: 'default' })
     const large = rowVar()
+    applyThemeBridge({ radius: 8, font: 'inherit', heading: 'inherit', size: 'lg' })
+    const huge = rowVar()
 
-    expect(small, '小档没有比标准档矮').toBeLessThan(normal)
-    expect(large, '大档没有比标准档高').toBeGreaterThan(normal)
+    expect(tiny, '极小档没有比小档矮').toBeLessThan(small)
+    expect(small, '小档没有比中档矮').toBeLessThan(medium)
+    expect(medium, '中档没有比大档矮').toBeLessThan(large)
+    expect(large, '大档没有比超大档矮').toBeLessThan(huge)
   })
 
   it('设置行真的读这个变量，且行元素真的渲染出来', async () => {
@@ -132,5 +168,90 @@ describe('设置面板控件跟「尺寸」档位走', () => {
     expect(rule).toContain('min-height')
     expect(rule).toContain('--plume-size-control-h')
     expect(rule, '行高不该写死像素').not.toMatch(/min-height:\s*\d+px/)
+  })
+
+  it('文本输入框的 height / padding 不会被类名样式覆盖，仍按五档变化', async () => {
+    const host = mount(() => h(SettingsSchemaField, {
+      group: stringEntry.group,
+      fieldKey: stringEntry.key,
+      settings: settingsWith(stringEntry),
+    }))
+    await nextTick()
+
+    const inputOf = (): Element | null => host.querySelector('[data-slot="input"]')
+    expect(inputOf(), '设置里的文本输入框没有渲染出来').toBeTruthy()
+    expect(inputOf()!.getAttribute('data-size')).toBe('default')
+
+    componentConfig.size = 'lg'
+    await nextTick()
+    expect(inputOf()!.getAttribute('data-size')).toBe('lg')
+
+    componentConfig.size = '2xs'
+    await nextTick()
+    expect(inputOf()!.getAttribute('data-size')).toBe('2xs')
+
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const source = readFileSync(
+      join(process.cwd(), 'src/components/settings/SettingsSchemaField.vue'),
+      'utf8',
+    )
+
+    const inputRule = /\.sf-input\s*\{([^}]*)\}/s.exec(source)?.[1] ?? ''
+    expect(inputRule, '文本输入框样式块没找到').toBeTruthy()
+    expect(inputRule, '类名 height 会盖掉 Input 的五档高度').not.toMatch(/\bheight\s*:/)
+
+    const numberInputRule = /\.sf-number-input\s*\{([^}]*)\}/s.exec(source)?.[1] ?? ''
+    expect(numberInputRule, '数字输入框样式块没找到').toBeTruthy()
+    expect(numberInputRule, '固定 padding 会盖掉数字框五档留白').not.toMatch(/\bpadding\s*:/)
+
+    const colorTriggerRule = /\.sf-color-trigger\s*\{([^}]*)\}/s.exec(source)?.[1] ?? ''
+    expect(colorTriggerRule, '颜色触发器样式块没找到').toBeTruthy()
+    expect(colorTriggerRule).toContain('height: var(--plume-size-control-h')
+    expect(colorTriggerRule, '颜色触发器不该比同一行控件矮').not.toMatch(/control-h[^;]*-/)
+  })
+
+  it('颜色字段能真实渲染，色块与触发器都按控件高度和统一圆角走', async () => {
+    const host = mount(() => h(SettingsSchemaField, {
+      group: colorEntry.group,
+      fieldKey: colorEntry.key,
+      settings: settingsWith(colorEntry),
+    }))
+    await nextTick()
+
+    const trigger = host.querySelector('.sf-color-trigger')
+    const swatch = host.querySelector('.sf-color-swatch')
+    expect(trigger, '颜色字段没有渲染出触发器').toBeTruthy()
+    expect(swatch, '颜色字段没有渲染出色块').toBeTruthy()
+    expect(trigger!.textContent).toContain('#000000')
+
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const source = readFileSync(
+      join(process.cwd(), 'src/components/settings/SettingsSchemaField.vue'),
+      'utf8',
+    )
+    const triggerRule = /\.sf-color-trigger\s*\{([^}]*)\}/s.exec(source)?.[1] ?? ''
+    const swatchRule = /\.sf-color-swatch\s*\{([^}]*)\}/s.exec(source)?.[1] ?? ''
+
+    expect(triggerRule).toContain('border-radius: var(--plume-control-radius')
+    expect(swatchRule).toContain('var(--plume-size-control-h')
+    expect(swatchRule).toContain('var(--plume-control-radius')
+  })
+
+  it('字体下拉的两行选项保留上下内边距，不被固定菜单高度压扁', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const source = readFileSync(
+      join(process.cwd(), 'src/components/settings/ThemeFontField.vue'),
+      'utf8',
+    )
+    const items = [...source.matchAll(/<DropdownMenuItem\b[^>]*>/g)].map((match) => match[0])
+
+    expect(items, '字体下拉应同时覆盖「跟随」和普通字体项').toHaveLength(2)
+    for (const item of items) {
+      expect(item, '固定 h-* 会把两行内容挤在一起').toContain('h-auto')
+      expect(item, '两行字体项需要明确的上下 padding').toMatch(/\bpy-[1-9]/)
+    }
   })
 })

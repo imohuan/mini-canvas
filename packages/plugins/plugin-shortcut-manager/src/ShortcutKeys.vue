@@ -9,8 +9,6 @@ const props = defineProps<{
   idPrefix?: string
   /** 自定义外层类名，便于父级场景微调布局（缺省 'shortcut-keys'，与菜单视觉一致） */
   wrapperClass?: string
-  /** 渲染尺寸：'sm'（紧凑，用于行/录制按钮内） / 'md'（默认） */
-  size?: 'sm' | 'md'
   /** keys 为空时显示的内容；为空则渲染一个空的 wrapper（用于行布局占位） */
   placeholder?: string
 }>()
@@ -39,7 +37,7 @@ function uid(idx: number) {
 </script>
 
 <template>
-  <span :class="[wrapperClass ?? 'shortcut-keys', size === 'sm' ? 'is-sm' : '']">
+  <span :class="wrapperClass ?? 'shortcut-keys'">
     <template v-if="displayParts.length > 0">
       <template v-for="(part, pIdx) in displayParts" :key="uid(pIdx)">
         <span class="kbd-chip font-mono">{{ part }}</span>
@@ -65,37 +63,23 @@ function uid(idx: number) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
+  min-width: calc(var(--plume-size-control-h, 2.25rem) * 0.6);
+  height: calc(var(--plume-size-control-h, 2.25rem) - 4px);
   padding: 0 6px;
   border: 1px solid var(--ui-line, rgba(0, 0, 0, 0.08));
   border-bottom-width: 2px;
-  border-radius: 6px;
+  border-radius: var(--plume-control-radius, 6px);
   background: var(--ui-panel, #ffffff);
   color: var(--ui-ink, #374151);
-  font-size: 11px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px);
   font-weight: 700;
   line-height: 1;
 }
 
 .kbd-plus {
   color: var(--ui-ink-mute, #9ca3af);
-  font-size: 10px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
   font-weight: 700;
-}
-
-/* sm 尺寸：用于行内或录制按钮中，与父按钮字号协调 */
-.is-sm .kbd-chip {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: 10px;
-  border-radius: 5px;
-  border-bottom-width: 2px;
-}
-
-.is-sm .kbd-plus {
-  font-size: 9px;
 }
 
 .kbd-chip-placeholder {

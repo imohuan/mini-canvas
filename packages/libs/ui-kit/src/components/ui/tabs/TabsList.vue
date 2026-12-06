@@ -11,8 +11,8 @@ import { tabsListVariants } from '.'
 const props = withDefaults(defineProps<TabsListProps & {
   class?: HTMLAttributes['class']
   variant?: TabsListVariants['variant']
-  /** 高度档位：与 Button / Input 同一套三档，由注册薄层注入全局尺寸 */
-  size?: 'sm' | 'default' | 'lg'
+  /** 高度档位：与 Button / Input 同一套五档，由注册薄层注入全局尺寸 */
+  size?: '2xs' | 'xs' | 'sm' | 'default' | 'lg'
   /**
    * 选中项底下那条「胶囊」是否滑动过去。
    * 默认开：切换页签时用一个 absolute 的圆角底板从旧位置滑到新位置，
@@ -193,7 +193,8 @@ function onListClick(): void {
   top: 0;
   left: 0;
   /* 宽、高、位置全部由脚本按选中项的真实矩形写入（含列表内边距），这里不写死任何尺寸 */
-  border-radius: 9999px;
+  /* 选中底板与页签本体吃同一档圆角，顶部改圆角时不会只剩外框在变 */
+  border-radius: var(--plume-control-radius, 8px);
   /*
    * 三档回退，越靠前越贴近 shadcn 默认：
    * 1. --ui-tab-capsule：宿主想单独指定时用；

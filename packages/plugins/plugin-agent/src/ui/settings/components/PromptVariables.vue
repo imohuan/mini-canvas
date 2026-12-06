@@ -75,7 +75,6 @@ function titleOf(p: ContextPlaceholderView): string {
             v-for="p in own"
             :key="p.token"
             variant="outline"
-            size="xs"
             type="button"
             class="pv-chip"
             :title="titleOf(p)"
@@ -92,7 +91,6 @@ function titleOf(p: ContextPlaceholderView): string {
             v-for="p in harness"
             :key="p.token"
             variant="outline"
-            size="xs"
             type="button"
             class="pv-chip"
             :title="titleOf(p)"
@@ -109,17 +107,17 @@ function titleOf(p: ContextPlaceholderView): string {
 
 <style scoped>
 /* 三种提示词共用这一块：内边距、描边、字号都只在这里调一次 */
-.pv { display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; border: 1px solid var(--ui-line-soft, #eef0f4); border-radius: var(--radius-control, 8px); background: var(--ui-panel, #fff); }
+.pv { display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; border: 1px solid var(--ui-line-soft, #eef0f4); border-radius: var(--plume-control-radius, var(--radius-control, 8px)); background: var(--ui-panel, #fff); }
 .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .pv-head-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.pv-title { font-size: 11px; font-weight: 600; color: var(--ui-ink, #18202b); }
-.pv-count { font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
-.pv-search { width: 140px; height: 26px; flex: none; font-size: 11px; }
-.pv-hint { margin: 0; font-size: 10px; line-height: 1.5; color: var(--ui-ink-dim, #6b7280); }
-.pv-empty { margin: 0; padding: 4px 0; font-size: 11px; color: var(--ui-ink-mute, #8c95a3); }
+.pv-title { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); font-weight: 600; color: var(--ui-ink, #18202b); }
+.pv-count { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-dim, #6b7280); }
+.pv-search { width: max-content; min-width: 10rem; max-width: 100%; flex: 0 1 12rem; }
+.pv-hint { margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); line-height: 1.5; color: var(--ui-ink-dim, #6b7280); }
+.pv-empty { margin: 0; padding: 4px 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-mute, #8c95a3); }
 .pv-group { display: flex; flex-direction: column; gap: 5px; }
-.pv-group-title { font-size: 10px; letter-spacing: 0.02em; color: var(--ui-ink-dim, #6b7280); }
+.pv-group-title { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); letter-spacing: 0.02em; color: var(--ui-ink-dim, #6b7280); }
 .pv-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.pv-chip { height: 22px; padding: 0 8px; font-family: var(--font-mono, ui-monospace, monospace); }
-.pv-chip code { font-size: 10px; }
+.pv-chip { font-family: var(--font-mono, ui-monospace, monospace); }
+.pv-chip code { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); }
 </style>

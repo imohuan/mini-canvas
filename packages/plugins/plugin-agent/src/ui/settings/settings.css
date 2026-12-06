@@ -8,15 +8,15 @@
  */
 .ap { display: flex; flex-direction: column; gap: 14px; flex: none; }
 
-.ap-count { font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
+.ap-count { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-dim, #6b7280); }
 
 .ap-input { width: 100%; }
-.ap-hint { font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
+.ap-hint { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
 
 /* —— 状态 —— */
-.ap-empty { padding: 16px 12px; text-align: center; font-size: 12px; color: var(--ui-ink-dim, #6b7280); }
-.ap-error { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: 8px; font-size: 12px; color: var(--ui-danger, #ef4444); }
-.ap-tag { font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
+.ap-empty { padding: 16px 12px; text-align: center; font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-ink-dim, #6b7280); }
+.ap-error { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: var(--plume-control-radius, 8px); font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-danger, #ef4444); }
+.ap-tag { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
 .ap-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 /* —— 模型选择器（tag 池）——
@@ -26,39 +26,25 @@
 .ap-picker { display: flex; flex-direction: column; gap: 8px; }
 .ap-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ap-tagpool {
+  max-height: 220px;
+  width: 100%;
+  border: 1px solid var(--ui-line, #e2e5ea);
+  border-radius: var(--plume-control-radius, 8px);
+  background: var(--ui-panel-soft, #fff);
+}
+.ap-tagpool [data-slot='scroll-area-viewport'] {
+  max-height: 220px;
+}
+.ap-tagpool-inner {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-height: 220px;
-  overflow-y: auto;
   padding: 8px;
-  border: 1px solid var(--ui-line, #e2e5ea);
-  border-radius: 8px;
-  background: var(--ui-panel-soft, #fff);
 }
 .ap-tagchip {
   max-width: 100%;
-  height: 24px;
-  padding: 0 9px;
-  border: 1px solid var(--ui-line, #e2e5ea);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ui-ink-dim, #6b7280);
-  font-size: 11px;
-  line-height: 22px;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-.ap-tagchip:hover { border-color: var(--ui-ink-mute, #8c95a3); color: var(--ui-ink, #18202b); }
-/* 选中态：强调色描边 + 淡底（与全站「青 = 选中/激活」一致） */
-.ap-tagchip.is-on {
-  border-color: var(--ui-accent, #0891b2);
-  background: var(--ui-accent-soft, rgb(8 145 178 / 0.12));
-  color: var(--ui-accent-hover, #0e7490);
-  font-weight: 600;
 }
 
 /* —— MCP「检查连接」的结果区 —— */
@@ -66,16 +52,16 @@
 .ap-probe .ap-hint.is-bad { color: var(--ui-danger, #ef4444); }
 .ap-probe .is-bad { color: var(--ui-danger, #ef4444); }
 .ap-toolgroup { display: flex; flex-direction: column; gap: 4px; }
-.ap-toolgroup-name { font-size: 11px; color: var(--ui-ink, #18202b); }
+.ap-toolgroup-name { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink, #18202b); }
 /* 工具名也是 tag：只读展示（复用选择器那套观感，但不给 hover/指针，免得像能点） */
-.ap-toolgroup .ap-tagpool { max-height: 160px; }
-.ap-toolgroup .ap-tagchip { cursor: default; }
+.ap-toolgroup .ap-tagpool,
+.ap-toolgroup .ap-tagpool [data-slot='scroll-area-viewport'] { max-height: 160px; }
 
 /* —— shadcn 组件库接入后的排版补充 ——
    控件本体（输入/开关/下拉/按钮/卡片）一律由组件库画，这里只留间距与文字层级。 */
 .ap .shadcn-settings-row { padding: 10px 0; }
-.ap .shadcn-settings-row__label { font-size: 12px; }
-.ap .shadcn-settings-row__desc { font-size: 11px; }
+.ap .shadcn-settings-row__label { font-size: var(--plume-size-control-font, 0.875rem); }
+.ap .shadcn-settings-row__desc { font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); }
 .ap .ap-form-stack { display: flex; flex-direction: column; gap: 8px; }
 
 /* —— 二级页的保存条 ——

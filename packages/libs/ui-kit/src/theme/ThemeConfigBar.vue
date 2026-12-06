@@ -25,11 +25,11 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
   RadioGroup,
+  Slider,
 } from '../previewKit'
 import { BASE_COLORS, THEME_COLORS, previewColor, type BaseColor, type ThemeColor } from './colors'
-import { RADIUS_OPTIONS } from './fonts'
+import { RADIUS_PX_MAX, RADIUS_PX_MIN } from './fonts'
 import FontSelect from './FontSelect.vue'
-import RadiusPreview from './RadiusPreview.vue'
 import { COMPONENT_SIZE_CHOICES } from '../componentConfig'
 import type { PreviewThemeConfig } from './useThemePreview'
 
@@ -40,8 +40,6 @@ interface Option {
   value: string
   label: string
   swatch?: string
-  /** 圆角单选上的短标签（括号里的数值放进 title，胶囊里放不下） */
-  short?: string
   /** 尺寸单选里示意高度（px） */
   blockHeight?: number
 }
@@ -70,37 +68,22 @@ const themeOptions = computed<Option[]>(() =>
   })),
 )
 
-const radiusOptions = computed<Option[]>(() =>
-  RADIUS_OPTIONS
-    .map((r) => ({
-      value: r.id,
-      label: r.label,
-      // 标签直接用「无 / 极小 / 小 / 中 / 大 / 特大」，不再出现“默认”
-      short: r.label.split('（')[0],
-    })),
-)
-
 const sizeOptions = computed<Option[]>(() =>
   COMPONENT_SIZE_CHOICES.map((size) => ({
     value: size,
-    label: size === 'sm' ? '小' : size === 'lg' ? '大' : '标准',
-    // 20×20 框内可显示 4~14px：三档互相差 4px，缩略图能看出层次又不撑高
-    blockHeight: size === 'sm' ? 6 : size === 'lg' ? 14 : 10,
+    label:
+      size === '2xs' ? '极小'
+        : size === 'xs' ? '小'
+          : size === 'sm' ? '中'
+            : size === 'lg' ? '超大' : '大',
+    // 20×20 框内可显示 4~16px：五档按真实高度等比例缩小
+    blockHeight:
+      size === '2xs' ? 4
+        : size === 'xs' ? 7
+          : size === 'sm' ? 10
+            : size === 'lg' ? 16 : 13,
   })),
 )
-
-/**
- * 圆角档位 id → 真实像素值。
- *
- * 通过档位表换算（不是把 id 当 rem 解析）；认不出的 id 一律当 0。
- * 预览改成 SVG 弧线后（见 RadiusPreview.vue），这里只需要给数值。
- * 认不出的值（旧档位残留）一律当 0。
- */
-function radiusPx(id: string): number {
-  const option = RADIUS_OPTIONS.find((r) => r.id === id)
-  const match = /^([\d.]+)rem$/.exec(option?.value ?? '')
-  return match ? Number(match[1]) * 16 : 0
-}
 
 /**
  * 两组单选共用的胶囊样式。
@@ -121,7 +104,7 @@ function radiusPx(id: string): number {
  * 单选选项就是一个 Button，size 走组件配置，与页面其它控件同步变化。
  */
 const CHOICE_CHIP =
-  'w-auto cursor-pointer justify-start gap-1.5 rounded-lg px-1.5 text-xs transition-colors hover:bg-muted/60'
+  'w-auto cursor-pointer justify-start gap-1.5 rounded-lg px-1.5 text-sm transition-colors hover:bg-muted/60'
 
 /**
  * 选中 / 未选中的配色（两组一致）。
@@ -151,6 +134,16 @@ function swatchOf(options: Option[], value: string): string | undefined {
  */
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : String(value ?? '')
+}
+
+/** 滑块回调可能是单值或数组；统一收成数字，再交给配置。 */
+function onRadiusSlide(value: number | number[] | undefined): void {
+  const next = Array.isArray(value) ? value[0] : value
+  if (typeof next === 'number' && Number.isFinite(next)) patch({ radius: next })
+}
+
+function onRadiusInput(value: number | undefined): void {
+  if (typeof value === 'number' && Number.isFinite(value)) patch({ radius: value })
 }
 </script>
 
@@ -247,50 +240,38 @@ function asText(value: unknown): string {
       </div>
 
       <!--
-        形状 / 尺寸：两组单选各占半行（sm:col-span-2）。
-        只给一格宽度时，尺寸组三项放不下会折成两行，和旁边的圆角组一高一矮
-        —— 用户读成「两个单选尺寸差这么多」。占同样宽度后两行高度与排版都一致。
+        圆角：用户口径 2026-12-05 —— 不要固定档位，改成 0–24px 滑块；
+        旁边的数字框用于输入精确像素值。滑块和真实设置页用的是同一个范围。
       -->
       <div class="grid gap-1.5 sm:col-span-2">
         <Label class="text-xs">圆角 Radius</Label>
-        <!--
-          圆角是「一眼能对比」的选项，用独立单选铺开比塞进下拉更好选。
-          每一档左边画一个圆角方块，直接看出它有多圆。
-        -->
-        <RadioGroup
-          :model-value="config.radius"
-          class="flex flex-wrap gap-1"
-          @update:model-value="(v: unknown) => patch({ radius: asText(v) })"
-        >
-          <Button
-            v-for="o in radiusOptions"
-            :key="o.value"
-            :title="o.label"
-            type="button"
-            variant="ghost"
-            :class="[CHOICE_CHIP, chipClass(config.radius === o.value)]"
-            @click="patch({ radius: o.value })"
+        <div class="flex items-center gap-2">
+          <Slider
+            class="min-w-0 flex-1"
+            :model-value="[config.radius]"
+            :min="RADIUS_PX_MIN"
+            :max="RADIUS_PX_MAX"
+            :step="1"
+            aria-label="圆角像素"
+            @update:model-value="onRadiusSlide"
+          />
+          <NumberField
+            class="w-[104px] flex-none"
+            :model-value="config.radius"
+            :min="RADIUS_PX_MIN"
+            :max="RADIUS_PX_MAX"
+            :step="1"
+            :format-options="{ useGrouping: false }"
+            @update:model-value="onRadiusInput"
           >
-            <span
-              class="size-2.5 flex-none rounded-full"
-              :class="config.radius === o.value ? 'bg-primary ring-2 ring-primary/30' : 'ring-1 ring-foreground/40'"
-              aria-hidden="true"
-            />
-            <!--
-              20×20 的固定框：里面用 SVG 画「直线→圆弧→直线」的转角，
-              和真实圆角的过渡一致（参考用户给的 SVG path 方案）。
-              框本身尺寸不变，所以每格高度仍然一致。
-            -->
-            <span
-              class="flex size-5 flex-none items-center justify-center text-current"
-              aria-hidden="true"
-            >
-              <!-- 26px 框 + 2px 线：12px 的弧才看得出弯 -->
-              <RadiusPreview :radius="radiusPx(o.value)" :box="28" class="size-[26px]" />
-            </span>
-            <span>{{ o.short }}</span>
-          </Button>
-        </RadioGroup>
+            <NumberFieldContent>
+              <NumberFieldDecrement />
+              <NumberFieldInput aria-label="圆角像素值" />
+              <NumberFieldIncrement />
+            </NumberFieldContent>
+          </NumberField>
+          <span class="flex-none text-[11px] text-muted-foreground">px</span>
+        </div>
       </div>
 
       <div class="grid gap-1.5 sm:col-span-2">

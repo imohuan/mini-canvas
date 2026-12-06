@@ -2,7 +2,7 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from 'cn'
 import { NumberFieldInput } from 'reka-ui'
-import { numberFieldInputVariants } from '.'
+import { numberFieldInputVariants, type NumberFieldSize } from '.'
 
 /**
  * 与 Button 同一套写法：自己声明 size，由注册薄层注入全局档位。
@@ -13,7 +13,7 @@ import { numberFieldInputVariants } from '.'
 const props = withDefaults(
   defineProps<{
     class?: HTMLAttributes['class']
-    size?: 'sm' | 'default' | 'lg'
+    size?: NumberFieldSize
   }>(),
   { size: 'default' },
 )
@@ -24,7 +24,7 @@ const props = withDefaults(
     data-slot="input"
     :data-size="props.size"
     :class="cn(
-      'bg-input/50 border-transparent focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-3xl border px-3 py-1 transition-[color,box-shadow,background-color] file:h-7 file:text-sm file:font-medium focus-visible:ring-3 aria-invalid:ring-3 w-full min-w-0 text-center outline-none placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+      'bg-input/50 border-transparent focus-visible:border-ring focus-visible:ring-ring/30 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-3xl border transition-[color,box-shadow,background-color] file:h-7 file:text-sm file:font-medium focus-visible:ring-3 aria-invalid:ring-3 block w-full min-w-0 text-center outline-none placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
       numberFieldInputVariants({ size: props.size }),
       props.class,
     )"

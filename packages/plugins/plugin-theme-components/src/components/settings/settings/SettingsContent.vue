@@ -310,7 +310,7 @@ function visibleBlocks(section: Section): ContentBlock[] {
 /* 正文内边距：滚动条由 ScrollArea 负责，内容留白仍按原样（宽版整页的
    margin-right: -22px 以这 22px 为基准）。 */
 .psd-body :deep([data-slot='scroll-area-viewport'] > div) {
-  padding: 0 22px 24px;
+  padding: 0 22px 32px;
 }
 
 .psd-section {

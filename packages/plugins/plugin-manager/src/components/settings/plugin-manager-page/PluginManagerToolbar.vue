@@ -63,31 +63,30 @@ function updateSource(id: string, patch: { name?: string; url?: string }): void 
         type="text"
         spellcheck="false"
         aria-label="搜索插件：名字、说明或包名"
-        placeholder="搜索插件：名字、说明或包名（回车搜索 NPM 市场）"
+        placeholder="搜索插件：名字、说明或包名"
         @update:model-value="emit('update:npmQuery', String($event))"
         @keydown.enter.prevent="emit('npmSearch')"
       />
-      <Button variant="outline" size="sm" type="button" :disabled="npmSearching" @click="emit('npmSearch')">
+      <Button variant="outline" type="button" :disabled="npmSearching" @click="emit('npmSearch')">
         <Loader2 v-if="npmSearching" class="spin" :size="14" aria-hidden="true" />
         <Search v-else :size="14" aria-hidden="true" />
         搜索
       </Button>
     </div>
     <div class="pmp-toolbar-actions">
-      <Button variant="outline" size="sm" type="button" :aria-pressed="showSources" @click="showSources = !showSources">
+      <Button variant="outline" type="button" :aria-pressed="showSources" @click="showSources = !showSources">
         <Settings2 :size="14" aria-hidden="true" />
         设置
       </Button>
       <Button
         variant="outline"
-        size="sm"
         type="button"
         :aria-pressed="showLogView"
         @click="emit('update:showLogView', !showLogView)"
       >
         日志
       </Button>
-      <Button variant="outline" size="sm" type="button" :disabled="s.loading" @click="emit('refresh')">
+      <Button variant="outline" type="button" :disabled="s.loading" @click="emit('refresh')">
         <RefreshCw :size="14" :class="{ spin: s.loading }" aria-hidden="true" />
         刷新
       </Button>
@@ -111,14 +110,14 @@ function updateSource(id: string, patch: { name?: string; url?: string }): void 
         aria-label="插件源地址"
         @change="updateSource(src.id, { url: String($event) })"
       />
-      <Button variant="outline" size="sm" type="button" @click="removeSource(src.id)">
+      <Button variant="outline" type="button" @click="removeSource(src.id)">
         删除
       </Button>
     </div>
     <div class="pmp-source-row">
       <Input v-model="newName" class="pmp-input pmp-source-name" type="text" aria-label="新插件源名称" placeholder="源名称" />
       <Input v-model="newUrl" class="pmp-input pmp-source-url" type="text" spellcheck="false" aria-label="新插件源地址" placeholder="插件清单地址，如 /plugin-catalog.json" />
-      <Button variant="outline" size="sm" type="button" @click="addSource">
+      <Button variant="outline" type="button" @click="addSource">
         添加源
       </Button>
     </div>
@@ -141,18 +140,22 @@ function updateSource(id: string, patch: { name?: string; url?: string }): void 
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: 1;
   max-width: 420px;
   min-width: 260px;
 }
 
-.pmp-search-input { padding-left: 30px; }
+.pmp-search-input {
+  padding-left: calc(var(--plume-size-control-h, 2.25rem) * 0.95);
+}
 
 .pmp-filter-icon {
   position: absolute;
-  left: 10px;
+  left: calc(var(--plume-size-control-h, 2.25rem) * 0.34);
   z-index: 1;
+  width: calc(var(--plume-size-control-h, 2.25rem) * 0.45);
+  height: calc(var(--plume-size-control-h, 2.25rem) * 0.45);
   color: var(--ui-ink-mute, #9ca3af);
   pointer-events: none;
 }
@@ -164,7 +167,7 @@ function updateSource(id: string, patch: { name?: string; url?: string }): void 
 }
 
 .pmp-label {
-  font-size: 10px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px);
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--ui-ink-mute, #9ca3af);
@@ -172,18 +175,19 @@ function updateSource(id: string, patch: { name?: string; url?: string }): void 
 
 .pmp-input {
   width: 100%;
-  font-size: 12px;
+  font-size: var(--plume-size-control-font, 0.875rem);
 }
 
 .pmp-toolbar-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .pmp-count {
   padding-bottom: 7px;
-  font-size: 11px;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px);
   color: var(--ui-ink-dim, #6b7280);
   white-space: nowrap;
 }
@@ -191,6 +195,7 @@ function updateSource(id: string, patch: { name?: string; url?: string }): void 
 .pmp-source-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 6px;
 }

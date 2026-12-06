@@ -22,6 +22,7 @@ import './settings.css'
 const Button = useUiComponent('Button')
 const Input = useUiComponent('Input')
 const Textarea = useUiComponent('Textarea')
+const Badge = useUiComponent('Badge')
 
 const agent = useAgent()
 const s = agent.state
@@ -152,8 +153,8 @@ function previewOf(text: string): string {
         <span>提示词模板坏了：缺 <code>{{ s.templateHealth.missing.join('、') }}</code>，
           这会让这里写的提示词一个字都进不到模型。</span>
       </p>
-      <Button variant="outline" size="sm" type="button" :disabled="restoring" @click="restore">
-        <Wrench :size="13" aria-hidden="true" /> {{ restoring ? '恢复中…' : '恢复出厂模板' }}
+      <Button variant="outline" type="button" :disabled="restoring" @click="restore">
+        <Wrench aria-hidden="true" /> {{ restoring ? '恢复中…' : '恢复出厂模板' }}
       </Button>
     </div>
 
@@ -162,11 +163,11 @@ function previewOf(text: string): string {
       <div class="ap-list-head">
         <span class="ap-hint">{{ draft.length }} 套模式 · 选中哪套，就把它那一段接在 Agent 提示词后面</span>
         <div class="ap-list-actions">
-          <Button v-if="dirty" type="button" size="sm" :disabled="busy" @click="save">
-            <Save :size="13" aria-hidden="true" /> 保存修改
+          <Button v-if="dirty" type="button" :disabled="busy" @click="save">
+            <Save aria-hidden="true" /> 保存修改
           </Button>
-          <Button size="sm" type="button" @click="addPreset">
-            <Plus :size="13" aria-hidden="true" /> 新建模式
+          <Button type="button" @click="addPreset">
+            <Plus aria-hidden="true" /> 新建模式
           </Button>
         </div>
       </div>
@@ -176,13 +177,13 @@ function previewOf(text: string): string {
           <div class="ap-list-main">
             <div class="ap-list-title">
               <span class="ap-list-name">{{ p.name || '未命名模式' }}</span>
-              <span class="ap-badge">{{ p.builtin ? '内置 · 不可删除' : '自建' }}</span>
-              <span v-if="p.id === s.activePromptId" class="ap-badge is-on">当前使用</span>
+              <Badge variant="secondary">{{ p.builtin ? '内置 · 不可删除' : '自建' }}</Badge>
+              <Badge v-if="p.id === s.activePromptId" variant="outline">当前使用</Badge>
             </div>
             <div class="ap-list-desc">{{ p.text ? previewOf(p.text) : '还没有正文' }}</div>
             <div class="ap-list-meta">{{ p.text.length }} 字</div>
           </div>
-          <Button variant="outline" size="sm" type="button" :aria-label="'编辑 ' + p.name" @click="openPreset(p)">编辑</Button>
+          <Button variant="outline" type="button" :aria-label="'编辑 ' + p.name" @click="openPreset(p)">编辑</Button>
         </li>
       </ul>
       <p v-if="!draft.length" class="ap-empty">还没有模式提示词</p>
@@ -200,15 +201,14 @@ function previewOf(text: string): string {
           <Button
             v-if="active.builtin"
             variant="outline"
-            size="xs"
             type="button"
             aria-label="恢复这条模式的默认内容"
             @click="restoreActive"
           >
-            <RotateCcw :size="12" aria-hidden="true" /> 恢复默认
+            <RotateCcw aria-hidden="true" /> 恢复默认
           </Button>
-          <Button v-if="!active.builtin" variant="destructive" size="xs" type="button" :aria-label="'删除 ' + active.name" @click="removeActive">
-            <Trash2 :size="12" aria-hidden="true" /> 删除
+          <Button v-if="!active.builtin" variant="destructive" type="button" :aria-label="'删除 ' + active.name" @click="removeActive">
+            <Trash2 aria-hidden="true" /> 删除
           </Button>
         </template>
       </SettingsDetailHeader>
@@ -255,8 +255,8 @@ function previewOf(text: string): string {
           <span v-if="saved" class="ap-hint ap-ok"><Check :size="12" /> 已保存</span>
           <span v-else-if="dirty" class="ap-hint">有未保存的修改</span>
           <span v-else class="ap-hint">存在后台，换台机器也在</span>
-          <Button type="button" size="sm" :disabled="busy || !dirty" @click="save">
-            <Save :size="13" aria-hidden="true" /> 保存
+          <Button type="button" :disabled="busy || !dirty" @click="save">
+            <Save aria-hidden="true" /> 保存
           </Button>
         </div>
       </div>
@@ -265,29 +265,27 @@ function previewOf(text: string): string {
 </template>
 
 <style scoped>
-.ap-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ap-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .ap-list-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .ap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.ap-list-row { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: 10px; }
+.ap-list-row { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: var(--plume-control-radius, 8px); }
 .ap-list-row:hover { background: var(--ui-hover, #f4f6f9); }
 .ap-list-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .ap-list-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-.ap-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--ui-ink, #18202b); }
-.ap-badge { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--ui-hover, #f4f6f9); font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
-.ap-badge.is-on { background: var(--ui-accent-soft, rgb(8 145 178 / 0.12)); color: var(--ui-accent-hover, #0e7490); }
-.ap-list-desc, .ap-list-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ui-ink-dim, #6b7280); }
-.ap-list-meta { font-size: 10.5px; color: var(--ui-ink-mute, #8c95a3); }
+.ap-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; color: var(--ui-ink, #18202b); }
+.ap-list-desc, .ap-list-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
+.ap-list-meta { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-mute, #8c95a3); }
 .ap-detail-form { display: flex; flex-direction: column; gap: 14px; padding-top: 4px; }
 .ap-field { display: flex; flex-direction: column; gap: 6px; }
 .ap-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ap-field-label { font-size: 12px; font-weight: 600; color: var(--ui-ink, #18202b); }
+.ap-field-label { font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; color: var(--ui-ink, #18202b); }
 .ap-input { width: 100%; }
 /* 描述三行起步：一句话说不完时能换行，不要竖着堆成一条窄缝 */
-.ap-textarea { width: 100%; min-height: 72px; resize: vertical; font-size: 12px; line-height: 1.6; }
-.ap-count { font-size: 10px; color: var(--ui-ink-dim, #6b7280); }
-.ap-detail-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 2px; }
+.ap-textarea { width: 100%; min-height: 72px; resize: vertical; font-size: var(--plume-size-control-font, 0.875rem); line-height: 1.6; }
+.ap-count { font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-dim, #6b7280); }
+.ap-detail-foot { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding-top: 2px; }
 .ap-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-accent, #0891b2); }
-.ap-warnblock { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border: 1px solid var(--ui-warn, #b45309); border-radius: var(--radius-control, 8px); }
-.ap-warnline { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--ui-warn, #b45309); }
+.ap-warnblock { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border: 1px solid var(--ui-warn, #b45309); border-radius: var(--plume-control-radius, var(--radius-control, 8px)); }
+.ap-warnline { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-warn, #b45309); }
 .ap-warnline code { font-family: var(--font-mono, ui-monospace, monospace); }
 </style>

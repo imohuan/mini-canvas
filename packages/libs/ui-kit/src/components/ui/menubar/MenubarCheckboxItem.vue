@@ -10,11 +10,17 @@ import {
   MenubarItemIndicator,
   useForwardPropsEmits,
 } from 'reka-ui'
+import { menuItemSizeVariants, type MenuItemSize } from '../menuItemSize'
 
-const props = defineProps<MenubarCheckboxItemProps & { class?: HTMLAttributes['class'] }>()
+const props = withDefaults(defineProps<MenubarCheckboxItemProps & {
+  class?: HTMLAttributes['class']
+  size?: MenuItemSize
+}>(), {
+  size: 'default',
+})
 const emits = defineEmits<MenubarCheckboxItemEmits>()
 
-const delegatedProps = reactiveOmit(props, 'class')
+const delegatedProps = reactiveOmit(props, 'class', 'size')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
@@ -22,9 +28,11 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 <template>
   <MenubarCheckboxItem
     data-slot="menubar-checkbox-item"
+    :data-size="props.size"
     v-bind="forwarded"
     :class="cn(
-      'focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground gap-2.5 rounded-2xl py-2 pr-3 pl-9.5 text-sm font-medium data-inset:pl-9.5 relative flex cursor-default items-center outline-hidden select-none data-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0',
+      'focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground rounded-2xl pr-3 pl-9.5 font-medium data-inset:pl-9.5 relative flex cursor-default items-center outline-hidden select-none data-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0',
+      menuItemSizeVariants({ size: props.size }),
       props.class,
     )"
   >
