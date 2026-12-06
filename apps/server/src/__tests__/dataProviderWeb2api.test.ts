@@ -15,7 +15,7 @@ import { describe, it, expect } from 'vitest'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Provider } from '../providers/types'
+import type { Provider, ProviderRunContext } from '../providers/types'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 /**
@@ -136,6 +136,17 @@ describe('数据根里的 web2api provider 文件', () => {
       }
     }
   })
+
+  it('三个 provider 都声明 mediaInput=url，并暴露参考图配置', async () => {
+    for (const f of FILES) {
+      const p = await load(f)
+      expect(p.mediaInput, f).toBe('url')
+      expect(p.previewMaxSide, f).toBe(2048)
+      const keys = (p.config ?? []).map((c) => c.key)
+      expect(keys, f).toContain('referenceMaxSide')
+      expect(keys, f).toContain('referenceQuality')
+    }
+  })
 })
 
 describe('提交与轮询：直接调 web2api 的 HTTP 接口', () => {
@@ -235,6 +246,118 @@ describe('提交与轮询：直接调 web2api 的 HTTP 接口', () => {
       expect(sent.params.resolution).toBe('2k')
       expect(sent.params.prompt).toBe('画一只猫')
       expect(sent.params.referenceImages).toEqual(['data:image/png;base64,AAA'])
+    } finally {
+      globalAny.fetch = original
+    }
+  })
+
+  it('图片参考素材优先用 previewUrl，并压缩成 WebP data URL', async () => {
+    const globalAny = globalThis as unknown as { fetch: typeof fetch }
+    const original = globalAny.fetch
+    const calls: Array<{ body: unknown }> = []
+    globalAny.fetch = (async (_url: string, init?: RequestInit) => {
+      calls.push({ body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      return new Response(JSON.stringify({ code: 0, message: 'ok', data: { id: 'task-4' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as typeof fetch
+    let seenRef = ''
+    let seenOpts: unknown
+    try {
+      const p = await load('web2api-image.js')
+      const action = p.actions.find((a) => a.id === 'web2api:apimart-image')!
+      const previewUrl =
+        '/api/canvases/c1/resources/aaaaaaaaaaaaaaaa.png?variant=display&max=2048&q=82&format=webp'
+      const ctx: ProviderRunContext = {
+        media: {
+          async toDataUrl(ref, opts) {
+            seenRef = ref
+            seenOpts = opts
+            return 'data:image/webp;base64,SMALL'
+          },
+          async toLocalPath() {
+            return undefined
+          },
+          toUrl() {
+            return undefined
+          },
+          async info() {
+            return undefined
+          },
+        },
+      }
+      await p.submit(action, {
+        canvasId: 'c1',
+        nodeId: 'n1',
+        actionId: action.id,
+        prompts: [{ type: 'prompt', value: '画一只猫' }],
+        values: {},
+        resources: [
+          { kind: 'image', url: '/api/canvases/c1/resources/aaaaaaaaaaaaaaaa.png', previewUrl },
+        ],
+      }, undefined, ctx)
+      const sent = calls[0].body as { params: Record<string, unknown> }
+      expect(sent.params.referenceImages).toEqual(['data:image/webp;base64,SMALL'])
+      expect(seenRef).toBe(previewUrl)
+      expect(seenOpts).toEqual({ maxSide: 2048, quality: 82, format: 'webp' })
+    } finally {
+      globalAny.fetch = original
+    }
+  })
+
+  it('音频参考素材先把相对地址转成 data URL，再上传给 web2api', async () => {
+    const globalAny = globalThis as unknown as { fetch: typeof fetch }
+    const original = globalAny.fetch
+    const calls: Array<{ body: unknown }> = []
+    let uploads = 0
+    globalAny.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/api/resources/upload')) {
+        uploads += 1
+        return new Response(
+          JSON.stringify({ code: 0, message: 'ok', data: { path: '/up1.wav' } }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      calls.push({ body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      return new Response(JSON.stringify({ code: 0, message: 'ok', data: { id: 'task-5' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as typeof fetch
+    let seenRef = ''
+    try {
+      const p = await load('web2api-audio.js')
+      const action = p.actions.find((a) => a.id === 'web2api:volcengine-audio')!
+      const ctx: ProviderRunContext = {
+        media: {
+          async toDataUrl(ref) {
+            seenRef = ref
+            return 'data:audio/wav;base64,AUD'
+          },
+          async toLocalPath() {
+            return undefined
+          },
+          toUrl() {
+            return undefined
+          },
+          async info() {
+            return undefined
+          },
+        },
+      }
+      await p.submit(action, {
+        canvasId: 'c1',
+        nodeId: 'n1',
+        actionId: action.id,
+        prompts: [{ type: 'prompt', value: '读一段话' }],
+        values: {},
+        resources: [{ kind: 'audio', url: '/api/canvases/c1/resources/aaaaaaaaaaaaaaaa.wav' }],
+      }, undefined, ctx)
+      expect(uploads).toBe(1)
+      expect(seenRef).toBe('/api/canvases/c1/resources/aaaaaaaaaaaaaaaa.wav')
+      const sent = calls[0].body as { params: Record<string, unknown> }
+      expect(sent.params.referenceAudios).toEqual(['/up1.wav'])
     } finally {
       globalAny.fetch = original
     }

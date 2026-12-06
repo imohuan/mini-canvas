@@ -193,7 +193,46 @@ async function toLocalRef(url) {
  * 以后接一个「图 / 文 / 视频 / 音频全收」的模型：给那条动作补一行 refFields 就行，
  * 下面的分发逻辑不用动。
  */
-async function attachRefs(action, input, params) {
+/** 参考图处理参数：来自平台配置，缺省最大边 2048、质量 82。 */
+function referenceOptions(values) {
+  const cfg = accountValues(values)
+  const maxSide = Number(cfg.referenceMaxSide)
+  const quality = Number(cfg.referenceQuality)
+  return {
+    maxSide: Number.isFinite(maxSide) ? Math.min(4096, Math.max(512, Math.round(maxSide))) : 2048,
+    quality: Number.isFinite(quality) ? Math.min(95, Math.max(40, Math.round(quality))) : 82,
+  }
+}
+
+/** 图片参考素材 → 压缩后的 data URL；拿不到压缩能力时回退原地址。 */
+async function referenceImageUrl(r, ctx, opts) {
+  const ref = typeof r.previewUrl === 'string' && r.previewUrl ? r.previewUrl : r.url
+  if (!ctx || !ctx.media || typeof ctx.media.toDataUrl !== 'function') return ref
+  try {
+    return await ctx.media.toDataUrl(ref, { ...opts, format: 'webp' })
+  } catch (err) {
+    console.warn(
+      '[web2api-audio] 参考图压缩失败，回退原地址：' + (err instanceof Error ? err.message : String(err)),
+    )
+    return ref
+  }
+}
+
+/** 音频参考素材 → data URL，供 toLocalRef 上传。没有 media 上下文时保持旧地址。 */
+async function referenceAudioRef(r, ctx) {
+  const ref = r.url
+  if (!ctx || !ctx.media || typeof ctx.media.toDataUrl !== 'function') return ref
+  try {
+    return await ctx.media.toDataUrl(ref)
+  } catch (err) {
+    console.warn(
+      '[web2api-audio] 参考音频读取失败，回退原地址：' + (err instanceof Error ? err.message : String(err)),
+    )
+    return ref
+  }
+}
+
+async function attachRefs(action, input, params, ctx) {
   const map = action.refFields || {}
   const buckets = {}
   const skipped = []
@@ -205,17 +244,22 @@ async function attachRefs(action, input, params) {
       continue
     }
     if (!buckets[field]) buckets[field] = []
-    buckets[field].push(r.url)
+    buckets[field].push(r)
   }
 
-  for (const [field, urls] of Object.entries(buckets)) {
+  const opts = referenceOptions(input.values)
+  for (const [field, refs] of Object.entries(buckets)) {
     // 上限照平台声明：火山参考音频最多 3 段；图片类各平台最多 16 张
     const limit = field === 'referenceAudios' ? 3 : 16
-    const picked = urls.slice(0, limit)
-    if (urls.length > limit) {
+    const picked = refs.slice(0, limit)
+    if (refs.length > limit) {
       console.warn('[web2api-audio] ' + action.id + ' 的 ' + field + ' 最多 ' + limit + ' 个，已截断')
     }
-    params[field] = field === 'referenceAudios' ? await Promise.all(picked.map(toLocalRef)) : picked
+    params[field] = field === 'referenceAudios'
+      ? await Promise.all(picked.map(async (r) => toLocalRef(await referenceAudioRef(r, ctx))))
+      : await Promise.all(
+        picked.map((r) => (r.kind === 'image' ? referenceImageUrl(r, ctx, opts) : r.url)),
+      )
   }
 
   if (skipped.length > 0) {
@@ -228,11 +272,11 @@ async function attachRefs(action, input, params) {
 }
 
 /** 音频类工具收 text（不是 prompt）：正文 = 用户输入 + 带名字的文本标签块 */
-async function buildParams(action, input) {
+async function buildParams(action, input, ctx) {
   const params = cleanValues(input.values || {})
   if (action.model !== undefined && action.model !== '') params.model = action.model
   params.text = [promptText(input), ...textBlocks(input)].filter((s) => String(s).trim() !== '').join('\n')
-  return attachRefs(action, input, params)
+  return attachRefs(action, input, params, ctx)
 }
 
 function collectUrls(result) {
@@ -414,11 +458,18 @@ export default {
   title: 'Web2API · 音频',
   description: '豆包语音合成 / 火山引擎音频',
   icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="wcAud" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#wcAud)"/><path d="M13 19.5a2.5 2.5 0 1 0 2.5 2.5v-6.6l6-1.4v3.5a2.5 2.5 0 1 0 2 2.45V10.5L15.5 12.4v7.1z" fill="#fff"/></svg>',
+  // 参考素材由宿主给原地址 + 压缩预览地址，由本 provider 自己决定怎么发
+  mediaInput: 'url',
+  previewMaxSide: 2048,
   // 平台管理页据此渲染配置表单（与 web2api-image / video 同一套；多账号每套一份）
   config: [
     { key: 'baseUrl', label: '服务地址', type: 'string', default: 'http://localhost:8033',
       placeholder: 'http://localhost:8033', description: 'web2api 服务的根地址。留空 = 用默认地址。' },
     { key: 'apiKey', label: 'API Key', type: 'secret', description: 'web2api 开了 API_KEY 校验时才需要。留空 = 不带鉴权头。' },
+    { key: 'referenceMaxSide', label: '参考图最大边', type: 'number', default: 2048, min: 512, max: 4096, step: 128,
+      description: '发给平台前把参考图缩到这条边以内。原图不会被修改。' },
+    { key: 'referenceQuality', label: '参考图质量', type: 'number', default: 82, min: 40, max: 95, step: 1,
+      description: '参考图压缩质量。数字大更清楚，请求体更大。' },
   ],
   actions: [
     {
@@ -453,12 +504,16 @@ export default {
     },
   ],
 
-  async submit(action, input) {
+  async submit(action, input, _signal, ctx) {
     try {
       const values = accountValues(input.values)
       const body = await api('/api/tasks', {
         method: 'POST',
-        body: JSON.stringify({ platform: action.platform, operation: action.operation, params: await buildParams(action, input) }),
+        body: JSON.stringify({
+          platform: action.platform,
+          operation: action.operation,
+          params: await buildParams(action, input, ctx),
+        }),
       }, 120000, values)
       const task = body && body.data
       if (!task) return { error: 'web2api 没有返回任务信息' }

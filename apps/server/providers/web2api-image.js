@@ -164,7 +164,32 @@ function promptText(input) {
  * 以后接「图/文/视频/音频全收」的模型：给那条动作补 refFields 即可，分发逻辑不动。
  * 注意：web2api 目前**只有**图片与音频两个参考字段，没有视频参考字段。
  */
-function attachRefs(action, input, params) {
+/** 参考图处理参数：来自平台配置，缺省最大边 2048、质量 82。 */
+function referenceOptions(values) {
+  const cfg = accountValues(values)
+  const maxSide = Number(cfg.referenceMaxSide)
+  const quality = Number(cfg.referenceQuality)
+  return {
+    maxSide: Number.isFinite(maxSide) ? Math.min(4096, Math.max(512, Math.round(maxSide))) : 2048,
+    quality: Number.isFinite(quality) ? Math.min(95, Math.max(40, Math.round(quality))) : 82,
+  }
+}
+
+/** 图片参考素材 → 压缩后的 data URL；拿不到压缩能力时回退原地址。 */
+async function referenceImageUrl(r, ctx, opts) {
+  const ref = typeof r.previewUrl === 'string' && r.previewUrl ? r.previewUrl : r.url
+  if (!ctx || !ctx.media || typeof ctx.media.toDataUrl !== 'function') return ref
+  try {
+    return await ctx.media.toDataUrl(ref, { ...opts, format: 'webp' })
+  } catch (err) {
+    console.warn(
+      '[web2api-image] 参考图压缩失败，回退原地址：' + (err instanceof Error ? err.message : String(err)),
+    )
+    return ref
+  }
+}
+
+async function attachRefs(action, input, params, ctx) {
   const map = action.refFields || {}
   const buckets = {}
   const skipped = []
@@ -176,14 +201,18 @@ function attachRefs(action, input, params) {
       continue
     }
     if (!buckets[field]) buckets[field] = []
-    buckets[field].push(r.url)
+    buckets[field].push(r)
   }
-  for (const [field, urls] of Object.entries(buckets)) {
+  const opts = referenceOptions(input.values)
+  for (const [field, refs] of Object.entries(buckets)) {
     const limit = field === 'referenceAudios' ? 3 : 16
-    if (urls.length > limit) {
+    if (refs.length > limit) {
       console.warn('[web2api-image] ' + action.id + ' 的 ' + field + ' 最多 ' + limit + ' 个，已截断')
     }
-    params[field] = urls.slice(0, limit)
+    const picked = refs.slice(0, limit)
+    params[field] = await Promise.all(
+      picked.map((r) => (r.kind === 'image' ? referenceImageUrl(r, ctx, opts) : r.url)),
+    )
   }
   if (skipped.length > 0) {
     console.warn(
@@ -195,19 +224,19 @@ function attachRefs(action, input, params) {
 }
 
 /** 组一次下单参数 */
-function buildParams(action, input) {
+async function buildParams(action, input, ctx) {
   const values = (input.values || {})
   const body = [promptText(input), ...textBlocks(input)].filter((s) => String(s).trim() !== '').join('\n')
 
   if (action.promptMode === 'chat-auto') {
     const params = { prompt: buildChatAutoPrompt(action.mediaMode || 'image', action.model, values, body) }
-    return attachRefs(action, input, params)
+    return attachRefs(action, input, params, ctx)
   }
 
   const params = cleanValues(values)
   if (action.model !== undefined && action.model !== '') params.model = action.model
   params.prompt = body
-  return attachRefs(action, input, params)
+  return attachRefs(action, input, params, ctx)
 }
 
 /** 任务结果里的产物地址（兼容数组 / 嵌套对象） */
@@ -240,11 +269,15 @@ function absolutize(u) {
 }
 
 /** 提交一次任务，返回 taskId */
-async function submitTask(action, input) {
+async function submitTask(action, input, ctx) {
   const values = accountValues(input.values)
   const body = await api('/api/tasks', {
     method: 'POST',
-    body: JSON.stringify({ platform: action.platform, operation: action.operation, params: buildParams(action, input) }),
+    body: JSON.stringify({
+      platform: action.platform,
+      operation: action.operation,
+      params: await buildParams(action, input, ctx),
+    }),
   }, 60000, values)
   const task = body && body.data
   if (!task || typeof task.id !== 'string' || !task.id) throw new Error('web2api 没有返回任务 id')
@@ -363,11 +396,18 @@ const provider = {
   title: 'Web2API · 图片',
   description: '豆包 / Dola / Seedream 网页自动化生图',
   icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="wcImg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#0891b2"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#wcImg)"/><path d="M9 22V10h4.2c3 0 4.8 1.6 4.8 4.1 0 2.2-1.4 3.7-3.7 4l4.2 3.9h-3.2l-4-3.9V22H9zm3-6.1h1.5c1.3 0 2-.6 2-1.8s-.7-1.8-2-1.8H12v3.6z" fill="#fff"/></svg>',
+  // 参考图由宿主给原地址 + 压缩预览地址，由本 provider 自己决定怎么发
+  mediaInput: 'url',
+  previewMaxSide: 2048,
   // 平台管理页据此渲染配置表单（多账号每套一份；secret 只写不回读）
   config: [
     { key: 'baseUrl', label: '服务地址', type: 'string', default: 'http://localhost:8033',
       placeholder: 'http://localhost:8033', description: 'web2api 服务的根地址。留空 = 用默认地址。' },
     { key: 'apiKey', label: 'API Key', type: 'secret', description: 'web2api 开了 API_KEY 校验时才需要。留空 = 不带鉴权头。' },
+    { key: 'referenceMaxSide', label: '参考图最大边', type: 'number', default: 2048, min: 512, max: 4096, step: 128,
+      description: '发给平台前把参考图缩到这条边以内。原图不会被修改。' },
+    { key: 'referenceQuality', label: '参考图质量', type: 'number', default: 82, min: 40, max: 95, step: 1,
+      description: '参考图压缩质量。数字大更清楚，请求体更大。' },
   ],
   actions: [
     {
@@ -470,9 +510,9 @@ const provider = {
     },
   ],
 
-  async submit(action, input) {
+  async submit(action, input, _signal, ctx) {
     try {
-      return { taskId: await submitTask(action, input) }
+      return { taskId: await submitTask(action, input, ctx) }
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) }
     }
