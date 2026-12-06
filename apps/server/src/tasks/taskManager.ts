@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto'
 import type { CanvasDocument } from '../mcp/canvasDoc.js'
 import type { ProviderRegistry } from '../providers/registry.js'
 import type { ActionDef, JobInput, Provider } from '../providers/types.js'
+import type { ProviderMediaApi } from './mediaApi.js'
 import type { HistoryStore } from './history.js'
 import type { HistoryEntry, Job } from './types.js'
 import {
@@ -29,7 +30,7 @@ import {
   probeMedia,
   type MediaProbe,
 } from './mediaSize.js'
-import { resourceUrlOfRef, toResourceUrl } from '../store/canvasResources.js'
+import { parseResourceNameFromUrl, resourceUrlOfRef, toResourceUrl } from '../store/canvasResources.js'
 import { fetchArtifactBytes } from './fetchArtifact.js'
 
 /** 默认轮询间隔（ms） */
@@ -59,6 +60,11 @@ export interface TaskDeps {
    * 所以把字节直接交给它最稳，不依赖任何网络可达性。
    */
   resolveResourceUrl(canvasId: string, ref: string): Promise<string>
+  /**
+   * 给 provider 注入媒体处理上下文（压缩 / data URL / 本机路径 / 元信息）。
+   * 不传时 provider 只能走旧的 data URL 路径。
+   */
+  mediaFor?: (canvasId: string) => ProviderMediaApi
   /** 测试可注入假时钟 / 睡眠 */
   now?: () => number
   sleep?: (ms: number) => Promise<void>
@@ -237,7 +243,7 @@ export class TaskManager {
     this.cancels.set(job.id, ctrl)
     // 后台跑（不阻塞 createJob 返回）
     // resolveInput 要读资源字节（异步）→ 先把它算出来再交给后台循环
-    const resolved = await this.resolveInput(job.canvasId, input)
+    const resolved = await this.resolveInput(job.canvasId, input, provider)
     /**
      * 原始 HTTP 记录（用户 2026-12-02）：动作 id / 提示词 / 可视化参数 / 素材元信息先存一份，
      * 之后 provider 的每一次 fetch 都由 installFetchRecorder 追加进同一个文件。
@@ -335,18 +341,30 @@ export class TaskManager {
   }
 
   /** 把节点里的资源地址换成 provider 能取的真实字节（data URL） */
-  private async resolveInput(canvasId: string, input: JobInput): Promise<JobInput> {
+  private async resolveInput(canvasId: string, input: JobInput, provider: Provider): Promise<JobInput> {
+    const mode = provider.mediaInput ?? 'dataUrl'
+    const previewMaxSide = Math.min(4096, Math.max(256, Math.round(provider.previewMaxSide ?? 2048)))
     const resources = await Promise.all(
-      (input.resources ?? []).map(async (r) => ({
-        ...r,
-        // 只要给了 url 就走一遍解析：画布资源（`/api/canvases/<id>/resources/<hash>`）
-        // 与资产地址（`/api/assets/files/<hash>`）→ 转 data URL；别的地址原样返回。
-        ...(typeof r.url === 'string' && r.url
-          ? { url: await this.deps.resolveResourceUrl(canvasId, r.url) }
-          : {}),
-      })),
+      (input.resources ?? []).map(async (r) => {
+        if (typeof r.url !== 'string' || !r.url) return r
+        // 旧行为完全不变：默认仍把字节内嵌成 data URL。
+        if (mode === 'dataUrl') {
+          return { ...r, url: await this.deps.resolveResourceUrl(canvasId, r.url) }
+        }
+        const previewUrl = this.previewUrlOf(canvasId, r.url, previewMaxSide)
+        const withPreview = previewUrl ? { ...r, previewUrl } : { ...r }
+        if (mode === 'url') return withPreview
+        return { ...withPreview, dataUrl: await this.deps.resolveResourceUrl(canvasId, r.url) }
+      }),
     )
     return { ...input, resources }
+  }
+
+  /** 画布资源 → 压缩后的同源预览地址；不是本画布资源就返回 undefined。 */
+  private previewUrlOf(canvasId: string, ref: string, maxSide: number): string | undefined {
+    const name = parseResourceNameFromUrl(ref, canvasId)
+    if (!name) return undefined
+    return toResourceUrl(canvasId, name) + '?variant=display&max=' + maxSide + '&q=82&format=webp'
   }
 
   /**
@@ -731,8 +749,11 @@ export class TaskManager {
         callRecord && this.deps.providerCalls
           ? runWithProviderCalls(this.deps.providerCalls, callRecord, fn)
           : fn()
+      const media = this.deps.mediaFor?.(job.canvasId)
       const submitted = await callScoped(() =>
-        action.submit ? action.submit({ action, input }, signal) : provider.submit(action, input, signal),
+        action.submit
+          ? action.submit({ action, input, ...(media ? { media } : {}) }, signal)
+          : provider.submit(action, input, signal, media ? { media } : undefined),
       )
 
       // 提交即完成（同步生成）

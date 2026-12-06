@@ -12,6 +12,7 @@
  */
 
 import type { SkillRef } from '@plume-canvas/plugin-agent/server/skills/installer.js'
+import type { ProviderMediaApi } from '../tasks/mediaApi.js'
 
 export type { SkillRef }
 
@@ -101,6 +102,15 @@ export interface ActionParam {
 
 /** 节点类型（动作服务哪几种节点） */
 export type ProviderNodeType = 'image' | 'video' | 'audio' | 'text'
+
+/**
+ * provider 接收参考素材的形态。
+ *
+ * - `dataUrl`（默认）：沿用旧行为，宿主把素材字节内嵌成 data URL。
+ * - `url`：给原始 `url` + 压缩后的 `previewUrl`，provider 自己用 `ctx.media` 处理。
+ * - `both`：过渡模式，同时给 dataUrl。
+ */
+export type ProviderMediaInput = 'dataUrl' | 'url' | 'both'
 
 /**
  * provider 声明的一个配置项（管理页据此动态渲染表单）。
@@ -220,6 +230,13 @@ export interface ActionRunContext {
   action: ActionDef
   /** 下单时的入参（取消 / 续查时为 undefined） */
   input?: JobInput
+  /** 媒体处理能力（压缩、转 data URL、本机路径、元信息） */
+  media?: ProviderMediaApi
+}
+
+/** provider 级 submit 的运行上下文 */
+export interface ProviderRunContext {
+  media: ProviderMediaApi
 }
 
 /** 动作自带的投递函数（返回服务端任务号 / 立即完成 / 失败） */
@@ -244,7 +261,17 @@ export interface JobInput {
    * `url` 是**画布内引用**（res:<hash>）或绝对地址；provider 若需要真实字节/真实地址，
    * 由宿主在提交前解析好（见 tasks/ 的说明）。
    */
-  resources?: Array<{ id?: string; kind: string; name?: string; url?: string; value?: string }>
+  resources?: Array<{
+    id?: string
+    kind: string
+    name?: string
+    url?: string
+    /** 压缩后的显示地址（mediaInput='url' / 'both' 时由宿主填） */
+    previewUrl?: string
+    /** 旧代码过渡用的 data URL（mediaInput='both' 时由宿主填） */
+    dataUrl?: string
+    value?: string
+  }>
 }
 
 /** 提交结果：要么给了 taskId（异步，要轮询），要么直接完成，要么直接失败 */
@@ -333,6 +360,10 @@ export interface Provider {
    * 两处消费：① 平台管理列表；② 作为该平台模型的**兜底图标**（动作与 Agent 品牌图标都认不出时用它）。
    */
   icon?: string
+  /** 参考素材接收形态，缺省 = dataUrl（完全保持旧行为） */
+  mediaInput?: ProviderMediaInput
+  /** 参考图预览的最大边，缺省 2048（只在 mediaInput 为 url / both 时用） */
+  previewMaxSide?: number
   /** 它提供哪些动作 */
   actions: ActionDef[]
   /**
@@ -349,7 +380,12 @@ export interface Provider {
    * @param signal 取消信号（TaskManager 的 AbortController）：长跑型 submit（如 Agent 对话）
    *   用它响应节点上的「取消」；轮询型 submit 可以忽略 —— 那类取消走 cancel()。
    */
-  submit(action: ActionDef, input: JobInput, signal?: AbortSignal): Promise<ProviderSubmitResult>
+  submit(
+    action: ActionDef,
+    input: JobInput,
+    signal?: AbortSignal,
+    ctx?: ProviderRunContext,
+  ): Promise<ProviderSubmitResult>
   /** 查一次进度（submit 给了 taskId 才需要） */
   poll?(taskId: string, action: ActionDef): Promise<ProviderPollResult>
   /** 取消一个服务端任务（尽力而为） */

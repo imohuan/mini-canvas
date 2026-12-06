@@ -64,7 +64,8 @@ import { HistoryStore } from './tasks/history.js'
 import { TaskManager } from './tasks/taskManager.js'
 import { createAgentChatProvider } from './tasks/agentChatProvider.js'
 import { DEFAULT_CANVAS_ID, canvasDir } from './store/canvasPaths.js'
-import { makeResolveResourceUrl } from './tasks/resourceResolver.js'
+import { makeResolveResourceBytes, makeResolveResourceUrl } from './tasks/resourceResolver.js'
+import { createMediaApi } from './tasks/mediaApi.js'
 
 /**
  * 本包根目录（src/ 的上一级；打包后是 dist/ 的上一级）。
@@ -530,6 +531,23 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       readAssetBytes: (name) => assetStore.readFile(name),
       fetchSelfBytes: (url) => fetchSelfBytes(url),
     }),
+    /**
+     * provider 的媒体上下文：压缩、转 data URL、本机路径。
+     * 和 resolveResourceUrl 共享同一条安全解析链，只认本画布资源、上传资产和同源地址。
+     */
+    mediaFor: (canvasId) =>
+      createMediaApi({
+        canvasId,
+        resolveBytes: makeResolveResourceBytes({
+          canvasResources,
+          readAssetBytes: (name) => assetStore.readFile(name),
+          fetchSelfBytes: (url) => fetchSelfBytes(url),
+        }),
+        canvasResources,
+        assetStore,
+        dataRoot: dataDir,
+        baseUrl: () => `http://${opts.hostname ?? '127.0.0.1'}:${actualPort ?? port}`,
+      }),
     onError: (message, err) => console.warn(message, err),
   })
 
