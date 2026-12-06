@@ -89,8 +89,11 @@ const {
 /* 整页只负责排布，卡片与工具栏样式在各自子组件。 */
 .pmp {
   display: flex;
+  overflow-y: auto;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  /* 项目页签壳层关闭外层滚动后，自身承担四向留白；底部由面板留白控制 */
+  padding: 16px 24px 0;
 }
 </style>

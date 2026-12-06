@@ -137,6 +137,7 @@ export function apply(
       title: '插件',
       icon: Puzzle,
       hint: '安装、卸载、重装插件',
+      scroll: false,
     },
   })
 

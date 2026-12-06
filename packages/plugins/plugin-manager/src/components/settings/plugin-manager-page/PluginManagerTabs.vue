@@ -279,6 +279,7 @@ function updateCard(card: PluginManagerCardView): void {
   /* 页签行与卡片区之间的间隔（用户口径 2026-11-24：贴太近会压住页签底线） */
   margin-top: 14px;
   gap: 6px;
+  padding-bottom: 32px;
 }
 
 /* 日志视图：二级面板风格（对齐详情页），标题/描述用与设置面板一致的字体层级 */
@@ -476,6 +477,7 @@ function updateCard(card: PluginManagerCardView): void {
 
 .pmp-grid {
   display: grid;
+  align-content: start;
   /* 自适应列数：容器有多宽排多少列（用户 2026-11-21：大容器不要固定两列） */
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   align-items: stretch;

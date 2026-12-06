@@ -1,5 +1,5 @@
 /**
- * publish-batch-2026-12-02 —— 批量发布这一批改动（23 个真实改动包 + 依赖它的 web/server）。
+ * publish-batch-2026-12-02 —— 批量发布这一批改动包（含依赖它们的 web/server）。
  *
  * 口径与 publish-patch-2026-12-02.cjs / publish-all-real.cjs 一致：
  * - 版本号：取 npm 最新版 +1 patch；本地版本更高就用本地；已存在就继续 +1。
@@ -43,6 +43,8 @@ const ALL_JOBS = [
   { rel: 'packages/engine/canvas-render', kind: 'lib' },
   { rel: 'packages/libs/ui-kit', kind: 'lib' },
   // 插件
+  { rel: 'packages/plugins/plugin-theme-components', kind: 'plugin' },
+  { rel: 'packages/plugins/plugin-shortcut-manager', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-agent', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-bottom-bar', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-clipboard', kind: 'plugin' },
