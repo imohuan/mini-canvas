@@ -980,6 +980,19 @@ git commit -m "feat(settings): replace image tier fields with interactive timeli
 
 ---
 
+## 执行结果（2026-12-06）
+
+- 已完成：显示变体、`ctx.media`、provider `mediaInput`、预览图压缩、内容寻址资源跳过 HEAD、超大图上限与回退不缓存。
+- 本机 Chrome 实测（缓存已禁用，画布 `f0303a41fc584a03`）：
+  - 20% 档 14 张图全部请求 `?variant=display&max=160`，全部 200 / `image/webp`，原图请求 0 次，总计约 190 KB。
+  - 100% 档 14 张图全部请求 `?variant=display&max=1080`，全部 200 / `image/webp`，原图请求 0 次；图片自然尺寸最大边均 ≤ 1080。
+  - 缩放手势下 rAF 平均 17.1 ms（约 58fps），p95 16.8 ms；空闲 16.6 ms。
+  - 控制台无资源 404、无 sharp 报错；只剩 `cloud-client` 轮询 `Failed to fetch`（离线/缓存禁用环境，与本次改动无关）。
+- 服务端直接请求：12 MB 原图 `?max=512` 返回 512×512 WebP 约 105 KB；16114×7741 大图返回 512×246 WebP 约 4.3 KB；原图字节不变。
+- 测试：媒体相关用例全绿；`apps/server` 全量 1223 条中 1221 条通过，2 条失败为既有的 `agentChatTask` 流式时序用例（相关代码本次未改）；三个包 typecheck 全绿。
+
+---
+
 ## 后续独立计划（不在本次范围）
 
 1. 视频显示变体：服务端用 ffmpeg 抽一张不超过 `videoDisplayMaxSide` 的海报，画布只加载海报，点播放才加载视频。
