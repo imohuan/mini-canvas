@@ -80,8 +80,13 @@ const JOBS = only
   ? ALL_JOBS.filter((j) => (exact ? j.rel === only : j.rel.includes(only) || j.kind === only))
   : ALL_JOBS
 
-const run = (cmd, args, opts = {}) =>
-  execFileSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32', stdio: 'pipe', ...opts })
+const run = (cmd, args, opts = {}) => {
+  if (process.platform === 'win32' && cmd === 'npm') {
+    const npmCli = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
+    return execFileSync(process.execPath, [npmCli, ...args], { encoding: 'utf8', shell: false, stdio: 'pipe', ...opts })
+  }
+  return execFileSync(cmd, args, { encoding: 'utf8', shell: false, stdio: 'pipe', ...opts })
+}
 
 const versionCache = new Map()
 
