@@ -71,16 +71,16 @@ describe('GET resource?variant=display', () => {
   })
 
   it('超大像素图回退原图并标记 x-variant-fallback', async () => {
-    // 只改 PNG IHDR 里的宽高声明，避免测试真的分配 1 亿像素。
-    // 变体逻辑应在解码前用元信息挡下它。
+    // 只改 PNG IHDR 里的宽高声明，避免测试真的分配 3 亿像素。
+    // 60000×40000 = 24 亿像素，变体逻辑应在解码前用元信息挡下它。
     const tiny = await sharp({
       create: { width: 10, height: 10, channels: 3, background: '#00f' },
     })
       .png()
       .toBuffer()
     const big = Buffer.from(tiny)
-    big.writeUInt32BE(12000, 16)
-    big.writeUInt32BE(9000, 20)
+    big.writeUInt32BE(60000, 16)
+    big.writeUInt32BE(40000, 20)
     const upload = await app.fetch(
       new Request('http://x/api/canvases/default/resources?name=big.png', {
         method: 'POST',
@@ -92,5 +92,6 @@ describe('GET resource?variant=display', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('x-variant-fallback')).toBe('1')
     expect(res.headers.get('content-type')).toContain('image/png')
+    expect(res.headers.get('cache-control')).toBe('no-store')
   })
 })

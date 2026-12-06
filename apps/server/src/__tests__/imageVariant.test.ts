@@ -83,8 +83,9 @@ describe('renderImageVariant', () => {
 })
 
 describe('isWithinInputLimit', () => {
-  it('超过输入像素上限的图直接拒绝', () => {
-    expect(isWithinInputLimit(16114, 7741)).toBe(false)
+  it('16K 全景图可以生成变体，超过 3 亿像素才拒绝', () => {
+    expect(isWithinInputLimit(16114, 7741)).toBe(true)
     expect(isWithinInputLimit(4000, 3000)).toBe(true)
+    expect(isWithinInputLimit(30000, 20000)).toBe(false)
   })
 })

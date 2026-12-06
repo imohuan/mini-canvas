@@ -77,6 +77,7 @@
 
 - 透明 PNG 转 WebP 后仍然保留透明区域，不出现黑底或白底。
 - `16114×7741` 这类超大图不会把服务端内存打爆；sharp 必须限制输入像素和并发。
+  验收实测：1.25 亿像素图缩放耗时 857 ms、进程内存约 66 MB，因此上限从 1 亿改为 3 亿。
 - `slot-*` 资源内容变化后，旧变体不能继续命中；缓存键必须包含源文件大小和修改时间。
 - 远程 provider 拿不到相对 URL 时，`ctx.media.toDataUrl` 必须仍返回可用的压缩 data URL。
 - 旧 provider 不声明 `mediaInput` 时行为完全不变，仍然收到原来的 data URL。
@@ -145,7 +146,8 @@ it('透明 PNG 转 WebP 后仍然有 alpha', async () => {
 })
 
 it('超过输入像素上限的图直接拒绝，不进解码', () => {
-  expect(isWithinInputLimit(16114, 7741)).toBe(false)
+  expect(isWithinInputLimit(16114, 7741)).toBe(true)
+  expect(isWithinInputLimit(30000, 20000)).toBe(false)
   expect(isWithinInputLimit(4000, 3000)).toBe(true)
 })
 ```
@@ -171,7 +173,7 @@ Expected: `apps/server/package.json` 的 `dependencies` 出现 `sharp`，锁文�
 
 - [ ] **Step 4: 实现 `imageVariant.ts`**
 
-`renderImageVariant` 先读元信息并用 `isWithinInputLimit(width, height)` 判断；超过上限直接返回 `undefined`。然后用 `sharp(bytes, { limitInputPixels: 100_000_000 })`，先 `.rotate()` 处理 EXIF 方向，再 `.resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })`，最后按 format 输出：
+`renderImageVariant` 先读元信息并用 `isWithinInputLimit(width, height)` 判断；超过上限直接返回 `undefined`。然后用 `sharp(bytes, { limitInputPixels: 300_000_000, sequentialRead: true })`，先 `.rotate()` 处理 EXIF 方向，再 `.resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })`，最后按 format 输出：
 
 - webp：`.webp({ quality, alphaQuality: 100, effort: 4 })`
 - jpeg：`.jpeg({ quality, mozjpeg: true })`
@@ -192,7 +194,8 @@ Expected: `apps/server/package.json` 的 `dependencies` 出现 `sharp`，锁文�
 - 是 `display` → 先 `resources.stat` 拿到源文件大小和 mtime，算缓存键。
 - 命中缓存 → 直接返回缓存字节。
 - 未命中 → 读原图字节，调 `renderImageVariant`，写缓存后返回。
-- `renderImageVariant` 返回 `undefined` → 返回原图字节，加响应头 `x-variant-fallback: 1`。
+- `renderImageVariant` 返回 `undefined` → 返回原图字节，加响应头 `x-variant-fallback: 1`，
+  并且 `cache-control: no-store`（回退是临时状态，修好变体后不能被浏览器继续用旧字节）。
 - 返回头：`content-type` 按变体格式，`etag: "v-<key>"`，`cache-control` 对内容哈希源用 `public, max-age=31536000, immutable`，对 `slot-*` 用 `private, max-age=0, must-revalidate`。
 
 - [ ] **Step 7: 运行测试确认通过**

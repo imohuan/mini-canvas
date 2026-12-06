@@ -221,9 +221,8 @@ export function canvasesRoutes(
         ...inlineAssetHeaders(mimeFromName(name)),
         'x-variant-fallback': '1',
         ...(stat ? { 'last-modified': new Date(stat.mtimeMs).toUTCString() } : {}),
-        'cache-control': isSlotName(name)
-          ? 'private, max-age=0, must-revalidate'
-          : 'public, max-age=31536000, immutable',
+        // 回退是临时状态：修好变体后必须立刻能拿到新字节，不能被浏览器缓存一年。
+        'cache-control': 'no-store',
       })
     }
 

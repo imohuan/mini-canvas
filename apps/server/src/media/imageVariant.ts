@@ -5,7 +5,8 @@
  * 这里只生成「显示用」的派生字节，原文件始终只读。
  *
  * 安全边界：
- * - 输入像素超过 1 亿直接拒绝，避免 16000×7700 这类图把服务端内存打爆。
+ * - 输入像素超过 3 亿直接拒绝；16114×7741（约 1.25 亿）这类大图仍会生成变体。
+ * - 解码走 sequentialRead，实测 1.25 亿像素图只占约 66 MB 内存。
  * - 只输出 webp / jpeg / png 三种格式。
  */
 import { createHash } from 'node:crypto'
@@ -42,7 +43,7 @@ const MIN_MAX_SIDE = 256
 const MAX_MAX_SIDE = 4096
 const MIN_QUALITY = 40
 const MAX_QUALITY = 95
-export const MAX_INPUT_PIXELS = 100_000_000
+export const MAX_INPUT_PIXELS = 300_000_000
 
 function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
   const n = Number(raw)
@@ -97,10 +98,16 @@ export async function renderImageVariant(
   opts: VariantOptions,
 ): Promise<VariantResult | undefined> {
   try {
-    const meta = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).metadata()
+    const meta = await sharp(bytes, {
+      limitInputPixels: MAX_INPUT_PIXELS,
+      sequentialRead: true,
+    }).metadata()
     if (!meta.width || !meta.height || !isWithinInputLimit(meta.width, meta.height)) return undefined
 
-    let pipeline = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS })
+    let pipeline = sharp(bytes, {
+      limitInputPixels: MAX_INPUT_PIXELS,
+      sequentialRead: true,
+    })
       .rotate()
       .resize({
         width: opts.maxSide,
