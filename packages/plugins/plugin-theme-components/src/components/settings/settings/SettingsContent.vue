@@ -3,9 +3,10 @@ import type { Component, ComponentPublicInstance } from 'vue'
 import type { SettingsPanelSource } from '@plume-canvas/canvas-render'
 import ShadcnSettingsSection from '../ShadcnSettingsSection.vue'
 import type { ContentBlock, NavEntry, Section } from './settingsMenuModel'
-import TierTierPreview from '../TierTierPreview.vue'
 import TierTimelineSettings from '../TierTimelineSettings.vue'
-import { tierSectionSpec } from '../tierSection'
+import RasterTierSettings from '../RasterTierSettings.vue'
+import LoadingTierSettings from '../LoadingTierSettings.vue'
+import { tierSectionConsumesField, tierSectionSpec } from '../tierSection'
 import { useUiComponentOutside } from '../../../composables/useUiComponentOutside'
 
 /**
@@ -39,9 +40,20 @@ function selectTab(key: string): void {
   emit('select-tab', key)
 }
 
-/** 图片分档改用交互式时间轴；视频分档暂时保留原来的只读三卡预览。 */
-function isImageTierSection(section: Section): boolean {
-  return tierSectionSpec(section.key)?.prefix === 'image'
+/** 分档 section 用哪套自绘编辑器；非分档 section 返回 undefined。 */
+function tierEditorFor(section: Section): Component | undefined {
+  const spec = tierSectionSpec(section.key)
+  if (!spec) return undefined
+  if (spec.kind === 'media') return TierTimelineSettings
+  if (spec.kind === 'raster') return RasterTierSettings
+  return LoadingTierSettings
+}
+
+/** 编辑器接管过的字段不再由默认字段渲染器画第二遍。 */
+function visibleBlocks(section: Section): ContentBlock[] {
+  return props.sectionBlocks(section).filter(
+    (block) => block.kind !== 'field' || !tierSectionConsumesField(section.key, block.key),
+  )
 }
 </script>
 
@@ -121,39 +133,34 @@ function isImageTierSection(section: Section): boolean {
             <component :is="section.page" :group="section.groups[0]" :settings="props.settings" />
           </div>
           <ShadcnSettingsSection v-else :title="section.label">
-            <TierTimelineSettings
-              v-if="isImageTierSection(section)"
+            <component
+              :is="tierEditorFor(section)"
+              v-if="tierEditorFor(section)"
               :section-id="section.key"
               :group="section.groups[0]"
               :settings="props.settings"
             />
-            <TierTierPreview
-              v-else-if="tierSectionSpec(section.key)"
-              :section-id="section.key"
-              :group="section.groups[0]"
-              :settings="props.settings"
-            />
-            <template v-if="!isImageTierSection(section)">
-              <template
-                v-for="block in sectionBlocks(section)"
-                :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
-              >
-                <component
-                  :is="fieldRenderer"
-                  v-if="block.kind === 'field'"
-                  :group="block.group"
-                  :field-key="block.key"
-                  :settings="props.settings"
-                />
-                <component
-                  v-else
-                  :is="block.occ.component"
-                  :group="block.group"
-                  :settings="props.settings"
-                />
-              </template>
-              <p v-if="!sectionBlocks(section).length" class="psd-empty-line">这个分组还没有可配置项</p>
+            <template
+              v-for="block in visibleBlocks(section)"
+              :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
+            >
+              <component
+                :is="fieldRenderer"
+                v-if="block.kind === 'field'"
+                :group="block.group"
+                :field-key="block.key"
+                :settings="props.settings"
+              />
+              <component
+                v-else
+                :is="block.occ.component"
+                :group="block.group"
+                :settings="props.settings"
+              />
             </template>
+            <p v-if="!tierEditorFor(section) && !visibleBlocks(section).length" class="psd-empty-line">
+              这个分组还没有可配置项
+            </p>
           </ShadcnSettingsSection>
         </section>
       </template>
@@ -175,39 +182,34 @@ function isImageTierSection(section: Section): boolean {
             <component :is="section.page" :group="section.groups[0]" :settings="props.settings" />
           </div>
           <ShadcnSettingsSection v-else :title="section.label">
-            <TierTimelineSettings
-              v-if="isImageTierSection(section)"
+            <component
+              :is="tierEditorFor(section)"
+              v-if="tierEditorFor(section)"
               :section-id="section.key"
               :group="section.groups[0]"
               :settings="props.settings"
             />
-            <TierTierPreview
-              v-else-if="tierSectionSpec(section.key)"
-              :section-id="section.key"
-              :group="section.groups[0]"
-              :settings="props.settings"
-            />
-            <template v-if="!isImageTierSection(section)">
-              <template
-                v-for="block in sectionBlocks(section)"
-                :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
-              >
-                <component
-                  :is="fieldRenderer"
-                  v-if="block.kind === 'field'"
-                  :group="block.group"
-                  :field-key="block.key"
-                  :settings="props.settings"
-                />
-                <component
-                  v-else
-                  :is="block.occ.component"
-                  :group="block.group"
-                  :settings="props.settings"
-                />
-              </template>
-              <p v-if="!sectionBlocks(section).length" class="psd-empty-line">这个分组还没有可配置项</p>
+            <template
+              v-for="block in visibleBlocks(section)"
+              :key="block.kind === 'field' ? 'f-' + block.group + '-' + block.key : 's-' + block.occ.id"
+            >
+              <component
+                :is="fieldRenderer"
+                v-if="block.kind === 'field'"
+                :group="block.group"
+                :field-key="block.key"
+                :settings="props.settings"
+              />
+              <component
+                v-else
+                :is="block.occ.component"
+                :group="block.group"
+                :settings="props.settings"
+              />
             </template>
+            <p v-if="!tierEditorFor(section) && !visibleBlocks(section).length" class="psd-empty-line">
+              这个分组还没有可配置项
+            </p>
           </ShadcnSettingsSection>
         </section>
       </template>

@@ -70,7 +70,7 @@ describe('档位时间轴模型', () => {
     expect(tierAtZoom(model, 3)).toBe('high')
   })
 
-  it('视频前缀读数不串到图片', () => {
+  it('视频前缀读数不串到图片，第一档是原生帧', () => {
     const model = tierTimelineModel(
       'video',
       read({
@@ -83,7 +83,8 @@ describe('档位时间轴模型', () => {
     )
     expect(model.tiers.low.maxSide).toBe(320)
     expect(model.tiers.mid.maxSide).toBe(800)
-    expect(model.tiers.high.maxSide).toBe(1440)
+    expect(model.tiers.high.maxSide).toBeNull()
+    expect(model.tiers.high.native).toBe(true)
   })
 })
 

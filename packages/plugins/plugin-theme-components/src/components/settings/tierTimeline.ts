@@ -16,7 +16,10 @@ export interface TierTimelineTier {
   id: TierTimelineId
   name: string
   short: string
-  maxSide: number
+  /** 画布显示的最大边；null = 直接用原生尺寸（视频第一档） */
+  maxSide: number | null
+  /** 是否直接使用原始画面，不额外缩放 */
+  native: boolean
   /** 这一档开始生效的缩放值 */
   threshold: number
   tone: TierTimelineTone
@@ -30,6 +33,14 @@ export interface TierTimelineModel {
   highThreshold: number
   tiers: Record<TierTimelineId, TierTimelineTier>
   order: TierTimelineId[]
+}
+
+/** 只保留夹阈值需要的四个数，加载态 / 可视化分档也能复用。 */
+export interface TierThresholdBounds {
+  minZoom: number
+  maxZoom: number
+  midThreshold: number
+  highThreshold: number
 }
 
 const MIN_ZOOM_FLOOR = 0.05
@@ -87,12 +98,15 @@ export function tierTimelineModel(
   const { mid, high } = normalizeThresholds(rawMid, rawHigh, minZoom)
   const video = prefix === 'video'
 
+  const nativeHigh = video
+
   const tiers: Record<TierTimelineId, TierTimelineTier> = {
     low: {
       id: 'low',
       name: video ? '低清帧' : '低清档',
       short: '低清',
       maxSide: side(get(prefix + 'Tier3Width'), DEFAULT_LOW_SIDE, 16),
+      native: false,
       threshold: minZoom,
       tone: 'info',
     },
@@ -101,6 +115,7 @@ export function tierTimelineModel(
       name: video ? '中清帧' : '中清档',
       short: '中清',
       maxSide: side(get(prefix + 'Tier2Width'), DEFAULT_MID_SIDE, 32),
+      native: false,
       threshold: mid,
       tone: 'warn',
     },
@@ -108,7 +123,8 @@ export function tierTimelineModel(
       id: 'high',
       name: video ? '原生帧' : '高清档',
       short: video ? '原生' : '高清',
-      maxSide: side(get(prefix + 'DisplayMaxSide'), DEFAULT_HIGH_SIDE, 256),
+      maxSide: nativeHigh ? null : side(get(prefix + 'DisplayMaxSide'), DEFAULT_HIGH_SIDE, 256),
+      native: nativeHigh,
       threshold: high,
       tone: 'accent',
     },
@@ -166,6 +182,7 @@ export function tierThresholdKey(prefix: string, id: TierTimelineId): string | n
 
 /** 改一档的最大边时，写回哪几个 key。 */
 export function tierSidePatch(prefix: string, id: TierTimelineId, maxSide: number): Record<string, number> {
+  if (prefix === 'video' && id === 'high') return {}
   const value = clamp(Math.round(maxSide), 16, 4096)
   if (id === 'low') return { [prefix + 'Tier3Width']: value, [prefix + 'Tier3Height']: value }
   if (id === 'mid') return { [prefix + 'Tier2Width']: value, [prefix + 'Tier2Height']: value }
@@ -174,4 +191,43 @@ export function tierSidePatch(prefix: string, id: TierTimelineId, maxSide: numbe
 
 export function tierQualityKey(prefix: string): string {
   return prefix + 'ThumbQuality'
+}
+
+/** 「恢复默认」要写的全部键；图片有高清档尺寸，视频第一档是原生帧所以没有。 */
+export function tierResetValues(prefix: string): Array<[string, number]> {
+  const values: Array<[string, number]> = [
+    [prefix + 'Tier3Width', DEFAULT_LOW_SIDE],
+    [prefix + 'Tier3Height', DEFAULT_LOW_SIDE],
+    [prefix + 'Tier2Width', DEFAULT_MID_SIDE],
+    [prefix + 'Tier2Height', DEFAULT_MID_SIDE],
+    [prefix + 'Tier3Zoom', DEFAULT_MID_THRESHOLD],
+    [prefix + 'Tier2Zoom', DEFAULT_HIGH_THRESHOLD],
+    [tierQualityKey(prefix), DEFAULT_QUALITY],
+  ]
+  if (prefix === 'image') values.push([prefix + 'DisplayMaxSide', DEFAULT_HIGH_SIDE])
+  return values
+}
+
+/** 阈值夹在相邻档位之间，避免两个手柄重叠或穿过彼此。 */
+export function clampTierThreshold(
+  id: TierTimelineId,
+  value: number,
+  current: TierThresholdBounds,
+): number {
+  if (id === 'mid') {
+    return round2(Math.min(current.highThreshold - 0.01, Math.max(current.minZoom + 0.01, value)))
+  }
+  if (id === 'high') {
+    return round2(Math.min(current.maxZoom - 0.05, Math.max(current.midThreshold + 0.01, value)))
+  }
+  return current.minZoom
+}
+
+export function round2(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+export function firstOf(value: number | number[] | undefined): number {
+  if (Array.isArray(value)) return value[0] ?? 0
+  return typeof value === 'number' ? value : 0
 }

@@ -139,7 +139,7 @@ describe('图片分档时间轴', () => {
     app.mount(host)
     await nextTick()
 
-    host.querySelector<HTMLButtonElement>('.tier-timeline__reset')?.click()
+    host.querySelector<HTMLButtonElement>('.tier-panel__reset')?.click()
     await new Promise((resolve) => setTimeout(resolve, 260))
 
     expect(values.imageTier3Zoom).toBe(0.3)
@@ -151,8 +151,11 @@ describe('图片分档时间轴', () => {
   })
 
   it('阈值手柄不用 resize 光标', () => {
-    const source = readFileSync('src/components/settings/TierTimelineSettings.vue', 'utf8')
-    expect(source).not.toContain('ew-resize')
-    expect(source).not.toContain('col-resize')
+    const sources = [
+      readFileSync('src/components/settings/TierTimelineSettings.vue', 'utf8'),
+      readFileSync('src/components/settings/TierTrack.vue', 'utf8'),
+    ].join('\n')
+    expect(sources).not.toContain('ew-resize')
+    expect(sources).not.toContain('col-resize')
   })
 })

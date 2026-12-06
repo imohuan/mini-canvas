@@ -28,7 +28,7 @@ const spec = computed(() => tierSectionSpec(props.sectionId))
 const rows = computed(() => {
   void tick.value
   const item = spec.value
-  if (!item) return []
+  if (!item?.prefix) return []
   const values = new Map(
     props.settings.groupOf(props.group).map((field) => [field.key, field.value]),
   )
