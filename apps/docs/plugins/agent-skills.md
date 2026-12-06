@@ -101,41 +101,141 @@ Get-Item C:\Users\Administrator\.plume\agent\plume-canvas\agents\canvas-agent\ag
 
 ## 五、让 Agent 启动时自动装
 
-插件可以在 `apply(ctx)` 里登记启动任务：
+插件可以在 `apply(ctx)` 里登记启动任务。先看三种写法：
 
 ```ts
 // 文件：packages/plugins/my-plugin/src/index.ts
-ctx.agent.skillBootstrap({
-  id: 'my-plugin/my-skill',        // 本插件内唯一
-  ref: { key: 'my-skill' },        // 引用远程清单里的技能
-  optional: true,                  // 装失败不影响 Agent 启动
-}, { order: 100 })
+export function apply(ctx) {
+  // 写法 1：引用远程清单里的技能。首选。
+  ctx.agent.skillBootstrap(
+    { id: 'my-plugin/docs', ref: { key: 'my-skill', optional: true } },
+    { order: 100 },
+  )
+
+  // 写法 2：不走清单，直接装一个 GitHub 仓库。
+  // 这里只取仓库里的 agents/skills/writer 目录当技能根。
+  ctx.agent.skillBootstrap({
+    id: 'my-plugin/github-skill',
+    ref: {
+      github: {
+        repo: 'owner/skill-repo',
+        ref: 'main',
+        layout: { mode: 'subdir', root: 'agents/skills/writer' },
+      },
+      key: 'writer',
+      optional: true,
+    },
+  })
+
+  // 写法 3：用 npx skills 装。只认这条固定命令。
+  ctx.agent.skillBootstrap({
+    id: 'my-plugin/npm-skill',
+    ref: { npx: 'npx -y skills add owner/repo', key: 'writer', optional: true },
+  })
+}
 ```
 
-行为：
+### `skillBootstrap(task, opts?)` 参数
 
-- 写进 KV `agent-skill-bootstrap`，插件卸载时按 `owner + id` 自动移除。
-- 已装好的跳过；失败的记状态，下次启动或手动重试继续。
-- 新登记会立刻排队安装，装完自动挂到当前 Agent。
+| 参数 | 必填 | 意思 |
+| --- | --- | --- |
+| `task.id` | 是 | 任务名。同一个插件里要唯一；写两次同名就是替换旧任务 |
+| `task.ref` | 是 | 要装哪个技能。三种写法见下一张表 |
+| `task.optional` | 否 | `true` = 安装失败不影响 Agent 启动，只记失败原因 |
+| `task.owner` | 不要写 | 程序自动填插件名；插件卸载时用它回收自己登记的任务 |
+| `opts.order` | 否 | 安装排队顺序，数字小的先装。不写就是 `100` |
+
+### `task.ref` 的三种写法
+
+| 写法 | 字段 | 用在什么时候 |
+| --- | --- | --- |
+| `{ key }` | `key`：清单里的技能名 | 首选。技能集中放在远程清单，以后不用改插件就能升级 |
+| `{ github }` | `repo`：`owner/repo`；`ref`：分支或 tag，默认 `main`；`layout.mode`：`whole-repo` / `subdir` / `children`；`layout.root`：仓库内目录；`key`：本机技能目录名，省略时取仓库名 | 仓库还没进清单，或想精确指定某个目录 |
+| `{ npx }` | `npx`：必须是 `npx -y skills add owner/repo` 或 `npx -y skills add npm包名`；`key`：必须给一个合法目录名 | 兼容 `skills` CLI 发布的技能包 |
+
+行为记三条：
+
+1. 任务写进宿主 KV `agent-skill-bootstrap`。同一个 `owner + id` 再次登记就是覆盖。
+2. 插件卸载时，它登记的任务自动移除，不残留。
+3. 新登记会立刻排队安装；已装好的跳过，失败的原地记状态，可重试。
 
 ## 六、让模型按需用技能
 
-Provider 动作可以声明：
+Provider 的技能引用写在 **provider 文件**里。先给完整示例：
 
-```ts
-skillRefs: [{ key: 'seedance-2.0', optional: true }]
+```js
+// 文件：<数据根>/providers/my-platform.js
+const provider = {
+  id: 'my-platform',
+  title: '我的平台',
+  // 轻量标记：老 Provider 不改结构也能写。界面显示时会自动去掉这个标记。
+  description: '示例平台 [skill:my-platform-guide]',
+  // 平台级兜底引用：只有动作里没写引用时才生效
+  skillRefs: [{ key: 'my-platform-guide', optional: true }],
+  actions: [
+    {
+      id: 'my-platform:video',
+      title: '视频生成',
+      // 推荐写在动作上：Agent 真正用这个模型时才安装
+      skillRefs: [{ key: 'seedance-2.0', optional: true }],
+      needsPrompt: true,
+      nodeTypes: ['video'],
+    },
+    {
+      id: 'my-platform:writer',
+      title: '文案改写',
+      // 不走清单，直接取 GitHub 仓库里的一个目录
+      skillRefs: [{
+        github: {
+          repo: 'owner/skill-repo',
+          ref: 'main',
+          layout: { mode: 'subdir', root: 'agents/skills/writer' },
+        },
+        key: 'writer',
+        optional: true,
+      }],
+      needsPrompt: true,
+      nodeTypes: ['text'],
+    },
+    {
+      id: 'my-platform:npm-skill',
+      title: 'CLI 技能包',
+      // 用 npx skills 装。只认这条固定命令，不能写 &&、管道或重定向。
+      skillRefs: [{ npx: 'npx -y skills add owner/repo', key: 'writer', optional: true }],
+      needsPrompt: true,
+      nodeTypes: ['text'],
+    },
+  ],
+}
+
+export default provider
 ```
 
-也可以在 `description` 或参数 `description` 里写轻量标记 `[skill:seedance-2.0]`。
-Agent 在 `generation_actions` 里看到引用后：先调 `skill_ensure` 装好，再读根 `SKILL.md`。
-用户说「这次不用技能」可以跳过，不会强制安装。
+### 三个可写位置
 
-还支持直接给 GitHub 引用或 `npx` 引用：
+| 位置 | 怎么写 | 什么时候用 |
+| --- | --- | --- |
+| 模型动作 | `actions[].skillRefs` | **推荐**。一个平台常有多个模型，每个模型需要的技能不同；Agent 只用这个模型时才装 |
+| 整个平台 | `skillRefs`（与 `id` 同级） | 这个平台所有模型都要同一套技能时的兜底。动作里写了引用就忽略平台级 |
+| 说明文本 | `description` / `fields[].description` 里写 `[skill:key]` | 老 Provider 不想改结构。只能引用清单里的 `key` |
 
-| 写法 | 说明 |
-| --- | --- |
-| `{ github: { repo: 'owner/name', subdir: 'agents/skills' } }` | 不走远程清单，直接装这个仓库 |
-| `{ npx: 'npx -y skills add owner/repo', key: 'my-skill' }` | 只接受这一种固定形式；管道、重定向、`&&` 会被拒绝 |
+如果多处都写了，生效顺序是：**动作 `skillRefs` → 动作 `description` 标记 → 参数 `description` 标记 → 平台 `skillRefs` → 平台 `description` 标记**。
+找到第一处就停止，后面不再合并。`[skill:key]` 标记会自动从界面文案里去掉。
+
+### 三种 Provider 来源都能用
+
+| 来源 | 文件位置 | 技能引用写法 |
+| --- | --- | --- |
+| 数据目录 | `<数据根>/providers/*.js` | 用上面的示例代码 |
+| 插件自带 | `<插件目录>/providers/*.js`（或 `package.json` 的 `plume.providers`） | 同上；插件卸载后平台消失 |
+| 随包自带 | 安装目录里的 `providers/*.js` | 同上；升级服务时文件会被补回 |
+
+### 模型看到什么、做什么
+
+1. Agent 在 `generation_actions` 里看到这条动作带技能引用。
+2. Agent 先调 MCP 工具 `skill_ensure` 安装或确认技能已就绪。
+3. Agent 读共享库里的根 `SKILL.md`，按里面的说明使用子技能。
+4. 用户明确说「这次不用技能」时可以跳过，不会强制安装。
 
 ## 七、接口与 MCP 工具
 
