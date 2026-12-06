@@ -37,17 +37,15 @@ export interface VariantCacheKeyInput {
   format: VariantFormat
 }
 
-const DEFAULT_MAX_SIDE = 1080
-const DEFAULT_QUALITY = 82
 const MIN_MAX_SIDE = 256
 const MAX_MAX_SIDE = 4096
 const MIN_QUALITY = 40
 const MAX_QUALITY = 95
 export const MAX_INPUT_PIXELS = 300_000_000
 
-function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+function clampInt(raw: string | undefined, min: number, max: number): number {
   const n = Number(raw)
-  if (!Number.isFinite(n)) return fallback
+  if (!Number.isFinite(n)) return min
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
@@ -58,8 +56,8 @@ export function normalizeVariantOptions(query: {
 }): VariantOptions {
   const format = query.format === 'jpeg' || query.format === 'png' ? query.format : 'webp'
   return {
-    maxSide: clampInt(query.max, DEFAULT_MAX_SIDE, MIN_MAX_SIDE, MAX_MAX_SIDE),
-    quality: clampInt(query.q, DEFAULT_QUALITY, MIN_QUALITY, MAX_QUALITY),
+    maxSide: clampInt(query.max, MIN_MAX_SIDE, MAX_MAX_SIDE),
+    quality: clampInt(query.q, MIN_QUALITY, MAX_QUALITY),
     format,
   }
 }

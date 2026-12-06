@@ -166,8 +166,8 @@ export function canvasesRoutes(
     if (!isSafeCanvasId(id) || !isSafeResourceName(name)) {
       return c.json({ ok: false, error: '非法路径' }, 400)
     }
-    const stat = await resources.stat?.(id, name)
     const displayVariant = c.req.query('variant') === 'display'
+    const stat = displayVariant || isSlotName(name) ? await resources.stat?.(id, name) : undefined
 
     if (displayVariant && stat) {
       const opts = normalizeVariantOptions({

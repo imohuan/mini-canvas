@@ -11,11 +11,20 @@ import { CanvasDocument } from '../mcp/canvasDoc'
 
 let root: string
 let app: Hono
+let statCount = 0
+
+class CountingResourceStore extends CanvasResourceStore {
+  override async stat(canvasId: string, hashName: string) {
+    statCount += 1
+    return await super.stat(canvasId, hashName)
+  }
+}
 
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'canvas-variant-'))
   const store = new CanvasStore(root)
-  const resources = new CanvasResourceStore(root)
+  statCount = 0
+  const resources = new CountingResourceStore(root)
   const doc = new CanvasDocument(store, resources, 'default')
   app = new Hono()
   app.route('/', canvasesRoutes(store, resources, doc))
@@ -64,10 +73,12 @@ describe('GET resource?variant=display', () => {
 
   it('不带 variant 的原图路由行为不变', async () => {
     const { url, bytes } = await uploadPng()
+    const before = statCount
     const res = await app.fetch(new Request('http://x' + url))
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('image/png')
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes)
+    expect(statCount).toBe(before)
   })
 
   it('超大像素图回退原图并标记 x-variant-fallback', async () => {

@@ -9,6 +9,11 @@ import {
 
 describe('normalizeVariantOptions', () => {
   it('夹取非法参数', () => {
+    expect(normalizeVariantOptions({ max: 'abc', q: 'abc' })).toEqual({
+      maxSide: 256,
+      quality: 40,
+      format: 'webp',
+    })
     expect(normalizeVariantOptions({ max: '99999', q: '200' })).toEqual({
       maxSide: 4096,
       quality: 95,
