@@ -13,6 +13,10 @@ export interface AgentSessionLike {
   readonly provider?: string
   readonly modelId?: string
   run(messages: unknown[], opts?: Record<string, unknown>): AsyncIterable<unknown>
+  /**
+   * 老假会话只声明 AsyncIterable；真 SDK 的 run 是 AsyncGenerator。
+   * runtime 需要读它的 return 值：重试耗尽 / 致命失败由 SDK 放在这里。
+   */
   steer?(messages: unknown[]): boolean
   /**
    * 跑命名 hook 包的 user_prompt 命令（SDK 的目标启动入口）。

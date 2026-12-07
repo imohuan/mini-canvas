@@ -110,11 +110,13 @@ function parseUserSteeringBlock(text: string): string | null {
 export interface TranslateState {
   /** 该会话模型的上下文窗口（session_meta.model_context_window；拿不到时 null） */
   contextWindow: number | null
+  /** 最近一次模型请求是否已经报过最终失败；runtime 用它判断流是不是真的意外中断 */
+  sawFinalFailure: boolean
 }
 
 /** 造一份翻译状态（每个会话一份：窗口大小随会话固定） */
 export function createTranslateState(): TranslateState {
-  return { contextWindow: null }
+  return { contextWindow: null, sawFinalFailure: false }
 }
 
 /** 判断是不是模型消息（SDK 的 isModelMessage 等效实现；不 import 是为了可独立单测） */
@@ -245,6 +247,17 @@ function eventNotice(p: Record<string, unknown>, state: TranslateState, log?: Lo
     }
     case 'request_end': {
       const status = String(p.status ?? '')
+      if (status === 'fatal' || (status === 'retryable' && p.retry_in_ms === undefined)) {
+        state.sawFinalFailure = true
+      }
+      if (p.retry_exhausted === true) {
+        return [
+          {
+            type: 'error',
+            message: '模型请求失败：' + (String(p.error_message ?? '') || String(p.error_code ?? '') || status) + '（重试已耗尽）',
+          },
+        ]
+      }
       if (status === 'completed' || status === 'aborted') return []
       const code = String(p.error_code ?? '')
       const detail = String(p.error_message ?? '')
@@ -258,13 +271,26 @@ function eventNotice(p: Record<string, unknown>, state: TranslateState, log?: Lo
           },
         ]
       }
+      if (status !== 'fatal' && p.retry_in_ms !== undefined) {
+        return [
+          {
+            type: 'notice',
+            message:
+              '模型请求失败，正在第 ' +
+              String(p.attempt ?? '?') +
+              ' 次尝试后自动重试（约 ' +
+              String(p.retry_in_ms) +
+              ' ms）',
+          },
+        ]
+      }
       return [
         {
-          type: status === 'fatal' ? 'error' : 'notice',
+          type: 'error',
           message:
             status === 'fatal'
               ? '模型请求失败：' + (detail || code || status) + '（不会重试，需要先改配置）'
-              : '模型请求失败：' + (detail || code || status),
+              : '模型请求失败：' + (detail || code || status) + '（重试已耗尽）',
         },
       ]
     }

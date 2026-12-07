@@ -22,7 +22,7 @@ export interface ToolFailure {
  *    —— SDK 的 read_file 失败文案，第一条就是它，以前完全匹配不上；
  *  - `not a file` / `is a directory` 这类后缀同样算失败。
  */
-const FAIL_RE = /^(error|fatal|exception|traceback|eperm|enoent|eacces|epipe|command failed|failed|file not found|failed to read|错误|失败)\b|^[A-Za-z]*Error\s*:/i
+const FAIL_RE = /^(error|fatal|exception|traceback|eperm|enoent|eacces|epipe|command failed|failed|file not found|failed to read|错误|失败|模型请求失败)|^[A-Za-z]*Error\s*:/i
 
 /** 首行里出现这些短语也算失败（SDK 把它们拼在句子中间，不以它们开头） */
 const FAIL_HINT_RE = /\b(\d+\s*)?(is not a file|is a directory|does not exist|no such file)\b/i

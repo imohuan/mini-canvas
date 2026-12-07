@@ -477,6 +477,7 @@ export class AgentRuntime {
       prefs: mergeMarkupPrefs(input.prefs, input.text),
     })
     const entry = this.live.get(this.key(canvasId, id))!
+    if (!entry.state) entry.state = createTranslateState()
     const userMessages: unknown[] = await this.buildTurnMessages(input.text, input.images, input.harnessText)
     /**
      * 审批的推送通道（真机实测的洞）：
@@ -608,7 +609,40 @@ export class AgentRuntime {
         return final
       }
 
-      for await (const msg of entry.session.run(userMessages, { signal: own.signal, approve })) {
+      const runMessages = entry.session.run(userMessages, { signal: own.signal, approve })
+      const runIterator = (
+        runMessages as unknown as AsyncGenerator<unknown, unknown, unknown>
+      )[Symbol.asyncIterator]()
+      let emittedFinalFailure = false
+      while (true) {
+        const item = await runIterator.next()
+        if (item.done) {
+          const cutoff = item.value as { kind?: string; errorMessage?: string; errorCode?: string } | undefined
+          if (cutoff?.kind === 'llm_failure') {
+            for (const ev of translateMessage({
+              type: 'event_msg',
+              payload: {
+                type: 'request_end',
+                status: 'fatal',
+                error_code: cutoff.errorCode,
+                error_message: cutoff.errorMessage,
+                retry_exhausted: true,
+              },
+            }, entry.state, (m, extra) => this.log(m, extra))) {
+              if (ev.type === 'error' && this.deps.hub) this.deps.hub.append(canvasId, id, ev)
+              if (ev.type === 'error') {
+                await this.deps.store
+                  .appendTurn(canvasId, id, { role: 'assistant', text: ev.message, error: true, ts: Date.now() })
+                  .catch(() => undefined)
+                await this.deps.store.setLastError(canvasId, id, ev.message).catch(() => undefined)
+              }
+              yield ev
+            }
+            emittedFinalFailure = true
+          }
+          break
+        }
+        const msg = item.value
         for (const ev of translateMessage(msg, entry.state, (m, extra) => this.log(m, extra))) {
           // 目标轮次边界（stop hook 每轮跑一次）：让 gooalRuntime 读一次 GOAL.json 推 goal_state，
           // 否则「第 N 轮 / 已用」只在整轮 run 结束时才更新（真机：3 → 7 跳号）。
@@ -661,8 +695,11 @@ export class AgentRuntime {
           } else if (ev.type === 'error') {
             // 模型层失败落转录（用户口径 2026-10-16：错误留在对话流里，刷新后仍可见；
             // 回放时画错误样式，见前端 error:true 的渲染）。
+            if (this.deps.hub) {
+              this.deps.hub.append(canvasId, id, ev)
+            }
             await this.deps.store
-              .appendTurn(canvasId, id, { role: 'assistant', text: ev.message, error: true, ts: Date.now() })
+              .setLastError(canvasId, id, ev.message)
               .catch(() => undefined)
           } else if (ev.type === 'notice' && ev.message === '已按停止，这一轮到此为止') {
             // 终止落转录（用户口径 2026-10-17：「已停止」标记刷新后仍要看得见）。
@@ -673,6 +710,16 @@ export class AgentRuntime {
           }
           yield ev
         }
+      }
+      if (assistantText === '' && !entry.state.sawFinalFailure && !emittedFinalFailure) {
+        if (this.deps.hub) {
+          this.deps.hub.append(canvasId, id, { type: 'error', message: '模型请求失败：流意外结束' })
+        }
+        await this.deps.store
+          .appendTurn(canvasId, id, { role: 'assistant', text: '模型请求失败：流意外结束', error: true, ts: Date.now() })
+          .catch(() => undefined)
+        await this.deps.store.setLastError(canvasId, id, '模型请求失败：流意外结束').catch(() => undefined)
+        yield { type: 'error', message: '模型请求失败：流意外结束' }
       }
       // 会话命名**全部放到后台异步**：起名（AI 调用可能要几秒）不该卡在响应流上 ——
       // 卡在流上会让前端在「生成完成」之后还多等一段（加载态被拉长，用户实测）。
@@ -695,6 +742,9 @@ export class AgentRuntime {
       await this.deps.store
         .appendTurn(canvasId, id, { role: 'assistant', text: message, error: true, ts: Date.now() })
         .catch(() => undefined)
+      if (this.deps.hub) {
+        this.deps.hub.append(canvasId, id, { type: 'error', message })
+      }
       yield { type: 'error', message }
     } finally {
       entry.running = false
