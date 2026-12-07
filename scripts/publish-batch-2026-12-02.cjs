@@ -48,6 +48,7 @@ const ALL_JOBS = [
   { rel: 'packages/plugins/plugin-agent', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-bottom-bar', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-clipboard', kind: 'plugin' },
+  { rel: 'packages/plugins/plugin-context-menu', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-cloud-client', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-cursor-effect', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-demo-kit', kind: 'plugin' },
