@@ -19,14 +19,16 @@ import type { DocService } from '@plume-canvas/canvas-data'
 import { repairLegacyTierZooms, thumbTierFields, thumbTierKeys } from './thumbTier'
 import { imageTitleExtra } from './imageNodeData'
 import { cardSizePatch, followedCardSizePatch, readImageFitLimits } from './imageFit'
-import { resolveImageSrc } from './imageRefs'
+import { readImageSourceFields, resolveImageSrc } from './imageRefs'
 import ImageContent from './ImageContent.vue'
 import ImageTopToolbar from './ImageTopToolbar.vue'
+import ImageFullscreenOverlay from './ImageFullscreenOverlay.vue'
 import ImageFrameOverlay from './ImageFrameOverlay.vue'
 import ImageOverlays from './ImageOverlays.vue'
 import ImagePaintPanel from './ImagePaintPanel.vue'
 import { beginCrop, beginExpand, endEdit, onEditModeChange } from './cropSession'
 import { beginPaint, endPaint, isPainting, onPaintModeChange, paintState, redoStroke, undoStroke } from './paintSession'
+import { openImagePreview } from './imagePreviewBus'
 import { createImageOps, cropImage, downloadImageNode, expandImageNode, paintImageNodes, rotateImage, uploadImage } from './imageOps'
 import { pickImageFile, readImageSize } from './imageTransform'
 import type { Rect } from '@plume-canvas/canvas-render'
@@ -413,6 +415,14 @@ export function apply(ctx: Context) {
     { id: 'node-image' },
   )
 
+  // 图片全屏预览浮层：命令只往总线放“现在能显示的原图地址”，浮层交给主题 MediaViewer。
+  ctx.slots.register('overlay', {
+    id: 'node-image/fullscreen-preview',
+    order: 43,
+    component: ImageFullscreenOverlay,
+    meta: { title: '图片全屏预览' },
+  })
+
   // 2b. 默认尺寸接设置面板：改完**实时**生效（没 resize 过的图片节点立刻跟着变）
   bindTypeDefaultSize(ctx, 'image', { w: 320, h: 240 }, { widthKey: 'imageDefaultWidth', heightKey: 'imageDefaultHeight' })
 
@@ -588,6 +598,30 @@ export function apply(ctx: Context) {
       const { nodeId } = (payload ?? {}) as { nodeId?: string }
       if (!nodeId) return false
       return rotateImage(ops, nodeId)
+    },
+  })
+  ctx.commands.register({
+    id: 'image:fullscreen-preview',
+    title: '全屏预览',
+    areas: ['node'],
+    order: 15,
+    nodeVisible: node => node.type === 'image',
+    run: async (_c, payload) => {
+      const { nodeId } = (payload ?? {}) as { nodeId?: string }
+      const doc = ctx.tryGet<{
+        getNode(id: string): { type?: string; data?: Record<string, unknown> } | undefined
+      }>('doc')
+      const node = nodeId ? doc?.getNode(nodeId) : undefined
+      if (node?.type !== 'image') return false
+      const url = await resolveImageSrc(ctx, node.data)
+      if (!url) return false
+      const { imageName } = node.data as { imageName?: unknown }
+      openImagePreview({
+        name: typeof imageName === 'string' && imageName ? imageName : '图片预览',
+        kind: 'image',
+        url,
+      })
+      return true
     },
   })
   ctx.commands.register({

@@ -18,6 +18,7 @@
 import { computed, ref } from 'vue'
 import { SlotAnchor, SlotComposer, useCanvasRender, useSoleNodeSelected, useUiComponent, ToolbarIcon } from '@plume-canvas/canvas-render'
 import { createAudioOps, defaultTransform, uploadAudio } from './audioOps'
+import { readAudioSourceFields } from './audioRefs'
 
 const props = defineProps<{ id: string; data: Record<string, unknown> }>()
 
@@ -27,6 +28,10 @@ const Button = useUiComponent('Button')
 const selected = useSoleNodeSelected(props.id)
 
 const visible = computed(() => selected.value)
+const hasAudio = computed(() => {
+  const { resourceId, url } = readAudioSourceFields(props.data)
+  return resourceId !== '' || url !== ''
+})
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -34,12 +39,19 @@ const uploading = ref(false)
 /** 图标内联 SVG（与节点类型注册的 icon / 图片·视频顶栏同款写法：viewBox 24、线性、currentColor） */
 const ICON_UPLOAD =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>'
+const ICON_DOWNLOAD =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
 
 /** 读/写句柄：读 nodeStore、写 graph（唯一写入口 → 进历史 + 落盘）；与命令侧同一份接线 */
 const ops = createAudioOps(ctx)
 
 function openPicker(): void {
   fileInput.value?.click()
+}
+
+function download(): void {
+  ctx.get<{ runCommand(id: string, ...payload: unknown[]): unknown }>('canvas')
+    .runCommand('audio:download', { nodeId: props.id })
 }
 
 async function onFileChange(e: Event): Promise<void> {
@@ -69,6 +81,12 @@ async function onFileChange(e: Event): Promise<void> {
         <Button variant="ghost" size="icon-sm" type="button"
           title="上传音频" aria-label="上传音频" :disabled="uploading" @click="openPicker">
           <ToolbarIcon :icon="ICON_UPLOAD" />
+        </Button>
+      </SlotAnchor>
+      <SlotAnchor v-if="hasAudio" id="host/download" :order="600">
+        <Button variant="ghost" size="icon-sm" type="button"
+          title="下载音频" aria-label="下载音频" @click="download">
+          <ToolbarIcon :icon="ICON_DOWNLOAD" />
         </Button>
       </SlotAnchor>
     </SlotComposer>

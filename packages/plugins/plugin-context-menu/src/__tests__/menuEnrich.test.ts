@@ -49,6 +49,17 @@ describe('enrichMenuItems（图标 + hover 描述补齐）', () => {
     expect(out[0].icon).not.toEqual(out[1].icon)
     expect(out[1].icon).not.toEqual(out[2].icon)
   })
+
+  it('媒体与节点操作图标区分', () => {
+    const out = enrichMenuItems([
+      item({ id: 'image:fullscreen-preview', label: '全屏预览', commandId: 'image:fullscreen-preview' }),
+      item({ id: 'agent:reference-node', label: '引用到 Agent', commandId: 'agent:reference-node' }),
+      item({ id: 'ui:node-save-to-assets', label: '收藏到资产库', commandId: 'ui:node-save-to-assets' }),
+    ])
+    expect(out[0].icon).not.toEqual(out[1].icon)
+    expect(out[1].icon).not.toEqual(out[2].icon)
+    expect(out[2].icon).not.toEqual(out[0].icon)
+  })
   it('未知命令给默认图标与空描述（仍保持 icon 恒在）', () => {
     const [it] = enrichMenuItems([item({ id: 'x:y', label: '未知', commandId: 'x:y' })])
     expect(it.icon).toContain('<svg')

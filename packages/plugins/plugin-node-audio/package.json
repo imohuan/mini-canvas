@@ -23,7 +23,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "vite build"
+    "build": "vite build",
+    "watch": "node scripts/watch.mjs"
   },
   "peerDependencies": {
     "vue": "^3.5.34"

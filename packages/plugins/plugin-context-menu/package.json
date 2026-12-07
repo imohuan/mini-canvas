@@ -19,6 +19,7 @@
   },
   "scripts": {
     "build": "vite build",
+    "watch": "node scripts/watch.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:vue": "vue-tsc --noEmit",
     "test": "vitest run"

@@ -63,6 +63,8 @@ const ICON_CROP =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M18 22V8a2 2 0 0 0-2-2H2" /></svg>'
 const ICON_EXPAND =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+const ICON_DOWNLOAD =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
 const ICON_CONFIRM =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
 const ICON_CANCEL =
@@ -93,6 +95,12 @@ function onCrop(): void {
 
 function onExpand(): void {
   beginExpand(props.id)
+}
+
+function download(): void {
+  ctx
+    .get<{ runCommand(id: string, ...payload: unknown[]): unknown }>('canvas')
+    .runCommand('image:download', { nodeId: props.id })
 }
 
 /** 确认编辑：把会话里的草稿交给命令（命令负责写回 + 退出编辑态） */
@@ -172,6 +180,12 @@ function cancelEdit(): void {
       </SlotAnchor>
       <SlotAnchor v-if="hasImage" id="host/paint" :order="400">
         <ImagePaintEntry :node-id="props.id" :data="props.data" />
+      </SlotAnchor>
+      <SlotAnchor v-if="hasImage" id="host/download" :order="600">
+        <Button v-if="!featureMode" variant="ghost" size="icon-sm" type="button"
+          title="下载图片" aria-label="下载图片" @click="download">
+          <ToolbarIcon :icon="ICON_DOWNLOAD" />
+        </Button>
       </SlotAnchor>
     </ImageToolbarShell>
   </div>

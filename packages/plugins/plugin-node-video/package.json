@@ -28,6 +28,7 @@
     "build": "vite build && node scripts/build-server.mjs",
     "build:web": "vite build",
     "build:server": "node scripts/build-server.mjs",
+    "watch": "node scripts/watch.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

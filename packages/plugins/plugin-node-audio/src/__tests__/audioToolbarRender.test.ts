@@ -94,6 +94,14 @@ describe('音频节点顶部操作条', () => {
     expect(html).toContain('上传音频')
   })
 
+  it('已经有音频时渲染最后面的下载入口，空音频不渲染', async () => {
+    const empty = await render('a1', {}, true)
+    expect(empty).not.toContain('下载音频')
+
+    const loaded = await render('a1', { url: AUDIO, audioName: 'voice.mp3' }, true)
+    expect(loaded).toContain('下载音频')
+  })
+
   it('定位不由本组件负责（贴边/居中/反缩放都在壳的上插槽定位层）', async () => {
     const html = await render('a1', {}, true)
     expect(html).not.toContain('position:absolute')

@@ -54,6 +54,7 @@ import { MEDIA_CREATOR_FIELD, type MediaKindCreator } from '@plume-canvas/canvas
 import { captureVideoThumb } from './videoThumbService'
 import { unifiedThumbOf, type ThumbIdentity, type ThumbResourcePort } from './videoThumbUnified'
 import { resolveVideoSrc } from './videoRefs'
+import { openPreview } from './mediaPreviewBus'
 
 /** 本插件注册的节点类型名 */
 export const VIDEO_NODE_TYPE = 'video'
@@ -591,6 +592,31 @@ export function apply(ctx: Context) {
       const time = typeof at === 'number' && Number.isFinite(at) ? at : 0
       const id = await captureFrameNode(ops, nodeId, time)
       return Boolean(id)
+    },
+  })
+  ctx.commands.register({
+    id: 'video:fullscreen-preview',
+    title: '全屏预览',
+    areas: ['node'],
+    order: 15,
+    nodeVisible: node => node.type === VIDEO_NODE_TYPE,
+    run: (_c, payload) => {
+      const { nodeId } = (payload ?? {}) as { nodeId?: string }
+      const doc = ctx.tryGet<{
+        getNode(id: string): { type?: string; data?: Record<string, unknown> } | undefined
+      }>('doc')
+      const node = nodeId ? doc?.getNode(nodeId) : undefined
+      if (node?.type !== VIDEO_NODE_TYPE) return false
+      const { videoName } = node.data as { videoName?: unknown }
+      void resolveVideoSrc(ctx, node.data).then((url) => {
+        if (!url) return
+        openPreview({
+          name: typeof videoName === 'string' && videoName ? videoName : '视频预览',
+          kind: 'video',
+          url,
+        })
+      })
+      return true
     },
   })
   ctx.commands.register({
