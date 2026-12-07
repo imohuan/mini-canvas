@@ -28,6 +28,7 @@ import {
 } from '../thumbTier'
 import { fitIntoBox } from '../thumbCanvas'
 import { makeThumbRef, thumbRefParam } from '../thumbKey'
+import { resolveDisplaySource } from '../imageDisplay'
 
 const SRC = '/api/canvases/c1/resources/9f2c1a77b3d45e10.png'
 
@@ -178,6 +179,28 @@ describe('组件回落：任何环境都不留空 src', () => {
     const html = await render('n1', {}, 0.2)
     expect(html).toContain('（无图片）')
     expect(html).not.toContain('<img')
+  })
+})
+
+describe('组件显示地址：默认档位', () => {
+  it('第二档与第三档都用服务端变体', async () => {
+    expect(await imgSrc(await render('n1', DATA, 0.33))).toBe(SRC + '?variant=display&max=512&q=80&format=webp')
+    expect(await imgSrc(await render('n1', DATA, 0.28))).toBe(SRC + '?variant=display&max=160&q=80&format=webp')
+  })
+})
+
+describe('档位切换：新图就绪前不清空旧图', () => {
+  it('上一档加载中继续显示旧图，成功后切新图', () => {
+    const from = SRC + '?variant=display&max=512&q=80&format=webp'
+    const to = SRC + '?variant=display&max=160&q=80&format=webp'
+    expect(resolveDisplaySource({ original: SRC, next: to, loaded: from, state: 'loading', tierImage: '' })).toBe(from)
+    expect(resolveDisplaySource({ original: SRC, next: to, loaded: to, state: 'ready', tierImage: '' })).toBe(to)
+  })
+
+  it('新图加载失败回退原图', () => {
+    const next = SRC + '?variant=display&max=160&q=80&format=webp'
+    expect(resolveDisplaySource({ original: SRC, next, loaded: next, state: 'failed', tierImage: '' })).toBe(SRC)
+    expect(resolveDisplaySource({ original: SRC, next, loaded: '', state: 'loading', tierImage: '' })).toBe(SRC)
   })
 })
 

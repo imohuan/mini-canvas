@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * imageDisplay.ts + resolveDisplaySource：保持上一档图直到新档就绪。
  * ImageContent —— image 节点的内容段：只负责展示图片（与两种空态）。
  *
  * 职责边界：
@@ -18,6 +19,7 @@ import { ThumbCache, type ThumbResourcePort, type TierImage } from './thumbCanva
 import { makeThumbRef, thumbRefParam } from './thumbKey'
 import { readThumbTiers, resolveThumbTier, thumbTargetFor, thumbTierKeys, type ThumbTierConfig } from './thumbTier'
 import { displayMaxSideFor, displayVariantUrl } from './displayVariant'
+import { resolveDisplaySource } from './imageDisplay'
 import { endEdit, isEditing } from './cropSession'
 import { isPainting } from './paintSession'
 import { clearImageBroken, isImageBroken, markImageBroken } from './imageStatus'
@@ -133,6 +135,15 @@ const variantSrc = computed(() => {
   )
 })
 
+/** 只有触发过 load 的变体地址才可切换；上一个可用地址保留到新地址就绪。 */
+const loadedVariant = ref('')
+loadedVariant.value = variantSrc.value
+const currentVariant = computed(() => {
+  if (!variantSrc.value) return ''
+  if (loadedVariant.value === variantSrc.value) return variantSrc.value
+  return loadedVariant.value
+})
+
 /**
  * 本节点的小图缓存 + 当前展示地址。
  *
@@ -145,9 +156,19 @@ const variantSrc = computed(() => {
  */
 const thumbCache = new ThumbCache()
 const tierImage = ref<TierImage | null>(null)
+/** 服务端变体已就绪后，本地档位图不再参与选择。 */
+const hasServerVariant = computed(() => Boolean(currentVariant.value || loadedVariant.value))
 const displaySrc = computed(() => {
   if (editing.value) return imageUrl.value
-  if (variantSrc.value) return variantSrc.value
+  if (hasServerVariant.value) {
+    return resolveDisplaySource({
+      original: imageUrl.value,
+      next: variantSrc.value,
+      loaded: loadedVariant.value,
+      state: variantSrc.value && variantSrc.value === loadedVariant.value ? 'ready' : 'loading',
+      tierImage: tierImage.value?.url || '',
+    })
+  }
   return tierImage.value?.url || imageUrl.value
 })
 
@@ -174,7 +195,7 @@ watch(
     const wantTier = tier.value
     const src = imageUrl.value
     // 云端资源已有服务端变体：不再让浏览器为了缩略图去解码原图。
-    if (editing.value || !src || variantSrc.value) {
+    if (editing.value || !src || hasServerVariant.value) {
       tierImage.value = null
       return
     }
@@ -247,6 +268,12 @@ function onImgError(): void {
   // 变体失败一次就回退原图；原图也失败才算图片失效。
   if (variantSrc.value && displaySrc.value === variantSrc.value) {
     variantFailed.value = true
+    loadedVariant.value = ''
+    return
+  }
+  if (variantSrc.value && displaySrc.value === loadedVariant.value) {
+    variantFailed.value = true
+    loadedVariant.value = ''
     return
   }
   markImageBroken(props.id)
@@ -254,6 +281,10 @@ function onImgError(): void {
 
 function onImgLoad(e: Event): void {
   clearImageBroken(props.id)
+  if (variantSrc.value && displaySrc.value === variantSrc.value) {
+    loadedVariant.value = variantSrc.value
+    tierImage.value = null
+  }
   const el = e.target as HTMLImageElement
   if (!el?.naturalWidth || !el?.naturalHeight) return
   // ★ 只在显示的就是**原图**时才把宽高写进节点。
