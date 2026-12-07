@@ -98,6 +98,8 @@ export interface AgentTurnView {
    */
   runDone?: boolean
   streaming: boolean
+  /** load() 从历史转录创建的用户回合；同一条 user_message 事件可以安全去重 */
+  replayed?: boolean
   /** 审批卡片（kind='approval' 时一定有） */
   approval?: ApprovalCard
   /**
@@ -146,7 +148,7 @@ export class ChatModel {
   }
 
   /** 记下用户这句（可带图）并开一条空的助手消息；返回助手那条的 id */
-  send(text: string, images?: string[]): string {
+  private sendTurn(text: string, images: string[] | undefined): string {
     const replyId = nextId()
     const now = Date.now()
     this.turns.push({
@@ -183,6 +185,10 @@ export class ChatModel {
     return replyId
   }
 
+  send(text: string, images?: string[]): string {
+    return this.sendTurn(text, images)
+  }
+
   private lastAssistant(): AgentTurnView | undefined {
     for (let i = this.turns.length - 1; i >= 0; i--) {
       if (this.turns[i].kind === 'assistant') return this.turns[i]
@@ -201,62 +207,31 @@ export class ChatModel {
    * AI 的回答，看起来像"AI 对着空气说话"（用户实测截图）。
    */
   acceptUserMessage(text: string, images?: string[], steered?: boolean): void {
-    /**
-     * 去重判据：**倒数第二条**是同样的用户消息 + 最后一条是空的助手占位。
-     *
-     * 为什么看"倒数第二条"而不是最后一条：用户自己点发送时，`send()` 一口气推了
-     * 「用户气泡 + 空的助手占位」两条 —— 后端这一轮再推同一条时，最后一条已经是
-     * 那个助手占位了，只盯最后一条就判不出来，会重复长出一个用户气泡
-     * （单元测试抓到的真 bug）。
-     *
-     * 只认"空的助手占位"（text 与 steps 都空）是关键：如果那条助手已经有内容了，
-     * 说明上一轮早跑完了 —— 此时的同文本用户消息是**用户真的又发了一遍**，必须补气泡。
-     */
-    const n = this.turns.length
-    const maybeUser = n >= 2 ? this.turns[n - 2] : undefined
-    const maybeAssistant = n >= 1 ? this.turns[n - 1] : undefined
-    const sameAsLastUser =
-      maybeUser !== undefined &&
-      maybeAssistant !== undefined &&
-      maybeUser.kind === 'user' &&
-      maybeUser.text === text &&
-      JSON.stringify(maybeUser.images ?? []) === JSON.stringify(images ?? []) &&
-      maybeAssistant.kind === 'assistant' &&
-      maybeAssistant.text === '' &&
-      maybeAssistant.steps.length === 0 &&
-      maybeAssistant.tools.length === 0
-    if (!sameAsLastUser) {
-      this.turns.push({
-        id: nextId(),
-        kind: 'user',
-        text,
-        ts: Date.now(),
-        ...(images?.length ? { images: [...images] } : {}),
-        ...(steered ? { steered: true } : {}),
-        thinking: '',
-        steps: [],
-        tools: [],
-        streaming: false,
-      })
-    }
-    // 无论刚造过还是已有，都要保证后面紧跟一条空的助手占位：
-    // 不然随后的 text 事件会找不到"正在回复的那条"，内容就飘到上一条助手消息里去了
-    // （用户实测：回答显示在了 AI 那一侧的上一条里）。
+    const lastUser = [...this.turns].reverse().find((turn) => turn.kind === 'user')
+    const sameIdentity =
+      lastUser !== undefined &&
+      lastUser.text === text &&
+      JSON.stringify(lastUser.images ?? []) === JSON.stringify(images ?? [])
     const tail = this.turns[this.turns.length - 1]
-    if (!tail || tail.kind !== 'assistant') {
-      // 同理（真机 2026-10-12）：开新占位前收掉上一条的加载态 —— 队列在跑着的时候自动发下一条，
-      // 不收就会出现两个「正在思考」。
-      const prev = this.lastAssistant()
-      if (prev) prev.streaming = false
-      this.turns.push({
-        id: nextId(),
-        kind: 'assistant',
-        text: '',
-        thinking: '',
-        steps: [],
-        tools: [],
-        streaming: true,
-      })
+    const isPlaceholder =
+      tail?.kind === 'assistant' &&
+      tail.text === '' &&
+      tail.steps.length === 0 &&
+      tail.tools.length === 0
+    const isLocalEcho =
+      lastUser !== undefined &&
+      sameIdentity &&
+      (lastUser.replayed === true || (tail?.kind === 'assistant' && isPlaceholder))
+    if (isLocalEcho) {
+      if (tail.kind === 'assistant' && isPlaceholder && lastUser.replayed !== true) {
+        tail.streaming = true
+      }
+      return
+    }
+    this.sendTurn(text, images)
+    if (steered) {
+      const added = this.turns[this.turns.length - 2]
+      if (added?.kind === 'user') added.steered = true
     }
   }
 
@@ -427,7 +402,7 @@ export class ChatModel {
     for (const t of turns) {
       if (t.role === 'user') {
         // send 会同时建出「用户那条」与「空的助手那条」，助手那条就是后面几条的落点
-        const replyId = this.send(t.text, t.images)
+        const replyId = this.sendTurn(t.text, t.images)
         current = this.turns.find((x) => x.id === replyId)
         // 回放用转录里的真实时间（send 现记的只是回放那一刻）
         if (current && t.ts) current.ts = t.ts
@@ -486,7 +461,10 @@ export class ChatModel {
         current.steps.push({ type: 'tool', id: toolId })
       }
     }
-    for (const t of this.turns) t.streaming = false
+    for (const t of this.turns) {
+      t.streaming = false
+      if (t.kind === 'user') t.replayed = true
+    }
   }
 
   /**

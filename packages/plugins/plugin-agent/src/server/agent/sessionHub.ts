@@ -34,6 +34,7 @@ type Subscriber = (item: HubEvent) => void
  * 它不知道该事件被分到的 seq；hub 在 append 的同一拍就能把水位推到位，不会错位。
  */
 export function isTranscriptPersisted(ev: AgentChatEvent): boolean {
+  if (ev.type === 'user_message') return true
   if (ev.type === 'text' || ev.type === 'thinking') return ev.final === true
   return ev.type === 'tool_call' || ev.type === 'tool_output'
 }

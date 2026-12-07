@@ -218,6 +218,7 @@ export interface CanvasActions {
     title?: string
     keys?: string[]
     areas?: string[]
+    nodeVisible?: (node: { id: string; type?: string; data?: Record<string, unknown> }) => boolean
     group?: string
     order?: number
     icon?: string

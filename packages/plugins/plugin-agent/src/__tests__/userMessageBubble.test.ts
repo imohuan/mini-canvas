@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { ChatModel } from '../model/sessionModel.js'
 
-describe('acceptUserMessage：从流里补用户气泡', () => {
+describe('acceptUserMessage：从流里补用户气泡（核心语义）', () => {
   it('队列自动发的那条（前端没参与）⇒ 补出用户气泡 + 助手占位', () => {
     const m = new ChatModel()
     m.acceptUserMessage('队列里的第一句')
@@ -70,5 +70,24 @@ describe('acceptUserMessage：从流里补用户气泡', () => {
     // 队列里又发了一条一模一样的（用户可能真的发两遍）
     m.acceptUserMessage('重复的一句话')
     expect(m.turns.filter((t) => t.kind === 'user')).toHaveLength(2)
+  })
+
+  it('转录里的历史用户消息回放为 user_message ⇒ 按文本 / 图 / steered 身份去重', () => {
+    const m = new ChatModel()
+    m.load([
+      { role: 'user', text: '测试一条消息，请忽略', ts: 1000 },
+      { role: 'assistant', text: '', ts: 1001 },
+      { role: 'user', text: '下载这张图片……', ts: 2000 },
+      { role: 'assistant', text: '', error: true, ts: 2001 },
+    ])
+    expect(m.turns.filter((t) => t.kind === 'user')).toHaveLength(2)
+
+    m.apply({ type: 'user_message', text: '下载这张图片……' })
+    expect(m.turns.filter((t) => t.kind === 'user')).toHaveLength(2)
+    expect(m.turns).toHaveLength(4)
+
+    m.apply({ type: 'user_message', text: '测试一条消息，请忽略' })
+    expect(m.turns.filter((t) => t.kind === 'user')).toHaveLength(2)
+    expect(m.turns).toHaveLength(4)
   })
 })

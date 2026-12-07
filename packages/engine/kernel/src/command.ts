@@ -37,6 +37,8 @@ export interface CommandDef {
   icon?: string
   /** 该命令出现在哪些区域（'node' | 'edge' | 'pane' | 'toolbar'…） */
   areas?: string[]
+  /** 仅 node 区域的显示过滤；只决定右键菜单是否列出，不影响 run/execute。 */
+  nodeVisible?: (node: { id: string; type?: string; data?: Record<string, unknown> }) => boolean
   /** 分组（菜单/工具栏分组名） */
   group?: string
   /** 排序权重（越小越靠前） */
