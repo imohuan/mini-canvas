@@ -323,6 +323,8 @@ const {
   object-fit: contain;
   border-radius: 8px;
   cursor: grab;
+  /* 缩放围绕舞台中心；滚轮缩放再用 offset 把光标下的点钉住。 */
+  transform-origin: center center;
   will-change: transform;
 }
 .mv-img--dragging { cursor: grabbing; }

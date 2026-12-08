@@ -1,4 +1,5 @@
 import { computed, ref } from "vue"
+import { zoomOffsetAtPoint, type ImageZoomPoint } from "./imageZoom"
 
 export interface ImageViewerOptions {
   isImage: () => boolean
@@ -6,6 +7,9 @@ export interface ImageViewerOptions {
 
 /** 图片/视频变换：缩放、拖拽、旋转、翻转、重置。 */
 export function useImageViewer(options: ImageViewerOptions) {
+  const MIN_SCALE = 0.25
+  const MAX_SCALE = 5
+
   // ===== 图片变换（AxImageViewer 同款：缩放 / 拖拽 / 旋转 / 翻转） =====
   const scale = ref(1)
   const rotation = ref(0)
@@ -28,8 +32,8 @@ export function useImageViewer(options: ImageViewerOptions) {
     offsetX.value = 0
     offsetY.value = 0
   }
-  function zoomIn(): void { scale.value = Math.min(scale.value + 0.25, 5) }
-  function zoomOut(): void { scale.value = Math.max(scale.value - 0.25, 0.25) }
+  function zoomIn(): void { scale.value = Math.min(scale.value + 0.25, MAX_SCALE) }
+  function zoomOut(): void { scale.value = Math.max(scale.value - 0.25, MIN_SCALE) }
   function rotateImg(): void { rotation.value = (rotation.value + 90) % 360 }
   function toggleFlip(): void { flip.value = !flip.value }
 
@@ -39,10 +43,41 @@ export function useImageViewer(options: ImageViewerOptions) {
     transition: "transform 0.2s ease",
   }))
 
+  /** 图片的变换中心：舞台正中（图片在舞台里 flex 居中，缩放前后中心都不动）。 */
+  function stageCenter(e: WheelEvent): ImageZoomPoint | null {
+    const root = e.currentTarget as HTMLElement | null
+    const stage = root?.querySelector?.(".mv-stage") as HTMLElement | null
+    if (!stage) return null
+    const rect = stage.getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  }
+
   function handleWheel(e: WheelEvent): void {
     if (!options.isImage()) return
     e.preventDefault()
-    scale.value = Math.min(Math.max(scale.value + (e.deltaY > 0 ? -0.1 : 0.1), 0.25), 5)
+    const nextScale = Math.min(
+      Math.max(scale.value + (e.deltaY > 0 ? -0.1 : 0.1), MIN_SCALE),
+      MAX_SCALE,
+    )
+    if (nextScale === scale.value) return
+    const center = stageCenter(e)
+    if (center) {
+      const offset = zoomOffsetAtPoint(
+        {
+          scale: scale.value,
+          rotation: rotation.value,
+          flip: flip.value,
+          offsetX: offsetX.value,
+          offsetY: offsetY.value,
+        },
+        nextScale,
+        { x: e.clientX, y: e.clientY },
+        center,
+      )
+      offsetX.value = offset.offsetX
+      offsetY.value = offset.offsetY
+    }
+    scale.value = nextScale
   }
   function handleMouseDown(e: MouseEvent): void {
     if (!options.isImage()) return

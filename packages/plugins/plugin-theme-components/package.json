@@ -24,7 +24,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "watch": "node scripts/watch.mjs"
   },
   "peerDependencies": {
     "lucide-vue-next": "^1.0.0",
