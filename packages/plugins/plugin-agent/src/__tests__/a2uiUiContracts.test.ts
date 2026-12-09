@@ -38,5 +38,7 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(card).toContain('props.approval.ui')
     expect(card).toContain('savedComponent')
     expect(card).toContain('savedHtml')
+    expect(card).toContain('specMatchesSchema')
+    expect(card).toContain('A2UI 已过期')
   })
 })

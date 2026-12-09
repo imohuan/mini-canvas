@@ -23,6 +23,7 @@ import {
 } from '../../model/generationActions.js'
 import ChoicePicker from './ChoicePicker.vue'
 import HtmlCardFrame from '../render/HtmlCardFrame.vue'
+import { specMatchesSchema } from '../../model/a2ui.js'
 
 const props = defineProps<{ approval: ApprovalCard }>()
 const emit = defineEmits<{
@@ -69,11 +70,18 @@ const askFields = computed(() =>
 )
 const genericForm = computed(() => schemaToFields(props.approval.schema))
 const saved = computed(() => props.approval.ui)
+const savedStale = computed(() =>
+  Boolean(
+    saved.value &&
+    props.approval.schema &&
+    !specMatchesSchema(saved.value, props.approval.schema),
+  ),
+)
 const savedComponent = computed(() =>
-  saved.value?.kind === 'component' ? saved.value : undefined,
+  saved.value?.kind === 'component' && !savedStale.value ? saved.value : undefined,
 )
 const savedHtml = computed(() =>
-  saved.value?.kind === 'html' && saved.value.html ? saved.value.html : '',
+  saved.value?.kind === 'html' && saved.value.html && !savedStale.value ? saved.value.html : '',
 )
 
 const actions = ref<GenerationActionView[]>([])
@@ -331,6 +339,9 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
         <Badge v-if="mode === 'generation'" variant="secondary">会消耗额度</Badge>
       </div>
       <p v-if="description" class="ac-a2ui-desc">{{ description }}</p>
+      <p v-if="savedStale" class="ac-a2ui-warning" role="status">
+        A2UI 已过期：工具参数定义变了，请到设置里的「A2UI 工具」重新生成。
+      </p>
     </div>
 
     <!-- 生成：模型 / 动作切换。默认是分栏，也可切卡片；带搜索。 -->
@@ -451,6 +462,13 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
   font-size: 12px;
   line-height: 18px;
   color: var(--ui-ink-dim, #919191);
+}
+
+.ac-a2ui-warning {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-warn, #e3a25f);
 }
 
 .ac-a2ui-generation {
