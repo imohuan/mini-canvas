@@ -65,7 +65,6 @@ function fieldFromProperty(key: string, raw: unknown): ToolParamDef | null {
     ? p.default
     : undefined
   const placeholder = typeof p.placeholder === 'string' ? p.placeholder : undefined
-  const columns = numberOf(p.columns)
   const unit = typeof p.unit === 'string' ? p.unit : undefined
 
   if (type === 'string') {

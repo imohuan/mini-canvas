@@ -13,9 +13,16 @@ const props = withDefaults(
     html: string
     title?: string
     maxHeight?: number
+    values?: Record<string, unknown>
+    params?: Array<Record<string, unknown>>
   }>(),
-  { title: '', maxHeight: 420 },
+  { title: '', maxHeight: 420, values: () => ({}), params: () => [] },
 )
+const emit = defineEmits<{
+  ready: []
+  'set-values': [values: Record<string, unknown>]
+  notify: [payload: { level: string; message: string }]
+}>()
 
 const frame = ref<HTMLIFrameElement | null>(null)
 const measured = ref(120)
@@ -27,14 +34,38 @@ function post(type: string, extra: Record<string, unknown> = {}): void {
 
 function onMessage(ev: MessageEvent): void {
   if (ev.source !== frame.value?.contentWindow) return
-  const d = ev.data as { type?: unknown; height?: unknown } | null
-  if (d?.type !== 'canvas:card:resize') return
-  const h = Number(d.height)
-  if (Number.isFinite(h) && h > 0) measured.value = h
+  const d = ev.data as {
+    type?: unknown
+    height?: unknown
+    values?: unknown
+    level?: unknown
+    message?: unknown
+  } | null
+  if (d?.type === 'canvas:card:resize') {
+    const h = Number(d.height)
+    if (Number.isFinite(h) && h > 0) measured.value = h
+    return
+  }
+  if (d?.type === 'canvas:card:set-values' && d.values && typeof d.values === 'object' && !Array.isArray(d.values)) {
+    emit('set-values', { ...(d.values as Record<string, unknown>) })
+    return
+  }
+  if (d?.type === 'canvas:card:notify') {
+    emit('notify', { level: String(d.level ?? 'info'), message: String(d.message ?? '') })
+  }
 }
 
 function init(): void {
-  post('canvas:card:init', { title: props.title })
+  post('canvas:card:init', {
+    title: props.title,
+    values: JSON.parse(JSON.stringify(props.values ?? {})),
+    params: JSON.parse(JSON.stringify(props.params ?? [])),
+  })
+}
+
+function onFrameLoad(): void {
+  emit('ready')
+  init()
 }
 
 onMounted(() => {
@@ -42,7 +73,7 @@ onMounted(() => {
   init()
 })
 onBeforeUnmount(() => window.removeEventListener('message', onMessage))
-watch(() => [props.html, props.title], () => init())
+watch(() => [props.html, props.title, props.values, props.params], () => init(), { deep: true })
 
 const BRIDGE =
   '<' +
@@ -54,6 +85,7 @@ const BRIDGE =
   window.api = {
     onContext: function (fn) { listeners.push(fn); if (last) fn(last) },
     ready: function () { parent.postMessage({ type: 'canvas:card:ready' }, '*') },
+    setValues: function (values) { parent.postMessage({ type: 'canvas:card:set-values', values: values }, '*') },
     resize: function (h) { parent.postMessage({ type: 'canvas:card:resize', height: h }, '*') },
     notify: function (message, level) {
       parent.postMessage({ type: 'canvas:card:notify', level: level || 'info', message: String(message) }, '*')
@@ -110,6 +142,7 @@ const srcdoc = computed(() => {
     :style="{ height: height + 'px' }"
     sandbox="allow-scripts allow-forms"
     referrerpolicy="no-referrer"
+    @load="onFrameLoad"
   />
 </template>
 

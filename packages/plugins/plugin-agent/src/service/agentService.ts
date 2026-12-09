@@ -26,6 +26,7 @@ import { createModelDomain } from './settings/models.js'
 import { createPolicyDomain } from './settings/policy.js'
 import { createProfileDomain } from './settings/profiles.js'
 import { createRefsDomain } from './refs.js'
+import { createA2UIDomain } from './settings/a2ui.js'
 import type {
   AgentService,
   AgentServiceState,
@@ -78,6 +79,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     catalog: [],
     model: null,
     policy: { enabled: true, rules: [] },
+    a2uiTools: [],
     needsModel: false,
     offline: false,
     error: '',
@@ -203,6 +205,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
   const policy = createPolicyDomain(ctx, deps)
   const profiles = createProfileDomain(ctx, deps)
   const refs = createRefsDomain(ctx, deps)
+  const a2ui = createA2UIDomain(ctx)
 
   Object.assign(deps, {
     applyEvent: sessions.applyEvent,
@@ -283,6 +286,10 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     decide: policy.decide,
     savePolicy: policy.savePolicy,
     restorePolicy: policy.restorePolicy,
+    loadA2UI: a2ui.load,
+    saveA2UI: a2ui.save,
+    removeA2UI: a2ui.remove,
+    generateA2UI: a2ui.generate,
     loadProfiles: profiles.loadProfiles,
     openProfile: profiles.openProfile,
     createProfile: profiles.createProfile,

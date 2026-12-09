@@ -25,6 +25,7 @@ export type ChatEvent =
         toolCallId?: string
         kind?: 'generic' | 'ask' | 'generation'
         schema?: Record<string, unknown>
+        ui?: import('../model/a2ui.js').A2UIToolSpec
       }
     }
   | { type: 'approval_result'; id: string; decision: 'allow' | 'deny' }
@@ -499,6 +500,22 @@ export class AgentApi {
     return this.json('/api/agent/policy/restore', { method: 'POST', body: '{}' })
   }
 
+  a2uiTools(): Promise<{ specs?: import('../model/a2ui.js').A2UIToolSpec[] }> {
+    return this.json('/api/agent/a2ui')
+  }
+
+  saveA2UITool(spec: import('../model/a2ui.js').A2UIToolSpec): Promise<{ specs?: import('../model/a2ui.js').A2UIToolSpec[] }> {
+    return this.json('/api/agent/a2ui', { method: 'PUT', body: JSON.stringify(spec) })
+  }
+
+  removeA2UITool(toolName: string): Promise<{ specs?: import('../model/a2ui.js').A2UIToolSpec[] }> {
+    return this.json('/api/agent/a2ui/' + encodeURIComponent(toolName), { method: 'DELETE' })
+  }
+
+  generateA2UITool(body: Record<string, unknown>): Promise<{ spec?: import('../model/a2ui.js').A2UIToolSpec }> {
+    return this.json('/api/agent/a2ui/generate', { method: 'POST', body: JSON.stringify(body) })
+  }
+
   async listSessions(canvasId: string): Promise<SessionMetaView[]> {
     const r = await this.json<{ sessions: SessionMetaView[] }>(this.sessionsPath(canvasId))
     return r.sessions ?? []
@@ -551,7 +568,16 @@ export class AgentApi {
     session: SessionRecordView
     running: boolean
     /** 挂起中的审批（刷新后补渲染审批卡片用；没有时后端可能不返回这个字段） */
-    approvals?: Array<{ id: string; toolName: string; arguments: string; createdAt: number }>
+    approvals?: Array<{
+      id: string
+      toolName: string
+      arguments: string
+      createdAt: number
+      kind?: 'generic' | 'ask' | 'generation'
+      schema?: Record<string, unknown>
+      ui?: import('../model/a2ui.js').A2UIToolSpec
+      toolCallId?: string
+    }>
     queue: QueueStateView
     goal?: GoalStateView
   goalPaused?: boolean

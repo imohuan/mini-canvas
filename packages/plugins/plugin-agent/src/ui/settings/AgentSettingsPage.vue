@@ -28,6 +28,7 @@ import PromptPage from './PromptPage.vue'
 import TitleModelPage from './TitleModelPage.vue'
 import AgentPromptPage from './AgentPromptPage.vue'
 import TemplatePage from './TemplatePage.vue'
+import A2UIToolsPage from './A2UIToolsPage.vue'
 
 const Button = useUiComponent('Button')
 const Input = useUiComponent('Input')
@@ -47,7 +48,7 @@ const s = agent.state
 /** 「全局（项目共享）」组：不随配置切换 */
 type GlobalTabKey = 'models' | 'title'
 /** 「当前配置」组：跟着配置切换 */
-type ScopedTabKey = 'skills' | 'mcp' | 'rules' | 'agentPrompt' | 'prompt' | 'template'
+type ScopedTabKey = 'skills' | 'mcp' | 'rules' | 'a2ui' | 'agentPrompt' | 'prompt' | 'template'
 
 const GLOBAL_TABS: Array<{ key: GlobalTabKey; label: string; desc: string }> = [
   { key: 'models', label: '模型接入', desc: '所有 Agent 共用一份模型表' },
@@ -59,6 +60,7 @@ const SCOPED_TABS: Array<{ key: ScopedTabKey; label: string }> = [
   { key: 'skills', label: '技能' },
   { key: 'mcp', label: 'MCP 服务' },
   { key: 'rules', label: '审批规则' },
+  { key: 'a2ui', label: 'A2UI 工具' },
   { key: 'agentPrompt', label: 'Agent 提示词' },
   { key: 'prompt', label: '模式提示词' },
   { key: 'template', label: '系统提示词' },
@@ -260,6 +262,7 @@ onMounted(async () => {
       <SkillsPage v-else-if="group === 'scoped' && scopedTab === 'skills'" />
       <McpPage v-else-if="group === 'scoped' && scopedTab === 'mcp'" />
       <RulesPage v-else-if="group === 'scoped' && scopedTab === 'rules'" />
+      <A2UIToolsPage v-else-if="group === 'scoped' && scopedTab === 'a2ui'" />
       <AgentPromptPage v-else-if="group === 'scoped' && scopedTab === 'agentPrompt'" />
       <PromptPage v-else-if="group === 'scoped' && scopedTab === 'prompt'" />
       <TemplatePage v-else-if="group === 'scoped' && scopedTab === 'template'" />

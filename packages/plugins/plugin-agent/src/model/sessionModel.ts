@@ -36,6 +36,8 @@ export interface ApprovalCard {
   arguments: string
   kind?: 'generic' | 'ask' | 'generation'
   schema?: Record<string, unknown>
+  /** 设置页保存的 A2UI 规格 */
+  ui?: import('./a2ui.js').A2UIToolSpec
   /**
    * 对应的工具调用 id（SDK 的 tool_call_id）。
    *
@@ -528,6 +530,7 @@ export class ChatModel {
       toolCallId?: string
       kind?: 'generic' | 'ask' | 'generation'
       schema?: Record<string, unknown>
+      ui?: import('./a2ui.js').A2UIToolSpec
     }>,
   ): void {
     for (const a of list) {
@@ -540,6 +543,7 @@ export class ChatModel {
           createdAt: typeof a.createdAt === 'number' ? a.createdAt : Date.now(),
           ...(a.kind ? { kind: a.kind } : {}),
           ...(a.schema ? { schema: a.schema } : {}),
+          ...(a.ui ? { ui: a.ui } : {}),
           ...(a.toolCallId ? { toolCallId: a.toolCallId } : {}),
         },
       })
@@ -561,6 +565,7 @@ export class ChatModel {
     toolCallId?: string
     kind?: 'generic' | 'ask' | 'generation'
     schema?: Record<string, unknown>
+    ui?: import('./a2ui.js').A2UIToolSpec
   }): void {
     let ownerIdx = -1
     for (let i = this.turns.length - 1; i >= 0; i--) {
@@ -588,6 +593,7 @@ export class ChatModel {
         arguments: a.arguments,
         ...(a.kind ? { kind: a.kind } : {}),
         ...(a.schema ? { schema: a.schema } : {}),
+        ...(a.ui ? { ui: a.ui } : {}),
         ...(a.toolCallId ? { toolCallId: a.toolCallId } : {}),
       },
     }

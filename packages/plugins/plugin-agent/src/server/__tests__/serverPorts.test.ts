@@ -118,12 +118,15 @@ describe('Agent 后台：路由 adoption', () => {
     const adopted: unknown[] = []
     const ctx = {
       routes: { adopt: (app: unknown) => adopted.push(app) },
-      tryGet: (name: string) => (name === AGENT_SERVICES.config || name === AGENT_SERVICES.runtime ? {} : undefined),
+      tryGet: (name: string) =>
+        name === AGENT_SERVICES.config || name === AGENT_SERVICES.runtime || name === AGENT_SERVICES.a2ui
+          ? {}
+          : undefined,
     }
     const configPlugin = agentPlugins(async () => ({})).find((p) => p.name === 'agent-routes')
     expect(configPlugin).toBeTruthy()
     configPlugin!.apply!(ctx as never)
-    expect(adopted).toHaveLength(1)
+    expect(adopted).toHaveLength(2)
   })
 
   it('技能路由插件把自己的路由 adopt 给宿主', () => {

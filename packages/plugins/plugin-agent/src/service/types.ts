@@ -9,6 +9,7 @@ import type {
 import type { ModelProbeView } from '../api/agentApi.js'
 import type { AgentTurnView } from '../model/sessionModel.js'
 import type { ConversationGroup, PagerGroup } from '../model/branchNav.js'
+import type { A2UIToolSpec } from '../model/a2ui.js'
 
 export interface McpRow {
   name: string
@@ -130,6 +131,8 @@ export interface AgentServiceState {
   model: { provider: string; modelId: string } | null
   /** 规则列表（审批用） */
   policy: ApprovalPolicyView
+  /** 当前 Agent 配置保存的 A2UI 工具规格 */
+  a2uiTools: A2UIToolSpec[]
 
   /** 界面状态 */
   needsModel: boolean
@@ -442,6 +445,18 @@ export interface AgentService {
   savePolicy(policy: ApprovalPolicyView): Promise<void>
   /** 审批规则恢复出厂 */
   restorePolicy(): Promise<void>
+  loadA2UI(): Promise<void>
+  saveA2UI(spec: A2UIToolSpec): Promise<void>
+  removeA2UI(toolName: string): Promise<void>
+  generateA2UI(body: {
+    toolName: string
+    schema?: Record<string, unknown>
+    mode: 'component' | 'html'
+    title?: string
+    provider?: string
+    modelId?: string
+    instruction?: string
+  }): Promise<A2UIToolSpec>
   /** 设置页用的动作 */
   importSkill(dir: string): Promise<void>
   /** 共享技能库清单（技能页「挂给当前 Agent」用） */

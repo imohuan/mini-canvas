@@ -21,6 +21,7 @@ import type { AgentHostPorts } from '../ports.js'
 import { setVendorPluginsDir } from './vendorPlugins.js'
 import { createSkillsHost, type SkillsHost } from '../skills/host.js'
 import type { ApprovalPolicy } from './approval.js'
+import { A2UIStore } from './a2uiStore.js'
 
 export interface AgentServices {
   config: AgentConfigService
@@ -31,6 +32,8 @@ export interface AgentServices {
   runtime: AgentRuntime
   queue: QueueScheduler
   goal: GoalRuntime
+  /** A2UI 工具规格（按当前 Agent 配置） */
+  a2ui: A2UIStore
   /** 单轮对话按需加载 SDK 的入口（懒加载，没配模型时启动照常成功） */
   loadSdk: () => Promise<typeof import('@prismshadow/penguin-core')>
   /** 停：回收运行时与事件通道（宿主 stop 调） */
@@ -69,6 +72,7 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   // goal hook 的仓库内来源：由宿主（或单文件产物启动器）在装配前告知。
   if (ports.vendorPluginsDir) setVendorPluginsDir(ports.vendorPluginsDir)
   const config = new AgentConfigService(dataDir, { kv: ports.kv, skillSources: ports.skillSources })
+  const a2ui = new A2UIStore(ports.kv, () => config.getAgentId())
   /**
    * 技能库归 Agent 插件自己。
    *
@@ -171,6 +175,7 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   const runtime = new AgentRuntime({
     root: dataDir,
     initialPolicy,
+    resolveA2UI: (toolName) => a2ui.find(toolName),
     savePolicy: (policy) => {
       void ports.kv
         .set('config', 'agent-policy', policy)
@@ -285,6 +290,7 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
 
   return {
     config,
+    a2ui,
     skills,
     sessions,
     hub,

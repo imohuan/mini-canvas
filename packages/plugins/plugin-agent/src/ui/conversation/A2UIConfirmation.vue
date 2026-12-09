@@ -22,6 +22,7 @@ import {
   type GenerationActionView,
 } from '../../model/generationActions.js'
 import ChoicePicker from './ChoicePicker.vue'
+import HtmlCardFrame from '../render/HtmlCardFrame.vue'
 
 const props = defineProps<{ approval: ApprovalCard }>()
 const emit = defineEmits<{
@@ -67,6 +68,13 @@ const askFields = computed(() =>
   Array.isArray(parsed.value.fields) ? (parsed.value.fields as never[]) : [],
 )
 const genericForm = computed(() => schemaToFields(props.approval.schema))
+const saved = computed(() => props.approval.ui)
+const savedComponent = computed(() =>
+  saved.value?.kind === 'component' ? saved.value : undefined,
+)
+const savedHtml = computed(() =>
+  saved.value?.kind === 'html' && saved.value.html ? saved.value.html : '',
+)
 
 const actions = ref<GenerationActionView[]>([])
 const actionsLoaded = ref(false)
@@ -86,17 +94,21 @@ const generationFields = computed(() =>
 const fields = computed(() => {
   if (mode.value === 'ask') return askFields.value
   if (mode.value === 'generation') return generationFields.value
+  if (savedComponent.value?.fields?.length) return savedComponent.value.fields
   return genericForm.value.fields
 })
 
 const useJson = computed(() => {
   if (mode.value === 'ask') return false
   if (mode.value === 'generation') return actionsLoaded.value && !currentAction.value
+  if (savedHtml.value) return false
+  if (savedComponent.value) return savedComponent.value.fallbackJson === true
   return genericForm.value.unsupported
 })
 
 const title = computed(() => {
   if (parsed.value.title) return parsed.value.title
+  if (saved.value?.title) return saved.value.title
   if (mode.value === 'generation') return '确认生成参数'
   if (mode.value === 'generic') {
     const short = props.approval.toolName.replace(/^mcp__[A-Za-z0-9_-]+__/, '')
@@ -107,6 +119,8 @@ const title = computed(() => {
 
 const description = computed(() => {
   if (parsed.value.description) return parsed.value.description
+  if (saved.value?.description) return saved.value.description
+  if (savedHtml.value) return ''
   if (mode.value === 'generation') return '生成会消耗额度。可以先换模型、改参数，确认后再执行。'
   if (mode.value === 'generic') return '这个工具在审批清单里；检查参数后再放行。'
   return ''
@@ -116,6 +130,7 @@ const values = ref<Record<string, unknown>>({})
 const text = ref('')
 const jsonText = ref('')
 const jsonError = ref('')
+const htmlReady = ref(false)
 
 function defaultsOf(list: Array<{ key: string; default?: unknown }>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -161,6 +176,15 @@ function resetValues(): void {
     jsonText.value = prettyJson(args)
     return
   }
+  if (savedHtml.value) {
+    const nested = typeof args.values === 'object' && args.values && !Array.isArray(args.values)
+      ? (args.values as Record<string, unknown>)
+      : {}
+    values.value = { ...args, ...nested }
+    jsonText.value = prettyJson(args)
+    htmlReady.value = false
+    return
+  }
   values.value = { ...defaultsOf(genericForm.value.fields), ...valuesFromArgs(genericForm.value.fields, args) }
   jsonText.value = prettyJson(args)
 }
@@ -175,6 +199,10 @@ function prettyJson(value: unknown): string {
 
 function onFieldChange(key: string, value: string | number | boolean): void {
   values.value = { ...values.value, [key]: value }
+}
+
+function onHtmlValues(next: Record<string, unknown>): void {
+  values.value = { ...values.value, ...next }
 }
 
 function nextAskArgs(): AskArgs {
@@ -199,6 +227,10 @@ function parsedJsonArguments(): string | undefined {
 function confirm(): void {
   if (mode.value === 'ask') {
     emit('decide', 'allow', JSON.stringify(nextAskArgs()))
+    return
+  }
+  if (savedHtml.value) {
+    emit('decide', 'allow', mergeApprovalFields(props.approval.arguments, { ...values.value }))
     return
   }
   if (useJson.value) {
@@ -333,11 +365,20 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
     </div>
 
     <ToolParamGroup
-      v-if="!useJson && fields.length"
+      v-if="!savedHtml && !useJson && fields.length"
       :params="fields as never"
       :values="values"
       :id-prefix="'a2ui-' + approval.id"
       @change="onFieldChange"
+    />
+
+    <HtmlCardFrame
+      v-if="savedHtml"
+      :html="savedHtml"
+      :title="saved?.title || 'A2UI 界面'"
+      :values="values"
+      @ready="htmlReady = true"
+      @set-values="onHtmlValues"
     />
 
     <textarea
@@ -364,10 +405,10 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
 
     <div class="ac-a2ui-foot">
       <Button variant="outline" size="sm" @click="cancel">
-        {{ parsed.cancelLabel || '取消' }}
+        {{ saved?.cancelLabel || parsed.cancelLabel || '取消' }}
       </Button>
-      <Button size="sm" :disabled="Boolean(jsonError)" @click="confirm">
-        {{ parsed.submitLabel || (mode === 'generation' ? '确认生成' : '确认') }}
+      <Button size="sm" :disabled="Boolean(jsonError) || (Boolean(savedHtml) && !htmlReady)" @click="confirm">
+        {{ saved?.submitLabel || parsed.submitLabel || (mode === 'generation' ? '确认生成' : '确认') }}
       </Button>
     </div>
   </div>

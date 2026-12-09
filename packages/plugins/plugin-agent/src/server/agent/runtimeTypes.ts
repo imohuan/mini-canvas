@@ -7,6 +7,7 @@ import type { AgentChatEvent } from './translate.js'
 import type { TranslateState } from './translate.js'
 import type { ApprovalPolicy } from './approval.js'
 import type { AgentSessionStore } from './sessionStore.js'
+import type { A2UIToolSpec } from '../../model/a2ui.js'
 
 export interface AgentSessionLike {
   readonly sessionId: string
@@ -57,6 +58,8 @@ export interface PendingApproval {
   kind?: 'generic' | 'ask' | 'generation'
   /** 工具自己的 MCP inputSchema（没有缓存时为空） */
   schema?: Record<string, unknown>
+  /** 设置页保存过的 A2UI 规格（优先于 inputSchema 自动表单） */
+  ui?: A2UIToolSpec
   /**
    * 这条审批对应的工具调用 id（SDK 的 `tool_call_id`）。
    *
@@ -107,6 +110,8 @@ export interface AgentRuntimeDeps {
   root: string
   /** 启动时读到的审批策略；缺省 = DEFAULT_POLICY */
   initialPolicy?: ApprovalPolicy
+  /** 按工具名查设置页保存的 A2UI 规格 */
+  resolveA2UI?(toolName: string): Promise<A2UIToolSpec | undefined>
   /** 策略变化时落盘（宿主注入；失败不能阻塞对话） */
   savePolicy?: (policy: ApprovalPolicy) => void
   store: AgentSessionStore

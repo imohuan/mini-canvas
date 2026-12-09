@@ -640,6 +640,10 @@ export class AgentRuntime {
         // 于下面的 patchTool(card:true) 永远不执行：刷新后命中审批的工具会缩成一行，
         // 与刚才看到的卡片样式对不上）。translate.ts 用的也是这个字段。
         const callId = String((payload as { tool_call_id?: unknown }).tool_call_id ?? '')
+        const ui = this.deps.resolveA2UI
+          ? await this.deps.resolveA2UI(name).catch(() => undefined)
+            ?? await this.deps.resolveA2UI(baseToolName(name)).catch(() => undefined)
+          : undefined
         const info: PendingApproval = {
           id: approvalId,
           toolName: name,
@@ -656,6 +660,7 @@ export class AgentRuntime {
             : entry.toolDefs?.get(baseToolName(name))?.parameters
               ? { schema: entry.toolDefs.get(baseToolName(name))!.parameters }
               : {}),
+          ...(ui ? { ui } : {}),
           ...(callId ? { toolCallId: callId } : {}),
         }
         entry.pendingInfo.set(approvalId, info)
