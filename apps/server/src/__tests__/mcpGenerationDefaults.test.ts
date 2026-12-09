@@ -42,7 +42,7 @@ describe('generation_create 默认参数', () => {
         registry,
         tasks as never,
         undefined,
-        undefined,
+        () => doc,
         undefined,
         undefined,
         undefined,
@@ -121,7 +121,6 @@ describe('generation_create 默认参数', () => {
       })._registeredTools
       const res = await reg.generation_create!.handler(
         {
-          canvasId: 'default',
           nodeId: 'node-1',
           actionId: 'test:image-b',
           prompt: '猫',
@@ -130,6 +129,86 @@ describe('generation_create 默认参数', () => {
       )
       expect(JSON.parse(res.content[0]!.text)).toMatchObject({ ok: true })
       expect(jobs[0]?.values).toBeUndefined()
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('AI 换了动作时，不把节点上旧模型的 barValues 串过去', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcp-generation-defaults-'))
+    try {
+      const doc = new CanvasDocument(new CanvasStore(dir), new CanvasResourceStore(dir))
+      await doc.batchNodes({
+        add: [
+          {
+            id: 'node-1',
+            type: 'image',
+            position: { x: 0, y: 0 },
+            data: {
+              barValues: {
+                actionId: 'test:image-a',
+                negativePrompt: '旧模型才有的参数',
+                duration: 8,
+              },
+            },
+          },
+        ],
+      })
+      const before = await doc.read()
+      expect(before.nodes.find((node) => node.id === 'node-1')?.data?.barValues).toEqual({
+        actionId: 'test:image-a',
+        negativePrompt: '旧模型才有的参数',
+        duration: 8,
+      })
+      const registry = new ProviderRegistry()
+      registry.add({
+        id: 'test-provider',
+        actions: [
+          { id: 'test:image-a', title: '动作 A', nodeTypes: ['image'] },
+          { id: 'test:image-b', title: '动作 B', nodeTypes: ['image'] },
+        ],
+        async submit() {
+          return { done: true }
+        },
+      })
+      const jobs: Array<Record<string, unknown>> = []
+      const tasks = {
+        async createJob(input: Record<string, unknown>) {
+          jobs.push(input)
+          return { id: 'job-1', status: 'running' }
+        },
+        getJob() {
+          return undefined
+        },
+      }
+      const server = createCanvasMcpServer(
+        doc,
+        registry,
+        tasks as never,
+        undefined,
+        () => doc,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async (actionId, kind) => resolveGenerationDefaults(imageDefaults, actionId, kind),
+      )
+      const reg = (server as unknown as {
+        _registeredTools: Record<string, { handler: (a: unknown, e?: unknown) => Promise<{ content: Array<{ text: string }> }> }>
+      })._registeredTools
+      const res = await reg.generation_create!.handler(
+        {
+          canvasId: 'default',
+          nodeId: 'node-1',
+          actionId: 'test:image-b',
+          prompt: '猫',
+          values: { ratio: '1:1' },
+        },
+        { signal: new AbortController().signal },
+      )
+      expect(JSON.parse(res.content[0]!.text)).toMatchObject({ ok: true })
+      expect(jobs[0]?.values).toEqual({ ratio: '1:1' })
     } finally {
       await fs.rm(dir, { recursive: true, force: true })
     }

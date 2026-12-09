@@ -37,7 +37,7 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(frame).toContain("virtual:a2ui-runtime")
     expect(frame).toContain('A2UI_RUNTIME')
     const sandbox = /sandbox="([^"]+)"/.exec(frame)?.[1] ?? ''
-    expect(sandbox).toBe('allow-scripts allow-forms')
+    expect(sandbox).toBe('allow-scripts')
     expect(sandbox).not.toContain('allow-same-origin')
   })
 

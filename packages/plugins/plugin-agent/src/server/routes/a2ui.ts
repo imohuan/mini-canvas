@@ -6,7 +6,13 @@
 import { Hono } from 'hono'
 import type { AgentConfigService } from '../agent/config.js'
 import type { A2UIStore } from '../agent/a2uiStore.js'
-import { buildComponentSpec, normalizeA2UIToolSpec, schemaHash, type A2UIToolSpec } from '../../model/a2ui.js'
+import {
+  A2UI_RUNTIME_VERSION,
+  buildComponentSpec,
+  normalizeA2UIToolSpec,
+  schemaHash,
+  type A2UIToolSpec,
+} from '../../model/a2ui.js'
 import { createSdkChatRunner } from '../agent/chatSdk.js'
 import { safeJson } from './agent.js'
 import type { GenerationDefaultsStore } from '../agent/generationDefaultsStore.js'
@@ -112,7 +118,7 @@ export function a2uiRoutes(
       ...(title ? { title } : {}),
       html,
       schemaHash: schemaHash(schema),
-      runtimeVersion: '1',
+      runtimeVersion: A2UI_RUNTIME_VERSION,
       updatedAt: Date.now(),
     }
     return c.json({ ok: true, spec })

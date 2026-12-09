@@ -16,10 +16,15 @@ export interface A2UIToolSpec {
   html?: string
   submitLabel?: string
   cancelLabel?: string
+  /** 生成 HTML 时用的模型；下次编辑同一工具时恢复。 */
+  generator?: { provider: string; modelId: string }
   schemaHash: string
   runtimeVersion?: string
   updatedAt?: number
 }
+
+/** 渲染运行时的版本号；改了 iframe 运行时/参数组件的兼容协议就 +1。 */
+export const A2UI_RUNTIME_VERSION = '1'
 
 function plainObject(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -75,6 +80,9 @@ export function normalizeA2UIToolSpec(raw: unknown): A2UIToolSpec | null {
   if (kind === 'html' && !html.trim()) return null
   const fields = paramDefs(obj.fields)
   if (kind === 'component' && !fields.length && obj.fallbackJson !== true) return null
+  const generator = plainObject(obj.generator)
+  const generatorProvider = typeof generator?.provider === 'string' ? generator.provider.trim() : ''
+  const generatorModel = typeof generator?.modelId === 'string' ? generator.modelId.trim() : ''
   return {
     version: 1,
     toolName,
@@ -87,6 +95,9 @@ export function normalizeA2UIToolSpec(raw: unknown): A2UIToolSpec | null {
     ...(kind === 'html' ? { html } : {}),
     ...(typeof obj.submitLabel === 'string' && obj.submitLabel.trim() ? { submitLabel: obj.submitLabel.trim() } : {}),
     ...(typeof obj.cancelLabel === 'string' && obj.cancelLabel.trim() ? { cancelLabel: obj.cancelLabel.trim() } : {}),
+    ...(generatorProvider && generatorModel
+      ? { generator: { provider: generatorProvider, modelId: generatorModel } }
+      : {}),
     schemaHash: typeof obj.schemaHash === 'string' && obj.schemaHash ? obj.schemaHash : schemaHash({}),
     ...(typeof obj.runtimeVersion === 'string' && obj.runtimeVersion ? { runtimeVersion: obj.runtimeVersion } : {}),
     ...(typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? { updatedAt: obj.updatedAt } : {}),
@@ -108,12 +119,12 @@ export function buildComponentSpec(
     fields: form.fields,
     fallbackJson: form.unsupported || !form.fields.length,
     schemaHash: schemaHash(schema),
-    runtimeVersion: '1',
+    runtimeVersion: A2UI_RUNTIME_VERSION,
     updatedAt: Date.now(),
   }
 }
 
 /** 保存的界面是否还对得上当前工具 schema。 */
 export function specMatchesSchema(spec: A2UIToolSpec, schema: unknown): boolean {
-  return spec.schemaHash === schemaHash(schema)
+  return spec.runtimeVersion === A2UI_RUNTIME_VERSION && spec.schemaHash === schemaHash(schema)
 }

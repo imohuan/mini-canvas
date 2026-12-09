@@ -63,6 +63,18 @@ const canSave = computed(() =>
   Boolean(previewSpec.value) && previewReady.value && !previewError.value && !generating.value,
 )
 
+function modelValueOf(spec?: A2UIToolSpec): string {
+  const generator = spec?.generator
+  if (!generator) return ''
+  const value = generator.provider + '::' + generator.modelId
+  return modelChoices.value.some((item) => item.value === value) ? value : ''
+}
+
+function rememberedModel(): string {
+  const saved = s.a2uiTools.map(modelValueOf).find(Boolean)
+  return saved || modelChoices.value[0]?.value || ''
+}
+
 function baseName(name: string): string {
   return name.replace(/^mcp__[A-Za-z0-9_-]+__/, '')
 }
@@ -83,7 +95,7 @@ function startAdd(): void {
   title.value = ''
   description.value = ''
   instruction.value = ''
-  modelRef.value = modelChoices.value[0]?.value ?? ''
+  modelRef.value = rememberedModel()
   previewSpec.value = null
   previewReady.value = false
   previewError.value = ''
@@ -99,6 +111,7 @@ function startEdit(spec: A2UIToolSpec): void {
   instruction.value = ''
   previewSpec.value = spec
   previewReady.value = spec.kind === 'component'
+  modelRef.value = modelValueOf(spec) || modelRef.value
   previewError.value = ''
   s.error = ''
 }
@@ -133,7 +146,11 @@ async function generate(): Promise<void> {
       ...(mode.value === 'html' ? modelParts() : {}),
       ...(mode.value === 'html' && instruction.value.trim() ? { instruction: instruction.value.trim() } : {}),
     })
-    previewSpec.value = spec
+    const parts = modelParts()
+    previewSpec.value =
+      mode.value === 'html' && parts.provider && parts.modelId
+        ? { ...spec, generator: { provider: parts.provider, modelId: parts.modelId } }
+        : spec
     previewReady.value = mode.value === 'component'
   } catch (err) {
     previewError.value = err instanceof Error ? err.message : String(err)

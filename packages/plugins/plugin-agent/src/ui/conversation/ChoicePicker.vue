@@ -41,6 +41,8 @@ export interface ChoiceItem {
   note?: string
   /** 平台 key；不传就按 title 猜 */
   platform?: string
+  /** 分类 key（生成动作的「图片 / 视频 / 音频」）；分栏时优先按它分组 */
+  group?: string
   /** 是否默认项（右上角挂 Badge） */
   isDefault?: boolean
   /** 是否可用（无密钥的模型 / 当前节点不支持的动作） */
@@ -77,6 +79,8 @@ const props = withDefaults(
     placeholder?: string
     /** 分栏左列标题（平台 / 分类） */
     railLabel?: string
+    /** 分栏按什么分组：模型按平台，生成动作按类型 */
+    groupBy?: 'platform' | 'group'
     /** 是否显示「全部」那一行 */
     showAll?: boolean
     /** 空态说明 */
@@ -89,6 +93,7 @@ const props = withDefaults(
     title: '选择',
     placeholder: '搜索…',
     railLabel: '平台',
+    groupBy: 'platform',
     showAll: true,
     emptyText: '没有匹配项',
   },
@@ -135,6 +140,15 @@ function platformOf(item: ChoiceItem): string {
   return item.platform || detectPlatform(item.title, '')
 }
 
+function groupOf(item: ChoiceItem): string {
+  return props.groupBy === 'group' ? item.group || '其他' : platformOf(item)
+}
+
+function groupLabelOf(key: string): string {
+  if (key === 'all') return props.groupBy === 'group' ? '全部分类' : '全部平台'
+  return props.groupBy === 'group' ? key : brandName(key)
+}
+
 /**
  * 行内第二行：**平台 · 描述**，只占一行，超出省略（用户口径 2026-11-20）。
  *
@@ -151,23 +165,35 @@ function lineOf(item: ChoiceItem): string {
 const platforms = computed(() => {
   const rows: Array<{ key: string; label: string; count: number }> = []
   for (const item of props.items) {
-    const key = platformOf(item)
+    const key = groupOf(item)
     const hit = rows.find((g) => g.key === key)
     if (hit) hit.count++
-    else rows.push({ key, label: brandName(key), count: 1 })
+    else rows.push({ key, label: groupLabelOf(key), count: 1 })
   }
   return props.showAll
-    ? [{ key: 'all', label: '全部平台', count: props.items.length }, ...rows]
+    ? [{ key: 'all', label: groupLabelOf('all'), count: props.items.length }, ...rows]
     : rows
 })
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
   return props.items.filter((item) => {
-    if (platform.value !== 'all' && platformOf(item) !== platform.value) return false
+    if (platform.value !== 'all' && groupOf(item) !== platform.value) return false
     if (!q) return true
     const brand = brandName(platformOf(item))
-    return (item.title + ' ' + (item.subtitle ?? '') + ' ' + (item.note ?? '') + ' ' + brand).toLowerCase().includes(q)
+    return (
+      item.title +
+      ' ' +
+      (item.subtitle ?? '') +
+      ' ' +
+      (item.group ?? '') +
+      ' ' +
+      (item.note ?? '') +
+      ' ' +
+      brand
+    )
+      .toLowerCase()
+      .includes(q)
   })
 })
 
@@ -504,7 +530,9 @@ defineExpose({ refreshLayout })
           <div v-else class="ac-empty-state">
             <span class="ac-empty-icon"><Search :size="18" /></span>
             <span class="ac-empty-title">{{ emptyText }}</span>
-            <span class="ac-empty-desc">换个关键词或平台试试。</span>
+            <span class="ac-empty-desc">
+              换个关键词或{{ groupBy === 'group' ? '类型' : '平台' }}试试。
+            </span>
           </div>
         </AgentScrollArea>
 
@@ -514,7 +542,7 @@ defineExpose({ refreshLayout })
             <AgentScrollArea class="ac-rail-scroll" body-class="ac-rail-scroll-body">
               <Button v-for="g in platforms" :key="g.key" variant="ghost" size="sm"
                 :aria-pressed="platform === g.key" @click="platform = g.key">
-                <span v-if="g.key === 'all'" class="ac-rail-icon" aria-hidden="true"><Layers :size="14" /></span>
+                <span v-if="g.key === 'all' || groupBy === 'group'" class="ac-rail-icon" aria-hidden="true"><Layers :size="14" /></span>
                 <span v-else class="ac-rail-brand" :title="g.label" aria-hidden="true" v-html="brandSvg(g.key)"></span>
                 <span class="ac-rail-name">{{ g.label }}</span>
                 <span class="ac-rail-count">{{ g.count }}</span>

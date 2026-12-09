@@ -1,6 +1,6 @@
 {
   "name": "@plume-canvas/web",
-  "version": "0.1.9",
+  "version": "0.1.25",
   "publishConfig": {
     "access": "public"
   },

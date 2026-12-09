@@ -632,18 +632,21 @@ export class AgentRuntime {
         // 而不是等新会话（规则列表页的名字就叫「监听并设置哪些工具需要审批」）。
         const policy = entry.policyOverridden ? entry.policy : this.policy
         const decision = decideTool(policy, name)
-        this.log('tool decision', { tool: name, decision })
-        if (decision !== 'ask') return 'allow'
+        // A2UI 工具标签本身就是「需要确认」的清单：只要保存过界面，运行时就必须拦，
+        // 不再依赖审批规则列表里有没有同名规则（用户口径 2026-12-09）。
+        const ui = this.deps.resolveA2UI
+          ? await this.deps.resolveA2UI(name).catch(() => undefined)
+            ?? await this.deps.resolveA2UI(baseToolName(name)).catch(() => undefined)
+          : undefined
+        const effective = ui ? 'ask' : decision
+        this.log('tool decision', { tool: name, decision: effective, ...(ui ? { a2ui: true } : {}) })
+        if (effective !== 'ask') return 'allow'
         // 需要询问：挂起，把卡片推给界面，等用户点允许 / 拒绝
         const approvalId = 'ap-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
         // 工具调用 id 用 SDK 的**真字段** tool_call_id（此前读的是 payload.id —— 它不存在，
         // 于下面的 patchTool(card:true) 永远不执行：刷新后命中审批的工具会缩成一行，
         // 与刚才看到的卡片样式对不上）。translate.ts 用的也是这个字段。
         const callId = String((payload as { tool_call_id?: unknown }).tool_call_id ?? '')
-        const ui = this.deps.resolveA2UI
-          ? await this.deps.resolveA2UI(name).catch(() => undefined)
-            ?? await this.deps.resolveA2UI(baseToolName(name)).catch(() => undefined)
-          : undefined
         const info: PendingApproval = {
           id: approvalId,
           toolName: name,

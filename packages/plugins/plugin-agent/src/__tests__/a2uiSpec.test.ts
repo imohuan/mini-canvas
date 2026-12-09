@@ -52,10 +52,24 @@ describe('A2UI 规格', () => {
     expect(specMatchesSchema(spec, { ...TOOL_SCHEMA, required: ['ratio'] })).toBe(false)
   })
 
+  it('运行时版本变了也要重新生成', () => {
+    const spec = buildComponentSpec('mcp__x__demo', TOOL_SCHEMA)
+    expect(specMatchesSchema({ ...spec, runtimeVersion: '0' }, TOOL_SCHEMA)).toBe(false)
+    expect(specMatchesSchema({ ...spec, runtimeVersion: undefined }, TOOL_SCHEMA)).toBe(false)
+  })
+
   it('归一化丢掉非法规格', () => {
     expect(normalizeA2UIToolSpec(null)).toBeNull()
     expect(normalizeA2UIToolSpec({ toolName: '', kind: 'component' })).toBeNull()
     expect(normalizeA2UIToolSpec({ toolName: 'x', kind: 'weird' })).toBeNull()
+  })
+
+  it('保留生成用的模型，刷新设置后还能恢复', () => {
+    const spec = normalizeA2UIToolSpec({
+      ...buildComponentSpec('mcp__x__demo', TOOL_SCHEMA),
+      generator: { provider: 'openai', modelId: 'gpt' },
+    })
+    expect(spec?.generator).toEqual({ provider: 'openai', modelId: 'gpt' })
   })
 })
 

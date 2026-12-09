@@ -27,6 +27,7 @@ export interface ActionChoiceItem {
   id: string
   title: string
   subtitle?: string
+  group?: string
   desc?: string
   note?: string
   svg?: string
@@ -45,6 +46,7 @@ export function choiceItemsFromActions(actions: GenerationActionView[]): ActionC
       id: action.id,
       title: action.title,
       ...(action.group ? { subtitle: action.group } : {}),
+      ...(action.group ? { group: action.group } : {}),
       ...(action.description ? { desc: action.description } : {}),
       note: count ? `${count} 个参数` : '无额外参数',
       ...(action.providerIcon ? { svg: action.providerIcon } : {}),

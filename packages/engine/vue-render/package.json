@@ -1,6 +1,6 @@
 {
   "name": "@plume-canvas/vue-render",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "private": false,
   "type": "module",
   "main": "./src/index.ts",

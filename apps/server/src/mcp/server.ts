@@ -1101,6 +1101,7 @@ export function createCanvasMcpServer(
       async (args) => {
         const canvasId = args.canvasId ?? DEFAULT_CANVAS_ID
         let storedValues: Record<string, unknown> = {}
+        let storedActionId = ''
         let nodeType: string | undefined
         // 参考图来自画布上的**入边**（与底栏「连进来就算素材」同一套语义）：
         // target=本节点 的边，其 source 节点若有图片/视频/音频，就当参考素材交给 provider。
@@ -1119,6 +1120,9 @@ export function createCanvasMcpServer(
               const rest = { ...(barValues as Record<string, unknown>) }
               delete rest.actionId
               storedValues = rest
+              if (typeof (barValues as Record<string, unknown>).actionId === 'string') {
+                storedActionId = String((barValues as Record<string, unknown>).actionId)
+              }
             }
             resources.push(...collectReferenceResources(snap.nodes, snap.edges, args.nodeId, args.referenceNodeIds ?? [], canvasId ?? ''))
           }
@@ -1142,17 +1146,17 @@ export function createCanvasMcpServer(
           })
         }
         const action = registry.getAction(actionId)
-        if (!action) return toText({ ok: false, error: '未找到动作 ' + actionId })
-        const kind = nodeKind ?? action.nodeTypes?.[0]
+        const kind = nodeKind ?? action?.nodeTypes?.[0]
         const resolved: { actionId?: string; values: Record<string, unknown> } =
           kind === nodeKind
             ? defaults
-            : generationDefaults
+            : action && generationDefaults
               ? await generationDefaults(actionId, kind).catch(() => ({ values: {} }))
               : { values: {} }
         const mergedValues = {
           ...(resolved.values ?? {}),
-          ...storedValues,
+          // 节点上的旧参数只属于它当年选的那个模型；AI 换了模型就不能再串过去。
+          ...(!storedActionId || storedActionId === actionId ? storedValues : {}),
           ...(args.values ?? {}),
         }
         // 把**提示词与参数写进目标节点**（用户口径：点开节点就能看到这次用的提示词）。
@@ -1165,6 +1169,8 @@ export function createCanvasMcpServer(
         } catch {
           /* 写回提示词失败不该挡下单（任务照样能跑，只是节点上看不到提示词） */
         }
+        // 动作不存在时下单必失败，但提示词/参数已经写回节点（点开节点仍能看到 AI 这次想生成什么）。
+        if (!action) return toText({ ok: false, error: '未找到动作 ' + actionId })
         const job = await tasks.createJob({
           canvasId,
           nodeId: args.nodeId,

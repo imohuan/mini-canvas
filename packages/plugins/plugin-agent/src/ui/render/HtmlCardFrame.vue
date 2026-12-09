@@ -27,16 +27,22 @@ const emit = defineEmits<{
   notify: [payload: { level: string; message: string }]
 }>()
 
+/** 每个实例一条随机令牌：只有带令牌的消息才认，防止 iframe 导航后的外网页冒充。 */
+const nonce = 'a2ui-' + Math.random().toString(36).slice(2) + Date.now().toString(36)
+/** 只有 srcdoc 换文档时的那次 load 才重新 init；用户点链接导航不重发 values。 */
+let pendingLoad = true
 const frame = ref<HTMLIFrameElement | null>(null)
 const measured = ref(120)
 const height = computed(() => Math.min(Math.max(measured.value, 40), props.maxHeight))
 const ToolParamGroupPanel = useUiComponent('toolParamGroupPanel')
+/** 老版本主题没有 Panel 时退回已有的参数组，至少不会弹出空白浮层。 */
+const ToolParamGroupFallback = useUiComponent('toolParamGroup')
 const overlayOpen = ref(false)
 const overlayValues = ref<Record<string, unknown>>({})
 const overlayStyle = ref<Record<string, string | number>>({})
 
 function post(type: string, extra: Record<string, unknown> = {}): void {
-  frame.value?.contentWindow?.postMessage({ type, ...extra }, '*')
+  frame.value?.contentWindow?.postMessage({ type, token: nonce, ...extra }, '*')
 }
 
 function onMessage(ev: MessageEvent): void {
@@ -48,7 +54,13 @@ function onMessage(ev: MessageEvent): void {
     rect?: unknown
     level?: unknown
     message?: unknown
+    token?: unknown
   } | null
+  if (d?.token !== nonce) return
+  if (d?.type === 'canvas:card:ready') {
+    emit('ready')
+    return
+  }
   if (d?.type === 'canvas:card:resize') {
     const h = Number(d.height)
     if (Number.isFinite(h) && h > 0) measured.value = h
@@ -102,7 +114,8 @@ function openHostOverlay(raw: unknown): void {
     '--tpg-max-height': pos.maxHeight + 'px',
   }
   overlayOpen.value = true
-  window.addEventListener('keydown', onOverlayKeydown)
+  // capture：先于外层设置弹窗/审批卡拿到 Esc，避免“关浮层”顺带把整个弹窗关掉。
+  window.addEventListener('keydown', onOverlayKeydown, true)
   window.addEventListener('resize', closeHostOverlay)
   window.addEventListener('scroll', closeHostOverlay)
 }
@@ -110,13 +123,16 @@ function openHostOverlay(raw: unknown): void {
 function closeHostOverlay(): void {
   if (!overlayOpen.value) return
   overlayOpen.value = false
-  window.removeEventListener('keydown', onOverlayKeydown)
+  window.removeEventListener('keydown', onOverlayKeydown, true)
   window.removeEventListener('resize', closeHostOverlay)
   window.removeEventListener('scroll', closeHostOverlay)
 }
 
 function onOverlayKeydown(ev: KeyboardEvent): void {
-  if (ev.key === 'Escape') closeHostOverlay()
+  if (ev.key !== 'Escape') return
+  ev.preventDefault()
+  ev.stopImmediatePropagation()
+  closeHostOverlay()
 }
 
 function onOverlayChange(key: string, value: string | number | boolean): void {
@@ -134,7 +150,9 @@ function init(): void {
 
 function onFrameLoad(): void {
   closeHostOverlay()
-  emit('ready')
+  // 后续 load 是卡片自己导航（点链接 / location 跳转）：不能再把 values 发给新文档。
+  if (!pendingLoad) return
+  pendingLoad = false
   init()
 }
 
@@ -147,11 +165,15 @@ onBeforeUnmount(() => {
   closeHostOverlay()
 })
 watch(
-  () => [props.html, props.title, props.params],
+  () => props.html,
   () => {
+    pendingLoad = true
     closeHostOverlay()
-    init()
   },
+)
+watch(
+  () => [props.title, props.params],
+  () => init(),
   { deep: true },
 )
 watch(
@@ -168,21 +190,27 @@ const BRIDGE =
   'scr' +
   'ipt>' +
   `(function () {
+  var TOKEN = ${JSON.stringify(nonce)}
   var listeners = []
   var last = null
+  function send(message) {
+    message.token = TOKEN
+    parent.postMessage(message, '*')
+  }
   window.api = {
     onContext: function (fn) { listeners.push(fn); if (last) fn(last) },
-    ready: function () { parent.postMessage({ type: 'canvas:card:ready' }, '*') },
-    setValues: function (values) { parent.postMessage({ type: 'canvas:card:set-values', values: values }, '*') },
-    openParams: function (rect) { parent.postMessage({ type: 'canvas:card:open-params', rect: rect }, '*') },
-    closeParams: function () { parent.postMessage({ type: 'canvas:card:close-params' }, '*') },
-    resize: function (h) { parent.postMessage({ type: 'canvas:card:resize', height: h }, '*') },
+    ready: function () { send({ type: 'canvas:card:ready' }) },
+    setValues: function (values) { send({ type: 'canvas:card:set-values', values: values }) },
+    openParams: function (rect) { send({ type: 'canvas:card:open-params', rect: rect }) },
+    closeParams: function () { send({ type: 'canvas:card:close-params' }) },
+    resize: function (h) { send({ type: 'canvas:card:resize', height: h }) },
     notify: function (message, level) {
-      parent.postMessage({ type: 'canvas:card:notify', level: level || 'info', message: String(message) }, '*')
+      send({ type: 'canvas:card:notify', level: level || 'info', message: String(message) })
     }
   }
   window.addEventListener('message', function (ev) {
     var d = ev.data || {}
+    if (d.token !== TOKEN) return
     if (d.type !== 'canvas:card:init' && d.type !== 'canvas:card:update') return
     last = d
     for (var i = 0; i < listeners.length; i++) listeners[i](d)
@@ -191,7 +219,7 @@ const BRIDGE =
     var el = document.body
     if (!el) return
     var h = Math.ceil(el.getBoundingClientRect().height) + 1
-    parent.postMessage({ type: 'canvas:card:resize', height: h }, '*')
+    send({ type: 'canvas:card:resize', height: h })
   }
   function start() {
     if (!document.body) return
@@ -247,7 +275,7 @@ const srcdoc = computed(() => {
     :srcdoc="srcdoc"
     :title="title || 'HTML 卡片'"
     :style="{ height: height + 'px' }"
-    sandbox="allow-scripts allow-forms"
+    sandbox="allow-scripts"
     referrerpolicy="no-referrer"
     @load="onFrameLoad"
   />
@@ -255,7 +283,7 @@ const srcdoc = computed(() => {
     <div v-if="overlayOpen" class="ac-html-params-layer" @pointerdown.self="closeHostOverlay">
       <div class="ac-html-params-popover" :style="overlayStyle" @pointerdown.stop>
         <component
-          :is="ToolParamGroupPanel"
+          :is="ToolParamGroupPanel || ToolParamGroupFallback"
           :params="(params as never)"
           :values="overlayValues"
           id-prefix="a2ui-host"

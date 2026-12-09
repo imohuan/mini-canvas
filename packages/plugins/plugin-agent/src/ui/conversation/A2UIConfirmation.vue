@@ -402,6 +402,7 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
               title="选择生成模型"
               placeholder="搜索模型…"
               rail-label="类型"
+              group-by="group"
               @update:view="pickerView = $event"
               @pick="pickAction"
             />

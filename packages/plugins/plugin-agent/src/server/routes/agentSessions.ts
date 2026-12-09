@@ -19,6 +19,7 @@ import type { AgentConfigService } from '../agent/config.js'
 import type { BranchStore } from '../agent/branchStore.js'
 import { seedForkTrace } from '../agent/traceFork.js'
 import { safeJson } from './agent.js'
+import { parseApprovalDecision } from '../agent/approvalInput.js'
 import { readGoalState } from '../agent/goalState.js'
 import { agentRoot, canvasSessionFile, sessionScratchpadPath } from '../agent/agentPaths.js'
 import type { AgentPreTurn, GoalRuntimePort } from './agentSessionsShared.js'
@@ -825,7 +826,8 @@ export function agentSessionRoutes(
     if (!p.ok) return p.res
     const approvalId = c.req.param('approvalId') ?? ''
     const body = await safeJson(c)
-    const decision = body?.decision === 'deny' ? 'deny' : 'allow'
+    const decision = parseApprovalDecision(body)
+    if (!decision) return c.json({ ok: false, error: 'decision 必须是 allow 或 deny' }, 400)
     const editedArguments =
       decision === 'allow' && typeof body?.arguments === 'string' ? body.arguments : undefined
     const ok = runtime.resolveApproval(
