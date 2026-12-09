@@ -41,11 +41,11 @@ describe('审批请求 ⇒ 带 toolCallId，但不改工具的折叠样式', () 
         // 工具调用先落一行（translate 会把它翻成 tool_call 事件）
         yield {
           type: 'model_msg',
-          payload: { type: 'tool_call', name: 'exec_command', arguments: '{"cmd":"ls"}', tool_call_id: 'call-xyz' },
+          payload: { type: 'tool_call', name: 'generation_create', arguments: '{"cmd":"ls"}', tool_call_id: 'call-xyz' },
         }
-        // 审批：exec_command 默认 ask ⇒ 会挂起
+        // 审批：generation_create 默认 ask ⇒ 会挂起
         const decision = await opts.approve({
-          payload: { name: 'exec_command', arguments: '{"cmd":"ls"}', tool_call_id: 'call-xyz' },
+          payload: { name: 'generation_create', arguments: '{"cmd":"ls"}', tool_call_id: 'call-xyz' },
         })
         yield { type: 'model_msg', payload: { type: 'text', text: '决定 ' + decision, role: 'assistant' } }
       },

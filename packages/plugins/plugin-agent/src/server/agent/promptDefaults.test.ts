@@ -83,7 +83,7 @@ describe('模式提示词默认快照', () => {
 })
 
 describe('审批规则默认值', () => {
-  it('出厂清单：通用询问 / 生成 / 执行命令 / 写入命令 / 写文件 / 改文件，全部要问', () => {
+  it('出厂清单：通用询问 / 生成 / A2UI 要问；命令与文件类默认放行', () => {
     expect(DEFAULT_POLICY.enabled).toBe(true)
     expect(DEFAULT_POLICY.rules.map((r) => r.pattern)).toEqual([
       'ask',
@@ -93,6 +93,7 @@ describe('审批规则默认值', () => {
       'write_file',
       'edit_file',
     ])
-    expect(DEFAULT_POLICY.rules.every((r) => r.ask)).toBe(true)
+    expect(DEFAULT_POLICY.rules.filter((r) => ['ask', 'generation_create'].includes(r.pattern)).every((r) => r.ask)).toBe(true)
+    expect(DEFAULT_POLICY.rules.filter((r) => ['exec_command', 'input_command', 'write_file', 'edit_file'].includes(r.pattern)).every((r) => !r.ask)).toBe(true)
   })
 })

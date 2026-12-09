@@ -21,8 +21,23 @@ import type { AgentHostPorts } from '../ports.js'
 import { setVendorPluginsDir } from './vendorPlugins.js'
 import { createSkillsHost, type SkillsHost } from '../skills/host.js'
 import type { ApprovalPolicy } from './approval.js'
+import { baseToolName } from './approval.js'
 import { A2UIStore } from './a2uiStore.js'
 import { GenerationDefaultsStore } from './generationDefaultsStore.js'
+import { BUILTIN_GENERATION_TOOL, type A2UIToolSpec } from '../../model/a2ui.js'
+
+/** 内置生成工具的 A2UI 卡规格；字段在运行时按 /api/actions 动态生成。 */
+function buildGenerationUiSpec(): A2UIToolSpec {
+  return {
+    version: 1,
+    toolName: BUILTIN_GENERATION_TOOL,
+    kind: 'component',
+    title: '生成模型（内置）',
+    description: '字段来自生成动作清单，运行时动态渲染。',
+    schemaHash: 'builtin-generation',
+    runtimeVersion: '1',
+  }
+}
 
 export interface AgentServices {
   config: AgentConfigService
@@ -179,7 +194,10 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   const runtime = new AgentRuntime({
     root: dataDir,
     initialPolicy,
-    resolveA2UI: (toolName) => a2ui.find(toolName),
+    resolveA2UI: (toolName) =>
+      baseToolName(toolName) === BUILTIN_GENERATION_TOOL
+        ? Promise.resolve(buildGenerationUiSpec())
+        : a2ui.find(toolName),
     savePolicy: (policy) => {
       void ports.kv
         .set('config', 'agent-policy', policy)

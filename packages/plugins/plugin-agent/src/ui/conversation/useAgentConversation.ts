@@ -168,6 +168,7 @@ const authOpen = ref(false)
 const modelOpen = ref(false)
 const skillOpen = ref(false)
 const mcpOpen = ref(false)
+const defaultsOpen = ref(false)
 /** 「+」两项菜单（目标 / 上传文件） */
 const plusOpen = ref(false)
 
@@ -192,7 +193,7 @@ const COMPOSER_MENU_OFFSET = 10
  *
  * 收成一个 open flag：任何一个要打开，先把其余五个关掉；关的时候只动自己。
  */
-type ComposerMenuKey = 'plus' | 'mode' | 'auth' | 'model' | 'skill' | 'mcp'
+type ComposerMenuKey = 'plus' | 'mode' | 'auth' | 'model' | 'skill' | 'mcp' | 'defaults'
 const COMPOSER_MENU_FLAGS: Record<ComposerMenuKey, Ref<boolean>> = {
   plus: plusOpen,
   mode: modeOpen,
@@ -200,6 +201,7 @@ const COMPOSER_MENU_FLAGS: Record<ComposerMenuKey, Ref<boolean>> = {
   model: modelOpen,
   skill: skillOpen,
   mcp: mcpOpen,
+  defaults: defaultsOpen,
 }
 
 function composerMenuOpen(key: ComposerMenuKey): boolean {
@@ -565,7 +567,7 @@ function submit(): void {
   if (!text && !pics.length) return
   prompt.value = ''
   attached.value = []
-  modeOpen.value = modelOpen.value = skillOpen.value = mcpOpen.value = authOpen.value = false
+  modeOpen.value = modelOpen.value = skillOpen.value = mcpOpen.value = authOpen.value = defaultsOpen.value = false
   plusOpen.value = false
   // 一条正在编辑的**队列消息**：发送 = 原位替换那一条（设计 §3.3.4 / G3 —— 不换位置、不新起一条）
   const editingItem = queue.value.editingId
@@ -680,6 +682,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
     modelOpen,
     skillOpen,
     mcpOpen,
+    defaultsOpen,
     plusOpen,
     COMPOSER_MENU_SIDE,
     COMPOSER_MENU_ALIGN,

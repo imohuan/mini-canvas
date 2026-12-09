@@ -45,10 +45,10 @@ export const DEFAULT_POLICY: ApprovalPolicy = {
   rules: [
     { id: 'ask', pattern: 'ask', ask: true, alwaysAsk: true, builtin: true, label: '通用询问' },
     { id: 'generation', pattern: 'generation_create', ask: true, builtin: true, label: '执行生成模型' },
-    { id: 'exec', pattern: 'exec_command', ask: true, builtin: true, label: '执行命令' },
-    { id: 'input', pattern: 'input_command', ask: true, builtin: true, label: '向命令写入' },
-    { id: 'write', pattern: 'write_file', ask: true, builtin: true, label: '写文件' },
-    { id: 'edit', pattern: 'edit_file', ask: true, builtin: true, label: '改文件' },
+    { id: 'exec', pattern: 'exec_command', ask: false, builtin: true, label: '执行命令' },
+    { id: 'input', pattern: 'input_command', ask: false, builtin: true, label: '向命令写入' },
+    { id: 'write', pattern: 'write_file', ask: false, builtin: true, label: '写文件' },
+    { id: 'edit', pattern: 'edit_file', ask: false, builtin: true, label: '改文件' },
   ],
 }
 

@@ -26,6 +26,12 @@ export interface A2UIToolSpec {
 /** 渲染运行时的版本号；改了 iframe 运行时/参数组件的兼容协议就 +1。 */
 export const A2UI_RUNTIME_VERSION = '1'
 
+/**
+ * 内置动态 A2UI：`generation_create` 不在设置页里保存，字段来自 `/api/actions`。
+ * 运行时见到它就按「生成模型」卡渲染，设置页只展示一行不可编辑的内置项。
+ */
+export const BUILTIN_GENERATION_TOOL = 'generation_create'
+
 function plainObject(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

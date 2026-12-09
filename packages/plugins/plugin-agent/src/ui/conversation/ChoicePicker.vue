@@ -197,6 +197,12 @@ const filtered = computed(() => {
   })
 })
 
+watch(() => [props.items, props.groupBy] as const, () => {
+  if (platform.value === 'all') return
+  const hit = platforms.value.some((row) => row.key === platform.value)
+  if (!hit) platform.value = 'all'
+})
+
 /** 每个视图一个滚动容器，各自的 ref */
 const scrollRef = ref<HTMLElement | null>(null)
 

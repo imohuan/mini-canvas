@@ -14,6 +14,7 @@ import { ICON_SKILL, ICON_MCP } from '../shared/agentResources.js'
 import type { AgentConversationController } from './useAgentConversation'
 import AgentScrollArea from './AgentScrollArea.vue'
 import ModelPicker from './ModelPicker.vue'
+import GenerationDefaultsMenu from './GenerationDefaultsMenu.vue'
 
 const c = inject('agentConversation') as AgentConversationController
 
@@ -31,7 +32,7 @@ const {
   toggleQueuePause, cancelEditing, removeAttachment, editorResources,
   onEditorKeydown, onPaste, composerMenuOpen, setComposerMenuOpen, plusOpen,
   COMPOSER_MENU_ALIGN, COMPOSER_MENU_SIDE, COMPOSER_MENU_OFFSET, addGoalMark, pickImages,
-  compactNow, onFilesPicked, modeOpen, modeLabel, pickMode, AUTH_MODES, authMode, setAuthMode,
+  compactNow, onFilesPicked, modeOpen, modeLabel, pickMode, AUTH_MODES, authMode, setAuthMode, defaultsOpen,
   promptPresets, authOpen, modelOpen, modelView, usableModels, setModelView, modelQuery,
   filteredModels, isModelPicked, pickModel, brandNameOf, brandSvgOf, modelNote, currentModelLabel,
   modelPlatformGroups, modelPlatform, assistantRows, hasCardView, viewOf, previewToolMedia,
@@ -379,6 +380,19 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                 </DropdownMenuItem>
                 <!-- 一套都没拉到（后端没起 / 还在加载）：别给空菜单 -->
                 <p v-if="!promptPresets.length" class="ac-menu-empty">还没有提示词，去「设置 → Agent → 提示词」加一个</p>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <!-- 生成默认：完全自动授权时，AI 没给的参数按这里补；放在审核模式左侧。 -->
+          <DropdownMenu :open="composerMenuOpen('defaults')" @update:open="(v: boolean) => setComposerMenuOpen('defaults', v)">
+            <DropdownMenuTrigger as-child>
+              <Button variant="ghost" size="icon-sm" :aria-expanded="defaultsOpen" aria-label="生成默认参数">
+                <WandSparkles :size="16" class="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET"
+              :style="{ width: '588px', maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(520px, calc(100dvh - 120px))' }">
+              <GenerationDefaultsMenu :open="defaultsOpen" @update:open="(v) => (defaultsOpen = v)" />
             </DropdownMenuContent>
           </DropdownMenu>
 

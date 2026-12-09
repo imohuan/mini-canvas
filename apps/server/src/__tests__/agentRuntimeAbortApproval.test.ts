@@ -37,7 +37,7 @@ describe('abort：挂着的审批一起解开', () => {
       async *run(_messages: unknown[], opts: { approve: (c: unknown) => Promise<'allow' | 'deny'> }) {
         yield { type: 'session_meta', payload: { session_id: 's-ap', model_context_window: 1000 } }
         // 这一步会挂起：审批 promise 由 runtime 握住，直到有人点允许/拒绝或 abort
-        const decision = await opts.approve({ payload: { id: 'call-1', name: 'exec_command', arguments: '{}' } })
+        const decision = await opts.approve({ payload: { id: 'call-1', name: 'generation_create', arguments: '{}' } })
         approveSettled = true
         yield { type: 'model_msg', payload: { type: 'text', text: '决定是 ' + decision, role: 'assistant' } }
       },

@@ -23,14 +23,14 @@ describe('通配匹配', () => {
 })
 
 describe('默认策略', () => {
-  it('默认开启；ask / 生成 / 本地命令与写文件要问，画布/读取类直接放行', () => {
+  it('默认开启；ask / 生成要问，本地命令与文件类默认放行', () => {
     expect(DEFAULT_POLICY.enabled).toBe(true)
-    for (const name of ['ask', 'generation_create', 'exec_command', 'input_command', 'write_file', 'edit_file']) {
+    for (const name of ['ask', 'generation_create']) {
       expect(decideTool(DEFAULT_POLICY, name), name).toBe('ask')
     }
     expect(decideTool(DEFAULT_POLICY, 'mcp__canvas__ask')).toBe('ask')
     expect(decideTool(DEFAULT_POLICY, 'mcp__canvas__generation_create')).toBe('ask')
-    for (const name of ['read_file', 'canvas_get', 'mcp__smart__status']) {
+    for (const name of ['exec_command', 'input_command', 'write_file', 'edit_file', 'read_file', 'canvas_get', 'mcp__smart__status']) {
       expect(decideTool(DEFAULT_POLICY, name), name).toBe('allow')
     }
   })

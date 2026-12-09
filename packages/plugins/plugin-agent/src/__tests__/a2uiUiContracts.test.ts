@@ -13,9 +13,8 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(page).toContain("key: 'a2ui'")
     expect(page).toContain('A2UIToolsPage')
     expect(page).toContain('A2UI 工具')
-    expect(page).toContain("key: 'defaults'")
-    expect(page).toContain('GenerationDefaultsPage')
-    expect(page).toContain('生成默认')
+    expect(page).not.toContain("key: 'defaults'")
+    expect(page).not.toContain('GenerationDefaultsPage')
   })
 
   it('A2UI 保存前必须预览，HTML 只在 iframe 加载成功后允许保存', () => {

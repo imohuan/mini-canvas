@@ -10,7 +10,7 @@ import { useUiComponent } from '@plume-canvas/canvas-render'
 import { Eye, Plus, RefreshCw, Save, Trash2, WandSparkles } from 'lucide-vue-next'
 import { useAgent } from '../../plugin/useAgent.js'
 import type { McpProbeResult } from '../../service/types.js'
-import { schemaHash, specMatchesSchema, type A2UIToolSpec } from '../../model/a2ui.js'
+import { BUILTIN_GENERATION_TOOL, schemaHash, specMatchesSchema, type A2UIToolSpec } from '../../model/a2ui.js'
 import HtmlCardFrame from '../render/HtmlCardFrame.vue'
 import './settings.css'
 
@@ -305,7 +305,19 @@ onMounted(async () => {
         </span>
       </div>
 
-      <ShadcnSettingsSection title="A2UI 工具" :description="s.a2uiTools.length + ' 个工具会使用保存的界面'">
+      <ShadcnSettingsSection title="A2UI 工具" :description="s.a2uiTools.length + 1 + ' 个工具使用界面'">
+        <div class="ap-a2ui-row">
+          <div class="ap-a2ui-main">
+            <div class="ap-a2ui-title">
+              <span class="ap-a2ui-name">生成模型（内置）</span>
+              <Badge variant="secondary">内置动态 A2UI</Badge>
+            </div>
+            <div class="ap-a2ui-meta">{{ BUILTIN_GENERATION_TOOL }}</div>
+          </div>
+          <div class="ap-a2ui-row-actions">
+            <span class="ap-a2ui-builtin-note">字段来自生成动作清单，运行时动态渲染</span>
+          </div>
+        </div>
         <div v-for="spec in s.a2uiTools" :key="spec.toolName" class="ap-a2ui-row">
           <div class="ap-a2ui-main">
             <div class="ap-a2ui-title">
@@ -324,7 +336,7 @@ onMounted(async () => {
             </Button>
           </div>
         </div>
-        <p v-if="!s.a2uiTools.length" class="ap-empty">还没有 A2UI 工具。</p>
+        <p v-if="!s.a2uiTools.length" class="ap-empty">除了内置生成模型，还没有其它 A2UI 工具。</p>
       </ShadcnSettingsSection>
     </template>
   </div>
@@ -342,5 +354,6 @@ onMounted(async () => {
 .ap-a2ui-name { font-weight: 600; color: var(--ui-ink, #18202b); }
 .ap-a2ui-meta { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: calc(var(--plume-size-control-font, 0.875rem) - 2px); color: var(--ui-ink-dim, #6b7280); }
 .ap-a2ui-row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.ap-a2ui-builtin-note { font-size: 12px; color: var(--ui-ink-dim, #6b7280); }
 .ap-a2ui-preview-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--ui-ink-dim, #6b7280); }
 </style>

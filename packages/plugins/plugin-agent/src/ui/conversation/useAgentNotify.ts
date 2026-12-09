@@ -32,7 +32,7 @@ const AUTH_MODES = [
   //   按列表确认   = 手掌；**无色**（默认样式）—— "先停一下"是常态，不该用彩色喊出来；
   //   完全自动授权 = 盾牌 + 感叹号；**琥珀色**（图标与文字都染）—— 唯一需要用户留意的那个选项。
   // 与 ChatGPT 那份授权菜单的差别：那边"审核"带琥珀、"放行"带红；我们反过来，只给放行上色。
-  { value: 'ask', label: '按列表确认', hint: '只拦清单里的工具；普通工具直接执行。', icon: Hand, tone: 'plain' },
+  { value: 'ask', label: '按列表确认', hint: '只拦 A2UI 工具和自定义规则；其它工具直接执行。', icon: Hand, tone: 'plain' },
   { value: 'auto', label: '完全自动授权', hint: '普通工具直接执行；ask 仍然会弹卡。', icon: ShieldAlert, tone: 'auto' },
 ] as const
 const authMode = computed<'ask' | 'auto'>(() => (s.policy.enabled ? 'ask' : 'auto'))

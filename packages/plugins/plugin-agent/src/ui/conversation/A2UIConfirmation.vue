@@ -25,7 +25,7 @@ import {
 } from '../../model/generationActions.js'
 import ChoicePicker from './ChoicePicker.vue'
 import HtmlCardFrame from '../render/HtmlCardFrame.vue'
-import { specMatchesSchema } from '../../model/a2ui.js'
+import { BUILTIN_GENERATION_TOOL, specMatchesSchema } from '../../model/a2ui.js'
 import {
   emptyGenerationDefaults,
   defaultActionFor,
@@ -79,9 +79,14 @@ const askFields = computed(() =>
 )
 const genericForm = computed(() => schemaToFields(props.approval.schema))
 const saved = computed(() => props.approval.ui)
+const isBuiltinGeneration = computed(() =>
+  mode.value === 'generation' &&
+  saved.value?.toolName === BUILTIN_GENERATION_TOOL,
+)
 const savedStale = computed(() =>
   Boolean(
     saved.value &&
+    !isBuiltinGeneration.value &&
     props.approval.schema &&
     !specMatchesSchema(saved.value, props.approval.schema),
   ),
