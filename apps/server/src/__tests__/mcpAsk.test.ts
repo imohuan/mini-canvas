@@ -53,3 +53,13 @@ describe('ask 工具', () => {
     })
   })
 })
+
+describe('render_ui 工具', () => {
+  it('在工具清单里，并原样返回 HTML（无副作用）', async () => {
+    expect(listTools().map((t) => t.name)).toContain('render_ui')
+    await withServer(async (call) => {
+      const r = await call('render_ui', { title: '观察卡', html: '<b>hi</b>' })
+      expect(r).toEqual({ ok: true, title: '观察卡', html: '<b>hi</b>' })
+    })
+  })
+})

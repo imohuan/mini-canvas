@@ -58,6 +58,12 @@ export const TEST_SCENARIOS: TestScenario[] = [
     description: '调用 ask 弹出一张带选项的确认卡：调试 A2UI 询问、确认值回传与取消。',
     aliases: ['ask', '询问', '确认卡', '通用询问', 'ask-ui'],
   },
+  {
+    key: 'render-ui',
+    name: '测试 · HTML 观察卡',
+    description: '调用 render_ui 渲染一张 HTML 卡：调试不阻塞的观察卡、外网图片与第三方样式。',
+    aliases: ['render', '渲染', 'html卡片', '观察卡', 'render-ui'],
+  },
 ]
 
 /**

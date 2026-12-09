@@ -212,6 +212,7 @@ export const TOOL_LIST: McpTool[] = [
   { name: 'canvas_batch_nodes', description: '节点批量增删改（add/delete/update 合并一次执行）' },
   { name: 'canvas_batch_edges', description: '连线增删改（只收节点 id；连线 id 自动生成）' },
   { name: 'ask', description: '向用户发起一次带选项 / 输入框的询问；确认后返回用户填写的值' },
+  { name: 'render_ui', description: '把一段 HTML 渲染成观察卡；普通工具调用，不阻塞、不确认' },
   { name: 'generation_actions', description: '列出后台可用的生成动作（模型 + 要什么参数），AI 据此挑一个' },
   { name: 'generation_providers', description: '列出平台（来源 / 是否启用 / 配置项是否填好 / 有哪些账号），只读、不返回密钥' },
   { name: 'generation_quote', description: '按当前参数和素材估算这次生成的档位摘要与人民币价格（只读、不扣费）' },
@@ -935,6 +936,22 @@ export function createCanvasMcpServer(
       if (args.cancelled) return toText({ ok: true, cancelled: true })
       return toText({ ok: true, values: args.values ?? {} })
     },
+  )
+
+  // ==================== 通用 HTML 观察卡 ====================
+  //
+  // 只渲染，不阻塞；UI 把入参里的 html 画成一张卡。它不在默认审批清单里，
+  // 也不产生副作用，和普通工具一样执行完就结束。
+  server.tool(
+    'render_ui',
+    '把一段 HTML 渲染成对话里的观察卡（图表、摘要、预览都行）。' +
+      '普通工具调用：不弹确认、不阻塞 Agent；只渲染，不回写画布。',
+    {
+      title: z.string().optional().describe('卡片标题'),
+      html: z.string().describe('要渲染的 HTML 正文（可含样式和脚本）'),
+      data: z.unknown().optional().describe('可选的附加数据（只给 UI 用）'),
+    },
+    async (args) => toText({ ok: true, title: args.title ?? '', html: args.html }),
   )
 
   if (registry) {

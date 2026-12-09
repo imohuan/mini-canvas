@@ -26,6 +26,7 @@ import { ArrowUpRight, Globe } from 'lucide-vue-next'
 import { sourceLabel } from '../../model/webSources.js'
 import AgentConfirmation from './AgentConfirmation.vue'
 import A2UIConfirmation from './A2UIConfirmation.vue'
+import RenderUiCard from './RenderUiCard.vue'
 import AgentTerminal from './AgentTerminal.vue'
 import AgentStackTrace from './AgentStackTrace.vue'
 import { parseToolFailure } from '../../model/toolFailure.js'
@@ -94,6 +95,38 @@ function orphanApproval(t: { kind: string; approval?: { toolCallId?: string } })
 /** 第一版只把 ask 切到 A2UI 卡；generation 暂时保留通用卡，等 actions 字段接进来再切。 */
 function isA2UI(approval: { kind?: string }): boolean {
   return approval.kind === 'ask'
+}
+
+function bareToolName(name: string): string {
+  return name.replace(/^mcp__[A-Za-z0-9_-]+__/, '')
+}
+
+function isRenderUi(tool: { name: string }): boolean {
+  return bareToolName(tool.name) === 'render_ui'
+}
+
+function parseToolJson(text?: string): Record<string, unknown> | null {
+  if (!text) return null
+  try {
+    const v = JSON.parse(text)
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+function renderUiHtml(tool: { arguments: string; output?: string }): string {
+  const args = parseToolJson(tool.arguments)
+  if (typeof args?.html === 'string') return args.html
+  const out = parseToolJson(tool.output)
+  return typeof out?.html === 'string' ? out.html : ''
+}
+
+function renderUiTitle(tool: { arguments: string; output?: string }): string {
+  const args = parseToolJson(tool.arguments)
+  if (typeof args?.title === 'string' && args.title.trim()) return args.title
+  const out = parseToolJson(tool.output)
+  return typeof out?.title === 'string' && out.title.trim() ? out.title : 'UI 观察卡'
 }
 
 /** 回合级错误文本 → Stack Trace 数据（与工具失败同一套解析） */
@@ -236,7 +269,7 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                        展开区里才显示卡片）。卡片只在展开后出现，不再把整块卡片常驻平铺。
                        命令类仍然用 Terminal 外壳（它本身就是一条折叠行，失败时标红）。 -->
                   <Trace v-else-if="row.type === 'tools' && row.tools.length === 1">
-                    <TraceCollapsible>
+                    <TraceCollapsible :default-open="isRenderUi(row.tools[0])">
                       <TraceCollapsibleTrigger>
                         <TraceLine>
                         <TraceIcon>
@@ -251,7 +284,9 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                       <TraceCollapsibleContent>
                         <!-- 展开区：做了卡片的工具 → 卡片（卡片头只留徽章与「查看完整输入输出」）；
                              没做卡片的工具 → 原来的输入 / 输出原文。 -->
-                        <Card v-if="hasCardView(row.tools[0])" size="sm" class="ac-tool-card">
+                        <RenderUiCard v-if="isRenderUi(row.tools[0])" :title="renderUiTitle(row.tools[0])"
+                          :html="renderUiHtml(row.tools[0])" />
+                        <Card v-else-if="hasCardView(row.tools[0])" size="sm" class="ac-tool-card">
                           <CardContent>
                             <ToolViewBody :view="viewOf(row.tools[0])" :args="row.tools[0].arguments"
                               :output="row.tools[0].output" :name="row.tools[0].name" compact-head
@@ -300,7 +335,7 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                   <!-- 多个工具：AI Elements Trace 折叠组（文档 Task Demo 的嵌套 TraceCollapsible）——
                        收起 = 组标题一行；展开 = 逐个工具（卡片直接出 / 其余再套一层 Trace 折叠行）。 -->
                   <Trace v-else-if="row.type === 'tools'">
-                    <TraceCollapsible>
+                    <TraceCollapsible :default-open="row.tools.some(isRenderUi)">
                       <TraceCollapsibleTrigger>
                         <TraceLine>
                         <TraceIcon>
@@ -319,7 +354,7 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                           <!-- 组内每个工具同样是**折叠行**（用户口径 2026-12-01：左侧折叠箭头、右侧名字），
                                展开区里才显示卡片 / 输入输出。外包 ac-tool-group-item 做一级缩进。 -->
                           <div class="ac-tool-group-item">
-                          <TraceCollapsible>
+                          <TraceCollapsible :default-open="isRenderUi(tool)">
                             <TraceCollapsibleTrigger>
                               <TraceLine>
                           <TraceIcon>
@@ -331,7 +366,9 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                             </TraceCollapsibleTrigger>
                             <TraceCollapsibleContent>
                               <!-- 展开区：卡片 / 终端 / 输入输出原文 -->
-                              <Card v-if="hasCardView(tool)" size="sm" class="ac-tool-card">
+                              <RenderUiCard v-if="isRenderUi(tool)" :title="renderUiTitle(tool)"
+                                :html="renderUiHtml(tool)" />
+                              <Card v-else-if="hasCardView(tool)" size="sm" class="ac-tool-card">
                                 <CardContent>
                                   <ToolViewBody :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
                                     :name="tool.name" compact-head @preview="previewToolMedia" />
