@@ -40,16 +40,16 @@ describe('utf8SpawnConfiner', () => {
   it('只改命令段，不动 shell 与参数', () => {
     const confine = utf8SpawnConfiner()
     const argv = ['pwsh', '-NoLogo', '-NoProfile', '-Command', 'echo 中文']
-    const typed = confine as unknown as (a: readonly string[], o: { cwd: string; workspaceDir: string }) => readonly string[]
-    const next = typed(argv, { cwd: 'C:\\tmp', workspaceDir: 'C:\\ws' }) as string[]
+    const typed = confine as unknown as (a: readonly string[], o: { cwd: string; workspaceDir: string }) => { argv: readonly string[] }
+    const next = typed(argv, { cwd: 'C:\\tmp', workspaceDir: 'C:\\ws' }).argv as string[]
     expect(next.slice(0, -1)).toEqual(argv.slice(0, -1))
     expect(next.at(-1)).toContain('& {')
   })
 
   it('空 argv 原样返回', () => {
     const confine = utf8SpawnConfiner()
-    const typed = confine as unknown as (a: readonly string[], o: { cwd: string; workspaceDir: string }) => readonly string[]
-    expect(typed([], { cwd: '', workspaceDir: '' })).toEqual([])
+    const typed = confine as unknown as (a: readonly string[], o: { cwd: string; workspaceDir: string }) => { argv: readonly string[] }
+    expect(typed([], { cwd: '', workspaceDir: '' }).argv).toEqual([])
   })
 })
 

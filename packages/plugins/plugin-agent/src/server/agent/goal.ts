@@ -14,11 +14,17 @@
  *    不该把 cloud-server 拖崩 —— 返回 `installed:false` + 一条日志，启动照常。
  * 2. **幂等**：已装且版本一致时一个字节都不写（启动路径每次都会调它，不能天天重写磁盘）。
  * 3. **manifest 原样安装，只补一处**：给 user_prompt 的每条命令加 `trigger:"host"`
- *    （设计 §3.4.1 的双重保险）。0.2.13 的 SDK 根本不读这个字段（user_prompt 只由宿主显式调
+ *    （设计 §3.4.1 的双重保险）。当前 SDK 不读这个字段（user_prompt 只由宿主显式调
  *    `runUserPromptHook` 时才跑），补它是防将来 SDK 升级后按新版规则把无 trigger 的
  *    user_prompt 当成「每条消息都跑」；`stop` 命令照装照用，一个字段都不动。
  */
-import type { HookCommand, HookManifest, InstalledHook, LibraryPlugin } from '@prismshadow/penguin-core'
+import type {
+  HookCommand,
+  HookManifest,
+  IconImage,
+  InstalledHook,
+  LibraryPlugin,
+} from '@prismshadow/penguin-core'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import {
@@ -55,6 +61,9 @@ export interface GoalInstallResult {
   version?: string
 }
 
+/** vendor 侧是 icon.svg 的文本；SDK 0.2.21 起 installHook 要的是解析过的 IconImage */
+type GoalIcon = string | IconImage
+
 /** 可注入的 SDK 端口（缺省走真 SDK；测试用来造「库里没有 goal」这类分支） */
 export interface GoalInstallDeps {
   /**
@@ -74,7 +83,7 @@ export interface GoalInstallDeps {
     agentId: string,
     manifest: HookManifest,
     files: Record<string, string>,
-    icon?: string,
+    icon?: GoalIcon,
   ) => Promise<void>
 }
 
@@ -99,16 +108,32 @@ function withHostTrigger(manifest: HookManifest): HookManifest {
 }
 
 /**
+ * 把 vendor 的 icon.svg 文本过一遍 SDK 的校验；解析不出来就当没有图标。
+ * 已经是 IconImage 的原样返回（SDK 库里的插件现在给的就是这个形状）。
+ */
+function sdkIcon(
+  sdk: typeof import('@prismshadow/penguin-core'),
+  icon: GoalIcon | undefined,
+): IconImage | undefined {
+  if (!icon) return undefined
+  if (typeof icon !== 'string') return icon
+  const parsed = sdk.iconImage(new TextEncoder().encode(icon), 'icon.svg')
+  return 'icon' in parsed ? parsed.icon : undefined
+}
+
+/**
  * 把没注入的端口补齐：SDK 那份懒 import（与 server.ts 的 loadSdk 同一条口径），
  * vendor 那份直接读仓库目录。三个 SDK 端口都注入时连 import 都不发生。
  */
-async function goalSdkPorts(deps: GoalInstallDeps): Promise<Required<GoalInstallDeps>> {
+async function goalSdkPorts(root: string, deps: GoalInstallDeps): Promise<Required<GoalInstallDeps>> {
   const { libraryPlugin, listInstalledHooks, installHook } = deps
   const vendoredPlugin = deps.vendoredPlugin ?? readVendoredPlugin
   if (libraryPlugin && listInstalledHooks && installHook) {
     return { libraryPlugin, listInstalledHooks, installHook, vendoredPlugin }
   }
   const sdk = await import('@prismshadow/penguin-core')
+  // 0.2.21 起 Project 数据在 <root>/projects/ 下；先迁移，避免先写新目录把迁移卡死。
+  await sdk.ensureDataRootLayout(root)
   return {
     vendoredPlugin,
     libraryPlugin: libraryPlugin ?? ((name) => sdk.libraryPlugin(name)),
@@ -117,7 +142,7 @@ async function goalSdkPorts(deps: GoalInstallDeps): Promise<Required<GoalInstall
     installHook:
       installHook ??
       ((root, projectId, agentId, manifest, files, icon) =>
-        sdk.installHook(root, projectId, agentId, manifest, files, icon)),
+        sdk.installHook(root, projectId, agentId, manifest, files, sdkIcon(sdk, icon))),
   }
 }
 
@@ -128,7 +153,8 @@ function unavailable(reason: string): GoalInstallResult {
 }
 
 /**
- * 幂等安装 goal 的 hook 包到 `<root>/<projectId>/agents/<agentId>/agent_state/hooks/goal/`。
+ * 幂等安装 goal 的 hook 包到
+ * `<root>/projects/<projectId>/agents/<agentId>/agent_state/hooks/goal/`（SDK 0.2.21 布局）。
  *
  * 三种结局（全部靠返回值表达，都不抛错）：
  *   - 已装且版本一致 → `up-to-date`（一个字节都不写）；版本不一致 → 覆盖重装（`updated`）；
@@ -144,7 +170,7 @@ export async function ensureGoalInstalled(
   deps: GoalInstallDeps = {},
 ): Promise<GoalInstallResult> {
   try {
-    const sdk = await goalSdkPorts(deps)
+    const sdk = await goalSdkPorts(root, deps)
     /**
      * 插件从哪来：**优先仓库内那份**（vendor/plugins/goal），取不到才回落 SDK 插件库。
      *

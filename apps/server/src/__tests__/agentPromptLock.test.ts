@@ -34,7 +34,15 @@ afterEach(async () => {
 
 /** 当前 AGENTS.md 内容 */
 async function readAgentsMd(): Promise<string> {
-  const p = path.join(agentRoot(dir), AGENT_PROJECT_ID, 'agents', AGENT_ID, 'agent_state', 'AGENTS.md')
+  const p = path.join(
+    agentRoot(dir),
+    'projects',
+    AGENT_PROJECT_ID,
+    'agents',
+    AGENT_ID,
+    'agent_state',
+    'AGENTS.md',
+  )
   return fs.readFile(p, 'utf8').catch(() => '')
 }
 

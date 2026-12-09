@@ -120,6 +120,50 @@ export async function updateGoalFile(
   } else if (typeof patch.budget === 'number' && Number.isFinite(patch.budget)) {
     next.budget = patch.budget > 0 ? Math.round(patch.budget) : -1
   }
+  /**
+   * 预算用尽后把预算调大 = 允许继续（用户 2026-12-09）。
+   *
+   * stop hook 把 `budget_limited` 当作真终态；如果用户只改预算、不改状态，
+   * 这个目标就永远停在"预算用尽"，改预算也没用。这里只在**新预算 > 已用**时
+   * 把它重新打开，不碰 complete / blocked。
+   */
+  if (
+    (next.status === 'budget_limited' || next.status === 'wrapping_up') &&
+    next.budget > next.tokensUsed
+  ) {
+    next.status = 'active'
+    delete next.ended
+  }
+  await writeGoalFile(target, next)
+  return next
+}
+
+/**
+ * 轮中预算硬停：把目标写成 `budget_limited` + `ended`（用户 2026-12-09）。
+ *
+ * 与 stop hook 的轮末收尾不同，这是运行时在**一轮还没结束**时主动刹车。
+ * 写 `ended: true` 之后 stop hook 会静默跳过，不会再把状态改成 blocked。
+ * 已结束的目标原样返回，不重复写。
+ */
+export async function markGoalBudgetLimited(
+  scratchpadDir: string,
+  tokensUsed: number,
+): Promise<GoalState | null> {
+  const livePath = path.join(scratchpadDir, GOAL_FILE)
+  const pausedPath = path.join(scratchpadDir, GOAL_FILE_PAUSED)
+  const target = (await exists(livePath)) ? livePath : (await exists(pausedPath)) ? pausedPath : null
+  if (!target) return null
+  const current = await readGoalFile(target)
+  if (!current) return null
+  // 模型已经写出 complete / blocked 时，轮末的 stop hook 会先按终态收尾；
+  // 这里不要用 budget_limited 覆盖它（否则「已完成」会被误报成「预算用尽」）。
+  if (current.ended || current.status === 'complete' || current.status === 'blocked') return current
+  const next: GoalState = {
+    ...current,
+    status: 'budget_limited',
+    tokensUsed: Math.max(current.tokensUsed, Math.max(0, Math.round(tokensUsed))),
+    ended: true,
+  }
   await writeGoalFile(target, next)
   return next
 }

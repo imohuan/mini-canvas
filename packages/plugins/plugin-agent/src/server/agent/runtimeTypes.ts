@@ -62,6 +62,14 @@ export interface PendingApproval {
   toolCallId?: string
 }
 
+/** 运行时需要的最小目标视图（预算 / 已用 / 状态）。 */
+export interface GoalBudgetView {
+  budget: number
+  tokensUsed: number
+  status: string
+  ended?: boolean
+}
+
 export interface SessionPrefs {
   /** 这条会话用哪个 Agent 配置（技能 / MCP / 提示词 / system_config 都跟着它）；缺省 = 宿主当前默认 */
   agentId?: string
@@ -141,6 +149,18 @@ export interface AgentRuntimeDeps {
    * 宿主借此读一次 GOAL.json 并推 goal_state。
    */
   onGoalRound?(canvasId: string, sessionId: string): void
+  /** 读目标状态（预算 / 已用 / 状态）；没有目标返回 null。 */
+  goalStateOf?(canvasId: string, sessionId: string): Promise<GoalBudgetView | null>
+  /**
+   * 轮中预算硬停：把目标写成 `budget_limited` + `ended`，返回落盘后的状态。
+   *
+   * 由宿主接线到 GoalRuntime；不注入 = 老测试 / 没有目标能力，运行时不做轮中预算保护。
+   */
+  finishGoalForBudget?(
+    canvasId: string,
+    sessionId: string,
+    tokensUsed: number,
+  ): Promise<GoalBudgetView | null>
   log?: (message: string, extra?: unknown) => void
 }
 

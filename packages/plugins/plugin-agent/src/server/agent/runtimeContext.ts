@@ -27,7 +27,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import type { PromptSection } from '@prismshadow/penguin-core'
-import { AGENT_ID, AGENT_PROJECT_ID, agentRoot } from './agentPaths.js'
+import { AGENT_ID, agentDirPath, agentStateDir } from './agentPaths.js'
 
 /**
  * 一个可插入自定义提示词的占位符。
@@ -85,9 +85,8 @@ export interface AgentRuntimeContext {
  */
 export function buildRuntimeContext(deps: { baseUrl: string; dataRoot: string; agentId?: string }): AgentRuntimeContext {
   const dataRoot = deps.dataRoot
-  const root = agentRoot(dataRoot)
   const agentId = deps.agentId ?? AGENT_ID
-  const stateDir = path.join(root, AGENT_PROJECT_ID, 'agents', agentId, 'agent_state')
+  const stateDir = agentStateDir(dataRoot, agentId)
   return {
     baseUrl: (deps.baseUrl ?? '').replace(/\/+$/, ''),
     dataRoot,
@@ -96,7 +95,7 @@ export function buildRuntimeContext(deps: { baseUrl: string; dataRoot: string; a
     taskScriptsDir: path.join(dataRoot, 'task-scripts'),
     agentStateDir: stateDir,
     skillsDir: path.join(stateDir, 'skills'),
-    scratchpadRoot: path.join(root, AGENT_PROJECT_ID, 'agents', agentId, 'scratchpad'),
+    scratchpadRoot: path.join(agentDirPath(dataRoot, agentId), 'scratchpad'),
     agentId,
   }
 }

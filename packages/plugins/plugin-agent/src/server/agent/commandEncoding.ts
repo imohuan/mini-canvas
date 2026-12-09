@@ -2,7 +2,7 @@
  * commandEncoding —— 让 Agent 跑的每条命令都用 UTF-8 说话。
  *
  * 为什么需要这一层（2026-11-07 实测定因）：
- * SDK（penguin-core 0.2.13）起命令子进程时是
+ * SDK（penguin-core 0.2.x）起命令子进程时是
  * `spawn(shell, args, { stdio: 'pipe', windowsHide: true })` + `stdout.setEncoding('utf8')`。
  * Windows 上 `windowsHide: true` 会让控制台继承系统代码页（中文机器上是 936/GBK），
  * 于是 PowerShell 说 GBK、SDK 按 UTF-8 读，中文全变成 `�`。
@@ -66,14 +66,14 @@ export function withUtf8Command(shellName: string, cmd: string): string {
  * 为什么不换 shell：换 shell 会改掉模型的命令语法（bash vs PowerShell），
  * 提示词里的 `Shell:` 行也会跟着变；而这里只修编码，行为面最小。
  */
-export function utf8SpawnConfiner(): (argv: readonly string[]) => readonly string[] {
+export function utf8SpawnConfiner(): (argv: readonly string[]) => { argv: readonly string[] } {
   return (argv) => {
-    if (argv.length === 0) return argv
+    if (argv.length === 0) return { argv }
     const last = argv.length - 1
     const cmd = argv[last]
-    if (typeof cmd !== 'string') return argv
+    if (typeof cmd !== 'string') return { argv }
     const next = withUtf8Command(shellNameOf(argv[0] ?? ''), cmd)
-    if (next === cmd) return argv
-    return [...argv.slice(0, last), next]
+    if (next === cmd) return { argv }
+    return { argv: [...argv.slice(0, last), next] }
   }
 }

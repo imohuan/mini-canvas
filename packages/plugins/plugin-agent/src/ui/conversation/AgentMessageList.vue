@@ -21,7 +21,7 @@ import {
 } from '../ai-elements/trace'
 // TraceIcon 在 TraceCollapsibleTrigger 里已内置折叠箭头；行内状态图标用 TraceIcon + lucide
 import { TraceIcon } from '../ai-elements/trace'
-import { X, Loader2, LoaderCircle, Sparkles, Box, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Copy, Pencil, CircleSlash, Minimize2, AlertCircle } from 'lucide-vue-next'
+import { X, Loader2, LoaderCircle, Sparkles, Box, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Copy, Pencil, CircleSlash, AlertCircle } from 'lucide-vue-next'
 import { ArrowUpRight, Globe } from 'lucide-vue-next'
 import { sourceLabel } from '../../model/webSources.js'
 import AgentConfirmation from './AgentConfirmation.vue'
@@ -471,19 +471,6 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
               </Button>
             </div>
           </template>
-          <!-- 压缩进度 / 结果（用户口径 2026-10-11）：压缩要跑一次模型，几十秒内必须有回音。
-           放在消息流末尾而不是顶部：它是"刚发生的事"，跟着最新内容一起看最自然。 -->
-          <div v-if="s.compacting" class="ac-compact-note" role="status" aria-live="polite">
-            <Loader2 :size="13" class="ac-spin" />
-            <span>正在压缩上下文…</span>
-          </div>
-          <div v-else-if="s.compactNotice" class="ac-compact-note" role="status">
-            <Minimize2 :size="14" />
-            <span>{{ s.compactNotice }}</span>
-            <Button variant="ghost" size="icon-xs" class="ac-note-x" aria-label="知道了" @click="s.compactNotice = ''">
-              <X :size="12" />
-            </Button>
-          </div>
           <!-- 常驻错误条（用户口径 2026-10-11 的问题 2）：这一轮失败时**必须**看得见。
            为什么要一条独立的条：错误以前只挂在"最后一条助手消息"上 —— 出错时若那条
            还没建出来（请求在 bootstrap 阶段就失败），错误就落在空气里，用户什么也看不到。

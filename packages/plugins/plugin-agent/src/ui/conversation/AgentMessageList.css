@@ -263,7 +263,6 @@
    错误条内部是 AI Elements Stack Trace（它自己带 bg-muted 的等宽块），
    外层只负责排版，不加红色底（用户口径 2026-11-07：不要再画红框）。 */
 
-.ac-compact-note,
 .ac-error-bar {
   display: flex;
   align-items: flex-start;
@@ -271,13 +270,6 @@
   margin: 4px 0 12px;
   font-size: 12px;
   line-height: 18px;
-}
-
-.ac-compact-note {
-  background: var(--ui-veil, rgb(255 255 255 / 0.06));
-  color: var(--ui-ink-dim, #919191);
-  padding: 8px 10px;
-  border-radius: 10px;
 }
 
 .ac-error-bar {

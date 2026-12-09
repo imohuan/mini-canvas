@@ -25,16 +25,16 @@ describe('运行环境上下文', () => {
     expect(ctx.baseUrl).toBe('http://127.0.0.1:8865')
   })
 
-  it('目录与 SDK 的路径口径逐字同形（agent 数据在 agent/<project>/agents/<id> 下）', () => {
+  it('目录与 SDK 的路径口径逐字同形（agent 数据在 agent/projects/<project>/agents/<id> 下）', () => {
     expect(ctx.canvasesRoot).toBe(path.join(DATA, 'canvases'))
     expect(ctx.assetsRoot).toBe(path.join(DATA, 'assets'))
     expect(ctx.taskScriptsDir).toBe(path.join(DATA, 'task-scripts'))
     expect(ctx.agentStateDir).toBe(
-      path.join(DATA, 'agent', 'plume-canvas', 'agents', 'canvas-agent', 'agent_state'),
+      path.join(DATA, 'agent', 'projects', 'plume-canvas', 'agents', 'canvas-agent', 'agent_state'),
     )
     expect(ctx.skillsDir).toBe(path.join(ctx.agentStateDir, 'skills'))
     expect(ctx.scratchpadRoot).toBe(
-      path.join(DATA, 'agent', 'plume-canvas', 'agents', 'canvas-agent', 'scratchpad'),
+      path.join(DATA, 'agent', 'projects', 'plume-canvas', 'agents', 'canvas-agent', 'scratchpad'),
     )
   })
 

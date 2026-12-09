@@ -80,7 +80,7 @@ describe('AgentProfileSelection', () => {
   })
 
   it('列出的配置带「是否已初始化」：目录在但没有 system_config 不能算配好', async () => {
-    const agents = path.join(dir, 'agent', 'plume-canvas', 'agents')
+    const agents = path.join(dir, 'agent', 'projects', 'plume-canvas', 'agents')
     await fs.mkdir(path.join(agents, 'empty', 'agent_state'), { recursive: true })
     const sel = new AgentProfileSelection(dir, memoryKv())
     const list = await sel.list()

@@ -14,6 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   endGoalFile,
+  markGoalBudgetLimited,
   readGoalState,
   pauseGoalFile,
   resumeGoalFile,
@@ -95,5 +96,58 @@ describe('endGoalFile：结束目标', () => {
     await fs.writeFile(path.join(scratch, GOAL_FILE_PAUSED), JSON.stringify(validGoal))
     expect(await endGoalFile(scratch)).toBe(true)
     expect((await fs.readdir(scratch)).filter((f) => f.startsWith('GOAL'))).toEqual([])
+  })
+})
+
+describe('预算硬停与调大预算', () => {
+  it('轮中硬停写 budget_limited + ended，且不改 objective / round', async () => {
+    await fs.writeFile(path.join(scratch, 'GOAL.json'), JSON.stringify(validGoal))
+    const next = await markGoalBudgetLimited(scratch, 1200)
+    expect(next).toMatchObject({
+      objective: 'x',
+      status: 'budget_limited',
+      budget: 1000,
+      round: 1,
+      tokensUsed: 1200,
+      ended: true,
+    })
+    const disk = await readGoalState(scratch)
+    expect(disk?.status).toBe('budget_limited')
+    expect(disk?.ended).toBe(true)
+  })
+
+  it('预算用尽后把预算调大 ⇒ 目标回到 active，ended 清掉', async () => {
+    await fs.writeFile(
+      path.join(scratch, 'GOAL.json'),
+      JSON.stringify({ ...validGoal, status: 'budget_limited', tokens_used: 1200, ended: true }),
+    )
+    const next = await updateGoalFile(scratch, { budget: 2000 })
+    expect(next?.status).toBe('active')
+    expect(next?.ended).toBeUndefined()
+    const disk = JSON.parse(await fs.readFile(path.join(scratch, 'GOAL.json'), 'utf8'))
+    expect(disk.status).toBe('active')
+    expect(disk.ended).toBeUndefined()
+  })
+
+  it('模型已经写了 complete ⇒ 轮中预算不再覆盖成 budget_limited', async () => {
+    await fs.writeFile(
+      path.join(scratch, 'GOAL.json'),
+      JSON.stringify({ ...validGoal, status: 'complete', tokens_used: 1200 }),
+    )
+    const next = await markGoalBudgetLimited(scratch, 1300)
+    expect(next?.status).toBe('complete')
+    expect(next?.ended).toBeUndefined()
+    const disk = JSON.parse(await fs.readFile(path.join(scratch, 'GOAL.json'), 'utf8'))
+    expect(disk.status).toBe('complete')
+  })
+
+  it('预算调大后仍不够 ⇒ 保持 budget_limited', async () => {
+    await fs.writeFile(
+      path.join(scratch, 'GOAL.json'),
+      JSON.stringify({ ...validGoal, status: 'budget_limited', tokens_used: 1200, ended: true }),
+    )
+    const next = await updateGoalFile(scratch, { budget: 1100 })
+    expect(next?.status).toBe('budget_limited')
+    expect(next?.ended).toBe(true)
   })
 })

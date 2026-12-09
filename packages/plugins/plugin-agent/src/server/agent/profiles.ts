@@ -2,7 +2,7 @@
  * Agent 配置档 —— 同一个 Project 下可以有多个 Agent 目录。
  *
  * 为什么要单独一层：SDK 的数据布局本来就是
- *   `<root>/<projectId>/agents/<agentId>/agent_state/...`
+ *   `<root>/projects/<projectId>/agents/<agentId>/agent_state/...`
  * 技能、MCP、AGENTS.md、system_config 都跟着 agentId 走。宿主过去把
  * agentId 写死成 `canvas-agent`，于是设置页只能改同一套。
  *
@@ -15,7 +15,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { loadAgentState } from '@prismshadow/penguin-core'
 import type { AgentKvPort } from '../ports.js'
-import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, isSafeCanvasId } from './agentPaths.js'
+import { AGENT_ID, AGENT_PROJECT_ID, agentAgentsPath, agentRoot, isSafeCanvasId } from './agentPaths.js'
 
 /** 全局默认 Agent 的 KV key（type=config） */
 export const AGENT_ACTIVE_KEY = 'agent-active-profile'
@@ -95,7 +95,7 @@ export class AgentProfileSelection {
 
   /** 列出已有配置（只扫当前 Project 的 agents 目录） */
   async list(): Promise<AgentProfileView[]> {
-    const dir = path.join(agentRoot(this.dataRoot), AGENT_PROJECT_ID, 'agents')
+    const dir = agentAgentsPath(this.dataRoot)
     let entries: Array<import('node:fs').Dirent>
     try {
       entries = await fs.readdir(dir, { withFileTypes: true })

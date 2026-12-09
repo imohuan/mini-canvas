@@ -7,7 +7,7 @@
  * 外壳在 apps/web：外壳管位置/尺寸/拖拽/停靠，本组件只管红框里那一块。
  */
 import { provide } from 'vue'
-import { Sparkles } from 'lucide-vue-next'
+import { Loader2, Minimize2, Sparkles, X } from 'lucide-vue-next'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import { useAgentConversation } from './useAgentConversation'
 import AgentMessageList from './AgentMessageList.vue'
@@ -43,6 +43,21 @@ const Button = useUiComponent('Button')
 
     <!-- ③ 消息流 -->
     <AgentMessageList v-else />
+
+    <!-- 压缩进度 / 结果：固定在输入框上方，不参与消息流滚动（用户 2026-12-09） -->
+    <div v-if="s.compacting || s.compactNotice" class="ac-compact-slot">
+      <div v-if="s.compacting" class="ac-compact-note" role="status" aria-live="polite">
+        <Loader2 :size="13" class="ac-spin" />
+        <span>正在压缩上下文…</span>
+      </div>
+      <div v-else-if="s.compactNotice" class="ac-compact-note" role="status">
+        <Minimize2 :size="14" />
+        <span>{{ s.compactNotice }}</span>
+        <Button variant="ghost" size="icon-xs" class="ac-note-x" aria-label="知道了" @click="s.compactNotice = ''">
+          <X :size="12" />
+        </Button>
+      </div>
+    </div>
 
     <AgentComposer />
 
@@ -103,5 +118,23 @@ const Button = useUiComponent('Button')
   font-size: 12px;
   opacity: 0.75;
   word-break: break-all;
+}
+
+/* 压缩提示是会话级状态，固定在输入框上方；不放进消息流的滚动容器。 */
+.ac-compact-slot {
+  flex: none;
+  padding: 0 16px 8px;
+}
+
+.ac-compact-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--ui-veil, rgb(255 255 255 / 0.06));
+  color: var(--ui-ink-dim, #919191);
+  padding: 8px 10px;
+  border-radius: 10px;
 }
 </style>

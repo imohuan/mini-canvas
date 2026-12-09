@@ -3,7 +3,7 @@
  *
  * 背景（2026-10-06 P0）：fork 过去只往**前端转录**（canvases/<id>/agent/sessions/*.json）
  * 写了新会话，但 SDK 的 resumeSession 读的是它自己的 Trace 目录
- * <agentRoot>/<projectId>/agents/<agentId>/traces/<日期>/<sessionId>_<序号>.jsonl ——
+ * <agentRoot>/projects/<projectId>/agents/<agentId>/traces/<日期>/<sessionId>_<序号>.jsonl ——
  * 新 sessionId 在那里没有文件，一开口就抛「Session does not exist」。
  *
  * 修法：fork 时**同时**在这里写一份新 sessionId 的 Trace：
@@ -14,12 +14,12 @@
  */
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentStateDir, canvasWorkspaceDir } from './agentPaths.js'
+import { AGENT_ID, agentAgentsPath, agentDirPath, agentStateDir, canvasWorkspaceDir } from './agentPaths.js'
 import type { AgentTurn } from './sessionStore.js'
 
 /** SDK Trace 目录（与 penguin-core 的 tracesDir 同形） */
 export function tracesDirOf(root: string, agentId: string = AGENT_ID): string {
-  return path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents', agentId, 'traces')
+  return path.join(agentDirPath(root, agentId), 'traces')
 }
 
 /** 在多个 Agent 的 traces 目录里找该会话的 Trace（老/新配置切换后也要找得到） */
@@ -33,7 +33,7 @@ export async function findTraceAcrossAgents(root: string, agentIds: string[], se
 
 /** 列出 Project 下已有的 Agent 目录（找会话 Trace / 目标状态时用） */
 export async function listAgentIds(root: string): Promise<string[]> {
-  const dir = path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents')
+  const dir = agentAgentsPath(root)
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true })
     return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name)

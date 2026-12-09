@@ -527,6 +527,12 @@ export class AgentRuntime {
     signal.addEventListener('abort', () => own.abort(), { once: true })
     const started = Date.now()
     let assistantText = ''
+    // 目标预算的轮中保护：stop hook 只在一轮结束时刹车；这里在每次请求用量回来时
+    // 提前判断，超预算就不再放行新工具，并主动中止当前 run。
+    let goalBudget = 0
+    let goalUsed = 0
+    let goalSpent = 0
+    let budgetStopped = false
     try {
       yield { type: 'session', sessionId: id, title: '' }
       /**
@@ -544,6 +550,9 @@ export class AgentRuntime {
       // 「只发图不打字」那一条整条不进转录 ⇒ ①刷新后用户消息凭空消失（界面只剩 AI
       // 的回答，等于把图丢了）；②队列里的纯图条目在对账时被判定「没送达」⇒ 退回 queued
       // ⇒ 再发一遍 ⇒ 跑完再退回 ⇒ **无限重发同一条**（见 queueScheduler 的 settleAsync）。
+      //
+      // 先落用户消息、再做预算判断：否则「目标已超预算」的提前返回会让这条消息既不进
+      // 转录也不进界面，队列对账会把它当成没送达，反复重发。
       if (input.text || input.images?.length) {
         yield {
           type: 'user_message',
@@ -561,12 +570,45 @@ export class AgentRuntime {
           ts: Date.now(),
         })
       }
+      const goalAtStart = this.deps.goalStateOf
+        ? await this.deps.goalStateOf(canvasId, id).catch(() => null)
+        : null
+      if (
+        goalAtStart &&
+        (goalAtStart.status === 'active' || goalAtStart.status === 'wrapping_up') &&
+        goalAtStart.budget > 0
+      ) {
+        goalBudget = goalAtStart.budget
+        goalUsed = goalAtStart.tokensUsed
+      }
+      // 已经超预算的旧目标：不开始新的工作（但仍把会话/状态推给界面）。
+      if (goalBudget > 0 && goalUsed >= goalBudget) {
+        budgetStopped = true
+        const next = this.deps.finishGoalForBudget
+          ? await Promise.resolve(
+              this.deps.finishGoalForBudget(canvasId, id, goalUsed),
+            ).catch(() => null)
+          : null
+        if (next) yield { type: 'goal_state', goal: next }
+        yield { type: 'notice', message: '目标预算已用完，这一轮不开始新的工作' }
+        await this.deps.store
+          .appendTurn(canvasId, id, {
+            role: 'assistant',
+            text: '目标预算已用完，这一轮不开始新的工作',
+            aborted: true,
+            ts: Date.now(),
+          })
+          .catch(() => undefined)
+        return
+      }
       const approve = async (toolCall: unknown): Promise<'allow' | 'deny'> => {
         const payload = (toolCall as { payload?: Record<string, unknown> })?.payload ?? {}
         const name = String(payload.name ?? '')
         // 这一代已经被终止 ⇒ 一律拒（用户点了停止之后不该再有工具被放行开跑；
         // 见 LiveSession.generation 的说明）
         if (this.stoppedNow(entry)) return 'deny'
+        // 目标预算已经用完：不再放行任何新工具（已经在跑的工具由它自己收尾）。
+        if (budgetStopped) return 'deny'
         // 用**实时**策略：用户在设置里改了规则列表，应当下一句就生效，
         // 而不是等新会话（规则列表页的名字就叫「监听并设置哪些工具需要审批」）。
         const decision = decideTool(entry.policyOverridden ? entry.policy : this.policy, name)
@@ -648,6 +690,46 @@ export class AgentRuntime {
           // 否则「第 N 轮 / 已用」只在整轮 run 结束时才更新（真机：3 → 7 跳号）。
           if (ev.type === 'goal_round') {
             this.deps.onGoalRound?.(canvasId, id)
+            const g = this.deps.goalStateOf
+              ? await this.deps.goalStateOf(canvasId, id).catch(() => null)
+              : null
+            if (g) {
+              goalUsed = g.tokensUsed
+              goalSpent = 0
+              goalBudget =
+                (g.status === 'active' || g.status === 'wrapping_up') && g.budget > 0
+                  ? g.budget
+                  : 0
+              if (g.ended || g.status === 'budget_limited') budgetStopped = true
+            }
+            // 轮末已经超预算（旧 hook 会先写 wrapping_up）：这里直接刹车，
+            // 不再让 SDK 开下一轮。新 hook 会在轮末自己停；这是旧 hook / 竞态的兜底。
+            if (g && goalBudget > 0 && goalUsed >= goalBudget && !budgetStopped) {
+              budgetStopped = true
+              const next = this.deps.finishGoalForBudget
+                ? await Promise.resolve(
+                    this.deps.finishGoalForBudget(canvasId, id, goalUsed),
+                  ).catch(() => null)
+                : null
+              if (next) yield { type: 'goal_state', goal: next }
+              yield { type: 'notice', message: '目标预算已用完，这一轮到此为止' }
+              await this.deps.store
+                .appendTurn(canvasId, id, {
+                  role: 'assistant',
+                  text: '目标预算已用完，这一轮到此为止',
+                  aborted: true,
+                  ts: Date.now(),
+                })
+                .catch(() => undefined)
+              own.abort()
+            }
+            continue
+          }
+          if (
+            budgetStopped &&
+            ev.type === 'notice' &&
+            ev.message === '已按停止，这一轮到此为止'
+          ) {
             continue
           }
           if (ev.type === 'usage') {
@@ -662,7 +744,34 @@ export class AgentRuntime {
                 .setLastUsage(canvasId, id, { usedTokens: ev.usedTokens, limitTokens: ev.limitTokens })
                 .catch(() => undefined)
             }
+            let exceededNow = false
+            if (goalBudget > 0 && !budgetStopped) {
+              goalSpent += ev.spent ?? 0
+              if (goalUsed + goalSpent >= goalBudget) {
+                budgetStopped = true
+                exceededNow = true
+              }
+            }
             yield ev
+            if (exceededNow) {
+              const used = goalUsed + goalSpent
+              const next = this.deps.finishGoalForBudget
+                ? await Promise.resolve(
+                    this.deps.finishGoalForBudget(canvasId, id, used),
+                  ).catch(() => null)
+                : null
+              if (next) yield { type: 'goal_state', goal: next }
+              yield { type: 'notice', message: '目标预算已用完，这一轮到此为止' }
+              await this.deps.store
+                .appendTurn(canvasId, id, {
+                  role: 'assistant',
+                  text: '目标预算已用完，这一轮到此为止',
+                  aborted: true,
+                  ts: Date.now(),
+                })
+                .catch(() => undefined)
+              own.abort()
+            }
             continue
           }
           if (ev.type === 'text' && ev.final && typeof ev.text === 'string') {
@@ -711,7 +820,7 @@ export class AgentRuntime {
           yield ev
         }
       }
-      if (assistantText === '' && !entry.state.sawFinalFailure && !emittedFinalFailure) {
+      if (assistantText === '' && !budgetStopped && !entry.state.sawFinalFailure && !emittedFinalFailure) {
         if (this.deps.hub) {
           this.deps.hub.append(canvasId, id, { type: 'error', message: '模型请求失败：流意外结束' })
         }
@@ -733,6 +842,10 @@ export class AgentRuntime {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.log('run failed', { session: id, message, ms: Date.now() - started })
+      if (budgetStopped) {
+        // 预算中止会 abort SDK；这里的异常是预期的收尾信号，不再落一条“失败”消息。
+        return
+      }
       /**
        * 失败落转录（用户口径 2026-10-16：错误必须在对话流里留下痕迹，刷新后也能看到。
        * 只挂内存 turn.error 刷新即失；error:true 的 assistant 回合回放时画错误样式）。

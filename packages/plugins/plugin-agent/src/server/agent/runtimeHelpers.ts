@@ -4,7 +4,7 @@
  * 从 runtime.ts 原样搬出：函数体、导出名与导入路径未改。
  */
 import path from 'node:path'
-import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, canvasWorkspaceDir } from './agentPaths.js'
+import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentStateDir, canvasWorkspaceDir } from './agentPaths.js'
 import { namesOfKind, stripMarkupToPlain } from './referenceMarkup.js'
 import type { SessionPrefs } from './runtimeTypes.js'
 
@@ -63,6 +63,6 @@ export function agentDataRoot(root: string): string {
 
 /** 供路由层拼技能路径 */
 export function skillsRoot(root: string): string {
-  return path.join(agentRoot(root), AGENT_PROJECT_ID, 'agents', AGENT_ID, 'agent_state', 'skills')
+  return path.join(agentStateDir(root, AGENT_ID), 'skills')
 }
 

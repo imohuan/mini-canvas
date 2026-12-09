@@ -7,6 +7,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import {
+  ensureDataRootLayout,
   loadAgentState,
   systemConfigPath,
   agentStateDir as sdkAgentStateDir,
@@ -18,7 +19,14 @@ import {
   removeSkill,
   defaultSystemConfig,
 } from '@prismshadow/penguin-core'
-import { AGENT_ID, AGENT_PROJECT_ID, agentRoot, agentSkillSources, sharedSkillsDir } from './agentPaths.js'
+import {
+  AGENT_ID,
+  AGENT_PROJECT_ID,
+  agentAgentsPath,
+  agentRoot,
+  agentSkillSources,
+  sharedSkillsDir,
+} from './agentPaths.js'
 import { isSafeAgentId } from './profiles.js'
 import type { AgentKvPort, AgentPromptSectionView, AgentSkillLibraryPort } from '../ports.js'
 import {
@@ -549,12 +557,15 @@ export class AgentConfigBase {
 
   /** 保证 Agent 已经初始化（幂等、串行），之后所有读都可以安全并行 */
   protected ensureInit(): Promise<void> {
-    this.initPromise ??= loadAgentState({
-      agentId: this.agentId,
-      projectId: AGENT_PROJECT_ID,
-      root: this.sdkRoot,
-      init: {},
-    })
+    this.initPromise ??= ensureDataRootLayout(this.sdkRoot)
+      .then(() =>
+        loadAgentState({
+          agentId: this.agentId,
+          projectId: AGENT_PROJECT_ID,
+          root: this.sdkRoot,
+          init: {},
+        }),
+      )
       .then(async () => {
         // 旧版用 SKILL.md + link.json 指路；第一次打开新版本时自动换成真实目录联接。
         // 迁移失败不拦 Agent 初始化：旧指路仍可读，日志留给后续显式挂载时暴露原因。
@@ -933,7 +944,7 @@ export class AgentConfigBase {
 
     // agent_state/skills/<linkId> 现在是指向共享目录的 junction / symlink；
     // 旧版本留下来的普通目录则靠 link.json 识别。两种都只删 Agent 里的入口。
-    const agentsRoot = path.join(agentRoot(this.dataRoot), AGENT_PROJECT_ID, 'agents')
+    const agentsRoot = agentAgentsPath(this.dataRoot)
     const agents = await fs.readdir(agentsRoot, { withFileTypes: true }).catch(() => [])
     for (const a of agents) {
       if (!a.isDirectory()) continue

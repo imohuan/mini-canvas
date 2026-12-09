@@ -199,11 +199,20 @@ describe('toolView · fallback', () => {
   })
 
   it('read_file 读图：Agent 数据根下的图片走受限取图路由（用户口径 2026-12-01）', () => {
-    const p = 'C:/Users/x/.plume/agent/plume-canvas/agents/canvas-agent/scratchpad/_test_scenarios/sample.png'
+    const p =
+      'C:/Users/x/.plume/agent/projects/plume-canvas/agents/canvas-agent/scratchpad/_test_scenarios/sample.png'
     const v = toolView('read_file', JSON.stringify({ file_path: p }), 'image/png, 801 B')
     expect(v.family).toBe('file')
     const media = v.blocks.find((x) => x.kind === 'media')
     expect(media && media.kind === 'media' && media.thumb).toBe('/api/agent/file?path=' + encodeURIComponent(p))
+
+    // 老布局（迁移前留在 trace 里的绝对路径）也认
+    const legacy = 'C:/Users/x/.plume/agent/plume-canvas/agents/canvas-agent/scratchpad/sample.png'
+    const old = toolView('read_file', JSON.stringify({ file_path: legacy }), 'image/png, 801 B')
+    const oldMedia = old.blocks.find((x) => x.kind === 'media')
+    expect(oldMedia && oldMedia.kind === 'media' && oldMedia.thumb).toBe(
+      '/api/agent/file?path=' + encodeURIComponent(legacy),
+    )
   })
 
   it('read_file 读非图片文本：给内容卡（不是图片也能看内容）', () => {

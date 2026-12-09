@@ -51,6 +51,20 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   const ports = opts.ports
   const dataDir = ports.dataDir
   const log = ports.log ?? ((m: string, extra?: unknown) => console.log('[agent] ' + m, extra ?? ''))
+  /**
+   * SDK 0.2.21 起数据根布局是 `<root>/projects/<projectId>/...`，老数据在 `<root>/<projectId>/...`。
+   * 必须在这里先迁移：后面任何按新路径的写入（goal hook / 技能 / 配置）都会和旧目录撞车，
+   * 而 SDK 的迁移遇到「新旧同时存在」会拒绝执行。
+   */
+  const layoutSdk = await import('@prismshadow/penguin-core')
+  try {
+    await layoutSdk.ensureDataRootLayout(agentRoot(dataDir))
+  } catch (err) {
+    // 迁移失败不能继续：继续按新路径写会和旧目录并存，SDK 的迁移会拒绝执行。
+    // 这里补一条可读日志后再抛，让宿主明确看到「Agent 起不来是因为数据迁移」。
+    log('数据根布局迁移失败：' + (err instanceof Error ? err.message : String(err)))
+    throw err
+  }
   // goal hook 的仓库内来源：由宿主（或单文件产物启动器）在装配前告知。
   if (ports.vendorPluginsDir) setVendorPluginsDir(ports.vendorPluginsDir)
   const config = new AgentConfigService(dataDir, { kv: ports.kv, skillSources: ports.skillSources })
@@ -183,6 +197,12 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
         .then((g) => { if (g) hub.append(canvasId, sessionId, { type: 'goal_state', goal: g }) })
         .catch(() => undefined)
     },
+    goalStateOf: async (canvasId, sessionId) =>
+      (await goalLater().isPaused(canvasId, sessionId))
+        ? null
+        : goalLater().read(canvasId, sessionId),
+    finishGoalForBudget: (canvasId, sessionId, tokensUsed) =>
+      goalLater().markBudgetLimited(canvasId, sessionId, tokensUsed),
     onRunFinished: (canvasId, sessionId) => {
       void goalLater()
         .enforcePauseIfNeeded(canvasId, sessionId)
@@ -224,8 +244,9 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
     hooksDir: goalHooksDir(agentRoot(dataDir), AGENT_PROJECT_ID, config.getAgentId()),
     latestTraceOf: async (sessionId) => {
       // 会话可能属于别的 Agent（切过配置 / 绑定过画布）：按目录里现有的 Agent 全扫一遍
-      const ids = await listAgentIds(agentRoot(dataDir))
-      return findTraceAcrossAgents(agentRoot(dataDir), ids.length ? ids : [config.getAgentId()], sessionId)
+      // traceFork 收的是**数据根**（内部自己拼 agent/projects/...），不是 SDK 根。
+      const ids = await listAgentIds(dataDir)
+      return findTraceAcrossAgents(dataDir, ids.length ? ids : [config.getAgentId()], sessionId)
     },
     startRun: async (canvasId, sessionId, text, harnessText) => {
       const r = await runtime.startRun(canvasId, {

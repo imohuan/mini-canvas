@@ -227,13 +227,14 @@ function fileUrlFromPath(p: string, canvasId: unknown): string | null {
    * 传绝对路径是因为前端拿不到数据根；路径本身不泄露任何内容，服务端照样校验。
    */
   /**
-   * 只认 **Agent 数据根**里的图片（`…/agent/<project>/agents/<agent>/…`）。
+   * 只认 **Agent 数据根**里的图片
+   * （`…/agent/projects/<project>/agents/<agent>/…`；老布局 `…/agent/<project>/…` 也认）。
    *
    * 为什么收这么窄：这条路径会被拼成 `/api/agent/file?path=…`，而那条路由同样只放行
    * Agent 数据根 —— 前端给出别的路径，浏览器拿到的只会是 400；不如直接回退折叠行。
    * 磁盘别处的图（项目源码、node_modules 里的 png）继续不给卡片，避免凭空多出裂图。
    */
-  const isAgentPath = /\/agent\/[^/]+\/agents\/[^/]+\//i.test(norm)
+  const isAgentPath = /\/agent\/(?:projects\/)?[^/]+\/agents\/[^/]+\//i.test(norm)
   if (isAgentPath && /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(norm)) {
     return '/api/agent/file?path=' + encodeURIComponent(p)
   }

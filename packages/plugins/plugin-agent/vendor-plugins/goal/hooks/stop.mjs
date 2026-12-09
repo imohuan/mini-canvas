@@ -10,8 +10,9 @@
 //
 // The decision, first match wins: the file says complete / blocked → that outcome; the Task
 // was cut off (abort, a failure the run gave up on, the max_turns cap — the model never got
-// to write the file) → aborted; the wrap-up round just ran → budget_limited; the round cap →
-// aborted; the budget is reached → one wrap-up round; otherwise → the next round. Every
+// to write the file) → aborted; an old wrap-up round already ran → budget_limited; the round
+// cap → aborted; the budget is reached → budget_limited immediately (no extra wrap-up round);
+// otherwise → the next round. Every
 // ending is written back with `ended: true` — the model only ever writes `status`, so that
 // flag is what tells a goal this run just ended from one that ended on an earlier run (the
 // hook stays silent for those). A file that no longer parses ends the goal as blocked and is
@@ -21,7 +22,7 @@ import path from "node:path";
 import {
   GOAL_FILE,
   MAX_ROUNDS,
-  lastRoundRecords,
+  readRoundRecords,
   readGoal,
   readInput,
   readTrace,
@@ -29,7 +30,6 @@ import {
   scratchpadDirOf,
   stopReasonOf,
   uncachedTokens,
-  wrapUpMessage,
   writeGoal,
 } from "./lib.mjs";
 
@@ -76,7 +76,7 @@ if (goal === "broken") {
 // A goal that already ended on this Session (an earlier run) is not this run's business.
 if (goal.ended) process.exit(0);
 
-const round = lastRoundRecords(records);
+const round = readRoundRecords(tracePath, sessionId, records);
 goal.tokens_used += round.reduce((n, r) => n + uncachedTokens(r), 0);
 
 if (goal.status === "complete" || goal.status === "blocked") {
@@ -88,18 +88,19 @@ if (goal.status === "complete" || goal.status === "blocked") {
   stop(goal, "aborted", true);
 } else if (goal.status === "wrapping_up") {
   stop(goal, "budget_limited", true);
+} else if (goal.budget > 0 && goal.tokens_used >= goal.budget) {
+  // 预算到额直接收尾，不再先跑一轮 wrapping_up（用户 2026-12-09）。
+  stop(goal, "budget_limited", true);
 } else if (goal.round >= MAX_ROUNDS) {
   stop(goal, "aborted", true);
 } else {
   goal.round += 1;
-  const wrapUp = goal.budget > 0 && goal.tokens_used >= goal.budget;
-  goal.status = wrapUp ? "wrapping_up" : "active";
+  goal.status = "active";
   writeGoal(goalFile, goal);
-  const compose = wrapUp ? wrapUpMessage : roundMessage;
   emit({
     decision: "continue",
-    input: compose(goal, goalFile),
-    reason: `round ${goal.round}${wrapUp ? " (wrap-up: budget reached)" : ""} · ${tokens(goal)}`,
+    input: roundMessage(goal, goalFile),
+    reason: `round ${goal.round} · ${tokens(goal)}`,
     output: record(goal),
   });
 }

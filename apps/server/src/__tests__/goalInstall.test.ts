@@ -13,13 +13,14 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { IconImage } from '@prismshadow/penguin-core'
 import {
   ensureGoalInstalled,
   GOAL_HOOK_NAME,
   type GoalInstallDeps,
 } from '@plume-canvas/plugin-agent/server/agent/goal.js'
 
-/** SDK 口径：hooks 目录挂在 <root>/<projectId>/agents/<agentId>/agent_state/hooks */
+/** SDK 0.2.21 口径：hooks 目录挂在 <root>/projects/<projectId>/agents/<agentId>/agent_state/hooks */
 const PROJECT_ID = 'plume-canvas'
 const AGENT_ID = 'canvas-agent'
 
@@ -30,7 +31,7 @@ let hooksDir: string
 beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cloud-goal-install-'))
   root = path.join(dataDir, 'agent')
-  hooksDir = path.join(root, PROJECT_ID, 'agents', AGENT_ID, 'agent_state', 'hooks')
+  hooksDir = path.join(root, 'projects', PROJECT_ID, 'agents', AGENT_ID, 'agent_state', 'hooks')
 })
 
 afterEach(async () => {
@@ -54,14 +55,14 @@ describe('goal 安装器：装完的形状', () => {
     const result = await ensureGoalInstalled(root, PROJECT_ID, AGENT_ID)
     expect(result.installed).toBe(true)
     expect(result.status).toBe('installed')
-    expect(result.version).toBe('2026.09.01.1')
+    expect(result.version).toBe('2026.12.09.2')
 
     // SDK 自己的读入口能认出来（hooks.json 存在 + 名字对了）
     const sdk = await import('@prismshadow/penguin-core')
     const installed = await sdk.listInstalledHooks(root, PROJECT_ID, AGENT_ID)
     const goal = installed.find((h) => h.name === GOAL_HOOK_NAME)
     expect(goal).toBeDefined()
-    expect(goal?.version).toBe('2026.09.01.1')
+    expect(goal?.version).toBe('2026.12.09.2')
 
     const manifest = await readHooksJson()
     // 唯一的一处补丁：user_prompt 每条命令都带 trigger:'host'（设计 §3.4.1 的双重保险）
@@ -74,7 +75,7 @@ describe('goal 安装器：装完的形状', () => {
     expect(manifest.pre_tool_use).toEqual([])
     // 其余字段原样
     expect(manifest.name).toBe('goal')
-    expect(manifest.version).toBe('2026.09.01.1')
+    expect(manifest.version).toBe('2026.12.09.2')
     expect(typeof manifest.description).toBe('string')
   })
 
@@ -118,7 +119,7 @@ describe('goal 安装器：版本', () => {
     const result = await ensureGoalInstalled(root, PROJECT_ID, AGENT_ID)
     expect(result.status).toBe('updated')
     const manifest = await readHooksJson()
-    expect(manifest.version).toBe('2026.09.01.1')
+    expect(manifest.version).toBe('2026.12.09.2')
     expect(manifest.user_prompt[0].trigger).toBe('host')
   })
 })
@@ -131,7 +132,7 @@ describe('goal 安装器：插件缺席不拦启动', () => {
       vendoredPlugin: async () => null,
       libraryPlugin: () => undefined,
       listInstalledHooks: (r, p, a) => sdk.listInstalledHooks(r, p, a),
-      installHook: (r, p, a, m, f, i) => sdk.installHook(r, p, a, m, f, i),
+      installHook: (r, p, a, m, f) => sdk.installHook(r, p, a, m, f),
     })
     expect(result.installed).toBe(false)
     expect(result.status).toBe('unavailable')
@@ -207,7 +208,7 @@ describe('goal 安装器：不碰别的 hook', () => {
  */
 describe('goal 安装器：优先用仓库内那份（vendor）', () => {
   it('vendor 有货 ⇒ 完全不碰 SDK 库（哪怕 libraryPlugin 炸了也照装成功）', async () => {
-    const written: { manifest: any; files: Record<string, string>; icon?: string }[] = []
+    const written: { manifest: any; files: Record<string, string>; icon?: string | IconImage }[] = []
     const result = await ensureGoalInstalled(root, PROJECT_ID, AGENT_ID, {
       // vendor 走真实现（读 vendor/plugins/goal）
       libraryPlugin: () => {
@@ -218,7 +219,7 @@ describe('goal 安装器：优先用仓库内那份（vendor）', () => {
         written.push({ manifest, files, ...(icon !== undefined ? { icon } : {}) })
       },
     })
-    expect(result).toMatchObject({ installed: true, status: 'installed', version: '2026.09.01.1' })
+    expect(result).toMatchObject({ installed: true, status: 'installed', version: '2026.12.09.2' })
     expect(written).toHaveLength(1)
     // 三个脚本都来自 vendor，且是**可执行的真脚本**（不是空串）
     expect(Object.keys(written[0].files).sort()).toEqual(['lib.mjs', 'start.mjs', 'stop.mjs'])
@@ -272,7 +273,7 @@ describe('goal 安装器：注入端口', () => {
           },
           files: { 'stop.mjs': '// stop' },
         },
-      }),
+      }) as any,
       listInstalledHooks: async () => [],
       installHook: async (_r, _p, _a, manifest, files) => {
         written.push({ manifest, files })

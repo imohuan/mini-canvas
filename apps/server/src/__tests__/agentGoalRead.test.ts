@@ -82,7 +82,9 @@ describe('会话详情读目标状态（路径口径）', () => {
   it('路径里确实带着 agent/ 这一层（不是裸 dataDir）', () => {
     const real = sessionScratchpadPath(agentRoot(root), 's1')
     const naive = sessionScratchpadPath(root, 's1')
-    expect(real).toContain(path.join('agent', AGENT_PROJECT_ID, 'agents', AGENT_ID, 'scratchpad', 's1'))
+    expect(real).toContain(
+      path.join('agent', 'projects', AGENT_PROJECT_ID, 'agents', AGENT_ID, 'scratchpad', 's1'),
+    )
     expect(real).not.toBe(naive)
   })
 })

@@ -53,6 +53,7 @@ function skillDirOf(agentId: string, name: string): string {
   return path.join(
     dir,
     'agent',
+    'projects',
     'plume-canvas',
     'agents',
     agentId,

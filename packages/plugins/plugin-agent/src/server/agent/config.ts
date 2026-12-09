@@ -16,14 +16,12 @@ import {
   removeModel,
   setDefaultModel,
   setVisionModel,
-  MODEL_PROVIDERS,
-  MODEL_CATALOG,
-  resolveModelEnv,
-  modelHomepageUrl,
   buildToolConfig,
   loadAgentState,
   resolveMCPServer,
   McpToolProvider,
+  effectiveConnection,
+  providerConnectionShape,
 } from '@prismshadow/penguin-core'
 import { GenerativeModel } from '@prismshadow/penguin-core'
 import { userText } from '@prismshadow/penguin-core'
@@ -41,6 +39,40 @@ import type {
   UpsertModelInput,
   UpdateMcpInput,
 } from './configTypes.js'
+
+/**
+ * 0.2.21 起 core 不再内置模型目录（“catalog 是 server 的”）。
+ * 这里保留一份协议清单 + 常用平台的 env 约定，界面和单轮对话仍能工作；
+ * 真正的模型行以 `.project_config.toml` 为准。
+ */
+const CLIENT_TYPES = [
+  'openai-chat',
+  'openai-responses',
+  'ant-messages',
+  'google-genai',
+  'anthropic-official',
+  'mmsp',
+  'deepseek-v4',
+  'minimax-m3',
+  'openai-chat-vllm-adapter',
+]
+
+const ENV_BY_PROVIDER: Record<string, { key?: string; base?: string }> = {
+  openai: { key: 'OPENAI_API_KEY', base: 'OPENAI_BASE_URL' },
+  anthropic: { key: 'ANTHROPIC_API_KEY', base: 'ANTHROPIC_BASE_URL' },
+  google: { key: 'GEMINI_API_KEY', base: 'GEMINI_BASE_URL' },
+  deepseek: { key: 'DEEPSEEK_API_KEY', base: 'DEEPSEEK_BASE_URL' },
+  moonshot: { key: 'MOONSHOT_API_KEY', base: 'MOONSHOT_BASE_URL' },
+  zhipu: { key: 'ZAI_API_KEY', base: 'ZAI_BASE_URL' },
+  minimax: { key: 'MINIMAX_API_KEY', base: 'MINIMAX_BASE_URL' },
+  siliconflow: { key: 'SILICONFLOW_API_KEY', base: 'SILICONFLOW_BASE_URL' },
+  openrouter: { key: 'OPENROUTER_API_KEY', base: 'OPENROUTER_BASE_URL' },
+  fireworks: { key: 'FIREWORKS_API_KEY', base: 'FIREWORKS_BASE_URL' },
+}
+
+function envForProvider(provider: string): { key?: string; base?: string } | undefined {
+  return ENV_BY_PROVIDER[provider.trim().toLowerCase()]
+}
 import {
   assertHttpUrl,
   describe,
@@ -75,15 +107,10 @@ export class AgentConfigService extends AgentConfigBase {
   /**
    * SDK 支持的客户端协议清单。
    *
-   * 为什么从 SDK 读而不是在界面里写死：写死的那份实测有两个是错的 ——
-   * anthropic-messages 会被 SDK 直接拒绝，openai-responses 对这个端点返回空。
-   * 清单是 SDK 的契约，就该由它给。
+   * 0.2.21 起 core 不再带目录，这里维护一份协议清单；模型行仍以项目配置为准。
    */
   clientTypes(): string[] {
-    // 从内置目录里收集**真实出现过**的协议，再补上通用的 openai-chat ——
-    // 这样清单不会包含 SDK 不认识的协议（写死的那份实测有两个是错的）。
-    const fromCatalog = MODEL_CATALOG.map((e) => e.clientType).filter((c): c is string => !!c)
-    return [...new Set(['openai-chat', ...fromCatalog])].sort()
+    return [...CLIENT_TYPES]
   }
 
   async models(): Promise<{
@@ -95,16 +122,29 @@ export class AgentConfigService extends AgentConfigBase {
     const same = (a?: { provider: string; model_id: string }, b?: { provider: string; model_id: string }) =>
       !!a && !!b && a.provider === b.provider && a.model_id === b.model_id
     const models: AgentModelView[] = cfg.models.map((m) => {
-      const env = resolveModelEnv(m.model_id, m.client_type)
-      const envKeys = [env?.envKey, env?.envBaseUrlKey].filter((k): k is string => !!k)
+      const conn = effectiveConnection(
+        {
+          provider: m.provider,
+          modelId: m.model_id,
+          ...(m.client_type ? { clientType: m.client_type } : {}),
+          ...(m.base_url ? { baseUrl: m.base_url } : {}),
+          ...(m.api_key ? { apiKey: m.api_key } : {}),
+        },
+        providerConnectionShape(cfg.providers?.[m.provider]),
+      )
+      const env = envForProvider(m.provider)
+      const envKey = env?.key ? process.env[env.key] : undefined
+      const apiKey = conn.apiKey || envKey
+      const baseUrl = conn.baseUrl || (env?.base ? process.env[env.base] : undefined)
+      const envKeys = [env?.key, env?.base].filter((k): k is string => !!k)
       return {
         provider: m.provider,
         modelId: m.model_id,
         ...(m.display_name ? { displayName: m.display_name } : {}),
-        hasKey: !!m.api_key,
-        ...(m.api_key ? { apiKeyMask: maskSecret(m.api_key) } : {}),
-        ...(m.base_url ? { baseUrl: m.base_url } : {}),
-        ...(m.client_type ? { clientType: m.client_type } : {}),
+        hasKey: !!apiKey,
+        ...(apiKey ? { apiKeyMask: maskSecret(apiKey) } : {}),
+        ...(baseUrl ? { baseUrl } : {}),
+        ...(conn.clientType ? { clientType: conn.clientType } : {}),
         ...(m.context_window ? { contextWindow: m.context_window } : {}),
         vision: m.vision !== false,
         isDefault: same(cfg.default_model, m),
@@ -114,13 +154,12 @@ export class AgentConfigService extends AgentConfigBase {
     })
     return {
       models,
-      providers: MODEL_PROVIDERS.map((info) => ({
-        provider: info.id,
-        label: info.label,
-        known: true,
-        ...(info.apiKeyUrl ? { apiKeyUrl: info.apiKeyUrl } : {}),
-        ...(info.gatewayBaseUrl ? { gatewayBaseUrl: info.gatewayBaseUrl } : {}),
-      })),
+      providers: [
+        ...new Set([
+          ...Object.keys(cfg.providers ?? {}),
+          ...cfg.models.map((m) => m.provider),
+        ]),
+      ].map((provider) => ({ provider, label: provider, known: false })),
       ...(cfg.default_model
         ? { defaultRef: { provider: cfg.default_model.provider, modelId: cfg.default_model.model_id } }
         : {}),
@@ -129,17 +168,8 @@ export class AgentConfigService extends AgentConfigBase {
 
   /** 内置模型目录（界面的「从目录选」用；不写就不写） */
   catalog(): AgentCatalogEntry[] {
-    return MODEL_CATALOG.map((e) => ({
-      provider: e.provider,
-      modelId: e.modelId,
-      displayName: e.displayName,
-      ...(e.contextWindow ? { contextWindow: e.contextWindow } : {}),
-      vision: e.supportsVision !== false,
-      ...(e.clientType ? { clientType: e.clientType } : {}),
-      ...(modelHomepageUrl(e.provider, e.modelId)
-        ? { homepage: modelHomepageUrl(e.provider, e.modelId) }
-        : {}),
-    }))
+    // core 0.2.21 不再提供内置目录；模型由项目配置 / 页面自己维护。
+    return []
   }
 
   async upsertModel(input: UpsertModelInput): Promise<void> {
@@ -409,11 +439,6 @@ export class AgentConfigService extends AgentConfigBase {
     if (!ref) return undefined
     const entry = cfg.models.find((m) => m.provider === ref.provider && m.model_id === ref.model_id)
     if (entry?.context_window && entry.context_window > 0) return entry.context_window
-    // 没在配置里写就查内置目录（deepseek-auto 这类自建网关的模型不在目录里，返回 undefined）
-    const fromCatalog = MODEL_CATALOG.find(
-      (c) => c.provider === ref.provider && c.modelId === ref.model_id,
-    )?.contextWindow
-    if (fromCatalog && fromCatalog > 0) return fromCatalog
     // 两边都不知道：交回 undefined，由上层退回「压缩阈值」当分母（见 translate.ts）——
     // 「到 0% 正好触发压缩」这个含义对用户仍然成立，比不显示更有用。
     return undefined
@@ -456,10 +481,20 @@ export class AgentConfigService extends AgentConfigBase {
         : cfg.default_model
     if (!ref) return { configured: false }
     const entry = cfg.models.find((m) => m.provider === ref.provider && m.model_id === ref.model_id)
-    const env = resolveModelEnv(ref.model_id, entry?.client_type)
-    const envKey = env?.envKey ? process.env[env.envKey] : undefined
-    const apiKey = entry?.api_key || envKey
-    const baseUrl = entry?.base_url || (env?.envBaseUrlKey ? process.env[env.envBaseUrlKey] : undefined)
+    const conn = effectiveConnection(
+      {
+        provider: ref.provider,
+        modelId: ref.model_id,
+        ...(entry?.client_type ? { clientType: entry.client_type } : {}),
+        ...(entry?.base_url ? { baseUrl: entry.base_url } : {}),
+        ...(entry?.api_key ? { apiKey: entry.api_key } : {}),
+      },
+      providerConnectionShape(cfg.providers?.[ref.provider]),
+    )
+    const env = envForProvider(ref.provider)
+    const envKey = env?.key ? process.env[env.key] : undefined
+    const apiKey = conn.apiKey || envKey
+    const baseUrl = conn.baseUrl || (env?.base ? process.env[env.base] : undefined)
     return {
       provider: ref.provider,
       modelId: ref.model_id,
@@ -467,7 +502,7 @@ export class AgentConfigService extends AgentConfigBase {
       ...(apiKey ? { apiKey } : {}),
       ...(baseUrl ? { baseUrl } : {}),
       // 协议与窗口一并带出去：构造模型对象时**必须有**（别名模型猜不出协议，见上面注释）
-      ...(entry?.client_type ? { clientType: entry.client_type } : {}),
+      ...(conn.clientType ? { clientType: conn.clientType } : {}),
       ...(entry?.context_window ? { contextWindow: entry.context_window } : {}),
     }
   }

@@ -14,7 +14,14 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { GoalFiles, askGoalStop, makeScriptRunner, type HookScriptRunner } from './goal.js'
-import { GOAL_FILE, readGoalState, updateGoalFile, writeGoalFile, type GoalState } from './goalState.js'
+import {
+  GOAL_FILE,
+  markGoalBudgetLimited,
+  readGoalState,
+  updateGoalFile,
+  writeGoalFile,
+  type GoalState,
+} from './goalState.js'
 import { promises as fsp } from 'node:fs'
 import type { GoalRuntimePort } from '../routes/agentSessions.js'
 import type { AgentChatEvent } from './translate.js'
@@ -74,6 +81,11 @@ export class GoalRuntime implements GoalRuntimePort {
     return readGoalState(this.deps.scratchpadOf(canvasId, sessionId))
   }
 
+  /** 宿主侧“目标被暂停”标记（暂停时文件在 .paused，但 read 仍能读到它）。 */
+  isPaused(canvasId: string, sessionId: string): Promise<boolean> {
+    return this.deps.isPausedFlag(canvasId, sessionId)
+  }
+
   /**
    * **启动一个目标**（设计 §3.4.2）：写 GOAL.json + 起第 1 轮。
    *
@@ -130,6 +142,24 @@ export class GoalRuntime implements GoalRuntimePort {
     if (next) {
       this.deps.emit?.(canvasId, sessionId, { type: 'goal_state', goal: next })
       this.deps.log?.('goal updated', { session: sessionId, budget: next.budget, round: next.round })
+    }
+    return next
+  }
+
+  /**
+   * 轮中预算硬停：写 `budget_limited` + `ended`，返回落盘后的状态。
+   *
+   * 不在这里 emit `goal_state`：调用方（runtime）会把返回的状态和「预算已用完」
+   * 提示一起 yield 给当前响应流；托管模式与直连模式都能收到，不会只更新一半。
+   */
+  async markBudgetLimited(
+    canvasId: string,
+    sessionId: string,
+    tokensUsed: number,
+  ): Promise<GoalState | null> {
+    const next = await markGoalBudgetLimited(this.deps.scratchpadOf(canvasId, sessionId), tokensUsed)
+    if (next) {
+      this.deps.log?.('goal budget limited', { session: sessionId, tokensUsed: next.tokensUsed })
     }
     return next
   }
@@ -221,7 +251,8 @@ export class GoalRuntime implements GoalRuntimePort {
 
 /** 目标 hook 包的安装目录（stop.mjs 在这里；与 ensureGoalInstalled 的落点同源） */
 export function goalHooksDir(agentRoot: string, projectId: string, agentId: string): string {
-  return path.join(agentRoot, projectId, 'agents', agentId, 'agent_state', 'hooks', 'goal')
+  // agentRoot 是 SDK 口径的 root；0.2.21 起 Project 数据在 projects/ 下。
+  return path.join(agentRoot, 'projects', projectId, 'agents', agentId, 'agent_state', 'hooks', 'goal')
 }
 
 /**
