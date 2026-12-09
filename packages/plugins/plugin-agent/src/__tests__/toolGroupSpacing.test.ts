@@ -22,7 +22,7 @@ describe('分组子工具间距', () => {
     expect(list).toContain('class="ac-tool-group-list"')
     // 容器必须包住整个 v-for（开始在下标之前、结束在 v-for 之后）
     const start = list.indexOf('class="ac-tool-group-list"')
-    const loop = list.indexOf('v-for="tool in row.tools"')
+    const loop = list.indexOf('v-for="tool in foldableTools(row.tools)"')
     expect(loop).toBeGreaterThan(start)
   })
 

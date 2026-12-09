@@ -105,6 +105,16 @@ function isRenderUi(tool: { name: string }): boolean {
   return bareToolName(tool.name) === 'render_ui'
 }
 
+/** 折叠行只收普通工具：render_ui 的观察卡要直接摆在折叠块外面。 */
+function foldableTools<T extends { name: string }>(tools: T[]): T[] {
+  return tools.filter((tool) => !isRenderUi(tool))
+}
+
+/** 这一组里所有需要直接展示的 HTML 观察卡。 */
+function uiCardTools<T extends { name: string }>(tools: T[]): T[] {
+  return tools.filter(isRenderUi)
+}
+
 function parseToolJson(text?: string): Record<string, unknown> | null {
   if (!text) return null
   try {
@@ -265,11 +275,21 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                     </TraceCollapsible>
                   </Trace>
 
-                  <!-- 单工具：**一律是折叠行**（用户口径 2026-12-01 纠正：左侧折叠箭头、右侧名字，
+                  <!-- 普通单工具：折叠行（用户口径 2026-12-01 纠正：左侧折叠箭头、右侧名字，
                        展开区里才显示卡片）。卡片只在展开后出现，不再把整块卡片常驻平铺。
                        命令类仍然用 Terminal 外壳（它本身就是一条折叠行，失败时标红）。 -->
+                  <!-- render_ui 是观察卡，不是可折叠的工具详情：卡片直接显示，
+                       不再套 TraceCollapsible（用户口径 2026-12-09）。 -->
+                  <template v-else-if="row.type === 'tools' && row.tools.length === 1 && isRenderUi(row.tools[0])">
+                    <RenderUiCard :title="renderUiTitle(row.tools[0])" :html="renderUiHtml(row.tools[0])" />
+                    <A2UIConfirmation v-if="approvalFor(row.tools[0].id) && isA2UI(approvalFor(row.tools[0].id)!)"
+                      :approval="approvalFor(row.tools[0].id)!"
+                      @decide="(d, args) => agent.decide(approvalFor(row.tools[0].id)!.id, d, args)" />
+                    <AgentConfirmation v-else-if="approvalFor(row.tools[0].id)" :approval="approvalFor(row.tools[0].id)!"
+                      @decide="(d) => agent.decide(approvalFor(row.tools[0].id)!.id, d)" />
+                  </template>
                   <Trace v-else-if="row.type === 'tools' && row.tools.length === 1">
-                    <TraceCollapsible :default-open="isRenderUi(row.tools[0])">
+                    <TraceCollapsible>
                       <TraceCollapsibleTrigger>
                         <TraceLine>
                         <TraceIcon>
@@ -284,9 +304,7 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                       <TraceCollapsibleContent>
                         <!-- 展开区：做了卡片的工具 → 卡片（卡片头只留徽章与「查看完整输入输出」）；
                              没做卡片的工具 → 原来的输入 / 输出原文。 -->
-                        <RenderUiCard v-if="isRenderUi(row.tools[0])" :title="renderUiTitle(row.tools[0])"
-                          :html="renderUiHtml(row.tools[0])" />
-                        <Card v-else-if="hasCardView(row.tools[0])" size="sm" class="ac-tool-card">
+                        <Card v-if="hasCardView(row.tools[0])" size="sm" class="ac-tool-card">
                           <CardContent>
                             <ToolViewBody :view="viewOf(row.tools[0])" :args="row.tools[0].arguments"
                               :output="row.tools[0].output" :name="row.tools[0].name" compact-head
@@ -333,16 +351,17 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                   </Trace>
 
                   <!-- 多个工具：AI Elements Trace 折叠组（文档 Task Demo 的嵌套 TraceCollapsible）——
-                       收起 = 组标题一行；展开 = 逐个工具（卡片直接出 / 其余再套一层 Trace 折叠行）。 -->
-                  <Trace v-else-if="row.type === 'tools'">
-                    <TraceCollapsible :default-open="row.tools.some(isRenderUi)">
+                       收起 = 组标题一行；展开 = 逐个普通工具。render_ui 观察卡单独平铺在外面。 -->
+                  <template v-else-if="row.type === 'tools'">
+                  <Trace v-if="foldableTools(row.tools).length">
+                    <TraceCollapsible>
                       <TraceCollapsibleTrigger>
                         <TraceLine>
                         <TraceIcon>
                           <LoaderCircle v-if="anyToolRunning(row.tools)" :size="14" class="animate-spin" />
                           <CircleCheck v-else :size="14" />
                         </TraceIcon>
-                        <TraceTitle>{{ toolGroupTitle(row.tools) }}</TraceTitle>
+                        <TraceTitle>{{ toolGroupTitle(foldableTools(row.tools)) }}</TraceTitle>
                         </TraceLine>
                       </TraceCollapsibleTrigger>
                       <TraceCollapsibleContent>
@@ -350,11 +369,11 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                              的间隔太小，要参考左侧 UI 的行间距）。间距统一放在容器上，
                              避免有的项自带 margin、有的没有而对不齐。 -->
                         <div class="ac-tool-group-list">
-                        <template v-for="tool in row.tools" :key="tool.id">
+                        <template v-for="tool in foldableTools(row.tools)" :key="tool.id">
                           <!-- 组内每个工具同样是**折叠行**（用户口径 2026-12-01：左侧折叠箭头、右侧名字），
                                展开区里才显示卡片 / 输入输出。外包 ac-tool-group-item 做一级缩进。 -->
                           <div class="ac-tool-group-item">
-                          <TraceCollapsible :default-open="isRenderUi(tool)">
+                          <TraceCollapsible>
                             <TraceCollapsibleTrigger>
                               <TraceLine>
                           <TraceIcon>
@@ -366,9 +385,7 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                             </TraceCollapsibleTrigger>
                             <TraceCollapsibleContent>
                               <!-- 展开区：卡片 / 终端 / 输入输出原文 -->
-                              <RenderUiCard v-if="isRenderUi(tool)" :title="renderUiTitle(tool)"
-                                :html="renderUiHtml(tool)" />
-                              <Card v-else-if="hasCardView(tool)" size="sm" class="ac-tool-card">
+                              <Card v-if="hasCardView(tool)" size="sm" class="ac-tool-card">
                                 <CardContent>
                                   <ToolViewBody :view="viewOf(tool)" :args="tool.arguments" :output="tool.output"
                                     :name="tool.name" compact-head @preview="previewToolMedia" />
@@ -390,16 +407,20 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                         </div>
                       </TraceCollapsibleContent>
                     </TraceCollapsible>
-                    <!-- 等授权的确认条：**排在折叠容器外面**（用户口径 2026-11-17 方案 B）。
-                         以前挂在每个工具下面，而那一整段在折叠内容里 —— 分组收起时
-                         这一轮已经卡住等人确认，界面上却什么也没有。 -->
-                    <template v-for="ap in approvalsOf(row.tools)" :key="ap.id">
-                      <A2UIConfirmation v-if="isA2UI(ap)" :approval="ap"
-                        @decide="(d, args) => agent.decide(ap.id, d, args)" />
-                      <AgentConfirmation v-else :approval="ap"
-                        @decide="(d) => agent.decide(ap.id, d)" />
-                    </template>
                   </Trace>
+                  <!-- 观察卡不参与工具组折叠，直接平铺在折叠块外面。 -->
+                  <RenderUiCard v-for="tool in uiCardTools(row.tools)" :key="'ui-' + tool.id"
+                    :title="renderUiTitle(tool)" :html="renderUiHtml(tool)" />
+                  <!-- 等授权的确认条：**排在折叠容器外面**（用户口径 2026-11-17 方案 B）。
+                       以前挂在每个工具下面，而那一整段在折叠内容里 —— 分组收起时
+                       这一轮已经卡住等人确认，界面上却什么也没有。 -->
+                  <template v-for="ap in approvalsOf(row.tools)" :key="ap.id">
+                    <A2UIConfirmation v-if="isA2UI(ap)" :approval="ap"
+                      @decide="(d, args) => agent.decide(ap.id, d, args)" />
+                    <AgentConfirmation v-else :approval="ap"
+                      @decide="(d) => agent.decide(ap.id, d)" />
+                  </template>
+                  </template>
                 </template>
 
                 <!-- 用户消息：把正文里出现的 @技能 / @MCP 还原成**标签**（与输入框里那颗 chip 同款），
