@@ -30,6 +30,10 @@ describe('场景清单', () => {
     expect(TEST_SCENARIOS.some((s) => s.key === 'image-read')).toBe(true)
   })
 
+  it('有生成审批卡的调试场景', () => {
+    expect(TEST_SCENARIOS.some((s) => s.key === 'generation-approval')).toBe(true)
+  })
+
   it('模型清单：路由模型排第一，后面是每个场景', () => {
     const ids = testModelIds()
     expect(ids[0]).toBe(ROUTER_MODEL_ID)

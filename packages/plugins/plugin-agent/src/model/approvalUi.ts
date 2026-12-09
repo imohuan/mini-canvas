@@ -1,0 +1,195 @@
+/**
+ * 审批卡的纯数据层：把 MCP inputSchema / 生成动作字段归一成 ToolParamDef，
+ * 并在用户改值后合并回原始工具参数。
+ */
+import type { ToolParamDef } from '@plume-canvas/kernel'
+
+export interface ApprovalForm {
+  fields: ToolParamDef[]
+  /** 顶层复杂字段（object / array / 认不出的 type） */
+  complexKeys: string[]
+  /** 有复杂字段时，UI 应退回 JSON 编辑器 */
+  unsupported: boolean
+}
+
+function plainObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+function parseArgs(text: string): Record<string, unknown> {
+  try {
+    return plainObject(JSON.parse(text || '{}')) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+function optionsOf(raw: unknown): ToolParamDef['options'] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out = raw
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => {
+      const row = item as Record<string, unknown>
+      const value = row.value ?? row.id ?? row.key ?? row.label
+      if (value === undefined || value === null) return undefined
+      return {
+        label: String(row.label ?? row.name ?? value),
+        value: String(value),
+      }
+    })
+    .filter((item): item is { label: string; value: string } => Boolean(item))
+  return out.length ? out : undefined
+}
+
+function enumOptions(raw: unknown): ToolParamDef['options'] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out = raw
+    .filter((value): value is string | number => typeof value === 'string' || typeof value === 'number')
+    .map((value) => ({ label: String(value), value: String(value) }))
+  return out.length ? out : undefined
+}
+
+function numberOf(raw: unknown): number | undefined {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined
+}
+
+function fieldFromProperty(key: string, raw: unknown): ToolParamDef | null {
+  const p = plainObject(raw)
+  if (!p) return null
+  const type = String(p.type ?? '')
+  const title = typeof p.title === 'string' ? p.title : typeof p.label === 'string' ? p.label : key
+  const description = typeof p.description === 'string' ? p.description : undefined
+  const def = typeof p.default === 'string' || typeof p.default === 'number' || typeof p.default === 'boolean'
+    ? p.default
+    : undefined
+  const placeholder = typeof p.placeholder === 'string' ? p.placeholder : undefined
+  const columns = numberOf(p.columns)
+  const unit = typeof p.unit === 'string' ? p.unit : undefined
+
+  if (type === 'string') {
+    const options = enumOptions(p.enum)
+    return {
+      key,
+      label: title,
+      ...(description ? { description } : {}),
+      ...(options ? { type: 'select' as const, options } : { type: 'string' as const, ...(placeholder ? { placeholder } : {}) }),
+      ...(def !== undefined ? { default: def } : {}),
+    }
+  }
+  if (type === 'number' || type === 'integer') {
+    const min = numberOf(p.minimum ?? p.min)
+    const max = numberOf(p.maximum ?? p.max)
+    const step = numberOf(p.multipleOf ?? p.step)
+    return {
+      key,
+      label: title,
+      ...(description ? { description } : {}),
+      type: 'number',
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
+      ...(step !== undefined ? { step } : {}),
+      ...(unit ? { unit } : {}),
+      ...(def !== undefined ? { default: def } : {}),
+    }
+  }
+  if (type === 'boolean') {
+    return {
+      key,
+      label: title,
+      ...(description ? { description } : {}),
+      type: 'boolean',
+      ...(def !== undefined ? { default: def } : {}),
+    }
+  }
+  return null
+}
+
+/** MCP inputSchema → 审批卡字段；复杂顶层字段会让 unsupported=true。 */
+export function schemaToFields(schema: unknown): ApprovalForm {
+  const root = plainObject(schema)
+  const properties = plainObject(root?.properties)
+  if (!properties) return { fields: [], complexKeys: [], unsupported: true }
+  const fields: ToolParamDef[] = []
+  const complexKeys: string[] = []
+  for (const [key, prop] of Object.entries(properties)) {
+    const field = fieldFromProperty(key, prop)
+    if (field) fields.push(field)
+    else complexKeys.push(key)
+  }
+  return { fields, complexKeys, unsupported: complexKeys.length > 0 }
+}
+
+/** provider 的 ActionParam → ToolParamDef（两套词表很接近，只做必要归一）。 */
+export function actionToFields(action: unknown): ToolParamDef[] {
+  const def = plainObject(action)
+  const list = Array.isArray(def?.fields) ? def.fields : []
+  const out: ToolParamDef[] = []
+  for (const raw of list) {
+    const p = plainObject(raw)
+    if (!p || typeof p.key !== 'string' || !p.key) continue
+    const typeRaw = String(p.type ?? 'string')
+    const type = typeRaw === 'text' ? 'string' : typeRaw
+    if (type !== 'select' && type !== 'grid' && type !== 'string' && type !== 'number' && type !== 'boolean') continue
+    const options = optionsOf(p.options)
+    const min = numberOf(p.min)
+    const max = numberOf(p.max)
+    const step = numberOf(p.step)
+    const defValue = typeof p.default === 'string' || typeof p.default === 'number' || typeof p.default === 'boolean'
+      ? p.default
+      : undefined
+    out.push({
+      key: p.key,
+      ...(typeof p.kind === 'string' && p.kind ? { kind: p.kind } : {}),
+      ...(typeof p.label === 'string' && p.label ? { label: p.label } : {}),
+      ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}),
+      type,
+      ...(options ? { options } : {}),
+      ...(defValue !== undefined ? { default: defValue } : {}),
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
+      ...(step !== undefined ? { step } : {}),
+      ...(numberOf(p.columns) !== undefined ? { columns: numberOf(p.columns) } : {}),
+      ...(typeof p.unit === 'string' && p.unit ? { unit: p.unit } : {}),
+      ...(typeof p.placeholder === 'string' && p.placeholder ? { placeholder: p.placeholder } : {}),
+    })
+  }
+  return out
+}
+
+/**
+ * 把字段编辑结果合并回原始 arguments。
+ *
+ * 如果原参数里已经有一层 `values`（生成类工具常见），同名字段写进 `values`，
+ * 其余字段留在顶层；没有 `values` 时全部按顶层处理。
+ */
+export function mergeApprovalFields(argumentsText: string, values: Record<string, unknown>): string {
+  const args = parseArgs(argumentsText)
+  const nested = plainObject(args.values)
+  if (!nested) {
+    Object.assign(args, values)
+    return JSON.stringify(args)
+  }
+  const nextNested = { ...nested }
+  const top: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(values)) {
+    if (Object.prototype.hasOwnProperty.call(nested, key)) nextNested[key] = value
+    else top[key] = value
+  }
+  args.values = nextNested
+  Object.assign(args, top)
+  return JSON.stringify(args)
+}
+
+/** 生成确认卡：模型（actionId）、提示词、参数三者一起回写。 */
+export function generationEditArgs(
+  argumentsText: string,
+  edit: { actionId: string; prompt: string; values: Record<string, unknown> },
+): string {
+  const args = parseArgs(argumentsText)
+  args.actionId = edit.actionId
+  args.prompt = edit.prompt
+  args.values = { ...edit.values }
+  return JSON.stringify(args)
+}

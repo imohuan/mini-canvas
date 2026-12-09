@@ -64,6 +64,12 @@ export const TEST_SCENARIOS: TestScenario[] = [
     description: '调用 render_ui 渲染一张 HTML 卡：调试不阻塞的观察卡、外网图片与第三方样式。',
     aliases: ['render', '渲染', 'html卡片', '观察卡', 'render-ui'],
   },
+  {
+    key: 'generation-approval',
+    name: '测试 · 生成审批卡',
+    description: '调用 generation_create 弹出生成确认卡：调试动作字段、价格和模型切换。',
+    aliases: ['生成审批', '生成确认', 'generation', 'generation-approval'],
+  },
 ]
 
 /**

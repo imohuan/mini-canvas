@@ -574,6 +574,25 @@ async function scenarioSteps(
     return steps
   }
 
+  if (scenario.key === "generation-approval") {
+    push(150, toolCallFrames(ctx, [
+      {
+        id: "call_test_generation_approval",
+        name: "mcp__canvas__generation_create",
+        args: {
+          canvasId: "test-canvas",
+          nodeId: "test-node",
+          actionId: "seed-audio-volc:generate",
+          prompt: "你好，这是一段测试语音",
+          values: {},
+        },
+      },
+    ]))
+    hold(SCENARIO_TOOL_DELAY_MS)
+    push(150, text("生成审批卡已经返回；确认前不会真正发起生成。"))
+    return steps
+  }
+
   if (scenario.key === "tool-failure") {
     /**
      * 失败场景要**真的失败**（用户口径 2026-12-01）：

@@ -92,9 +92,15 @@ function orphanApproval(t: { kind: string; approval?: { toolCallId?: string } })
   return t.kind === 'approval' && !t.approval?.toolCallId
 }
 
-/** 第一版只把 ask 切到 A2UI 卡；generation 暂时保留通用卡，等 actions 字段接进来再切。 */
-function isA2UI(approval: { kind?: string }): boolean {
-  return approval.kind === 'ask'
+/**
+ * A2UI 卡覆盖 ask / 生成 / 普通工具。
+ * 命令类仍然保留原来的终端确认卡（告诉用户具体要跑什么、改什么文件）。
+ */
+function isA2UI(approval: { kind?: string; toolName?: string }): boolean {
+  if (approval.kind === 'ask' || approval.kind === 'generation') return true
+  if (approval.kind !== 'generic') return false
+  const name = bareToolName(approval.toolName ?? '')
+  return !/^(exec_command|input_command|write_file|edit_file)$/.test(name)
 }
 
 function bareToolName(name: string): string {
