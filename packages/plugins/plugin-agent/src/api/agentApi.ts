@@ -17,7 +17,15 @@ export type ChatEvent =
   | { type: 'usage'; usedTokens: number; limitTokens: number | null; spent?: number }
   | {
       type: 'approval_request'
-      approval: { id: string; toolName: string; arguments: string; createdAt: number; toolCallId?: string }
+      approval: {
+        id: string
+        toolName: string
+        arguments: string
+        createdAt: number
+        toolCallId?: string
+        kind?: 'generic' | 'ask' | 'generation'
+        schema?: Record<string, unknown>
+      }
     }
   | { type: 'approval_result'; id: string; decision: 'allow' | 'deny' }
   | { type: 'done' }
@@ -739,10 +747,14 @@ export class AgentApi {
     sessionId: string,
     approvalId: string,
     decision: 'allow' | 'deny',
+    editedArguments?: string,
   ): Promise<unknown> {
     return this.json(this.sessionPath(canvasId, sessionId) + '/approvals/' + encodeURIComponent(approvalId), {
       method: 'POST',
-      body: JSON.stringify({ decision }),
+      body: JSON.stringify({
+        decision,
+        ...(decision === 'allow' && editedArguments ? { arguments: editedArguments } : {}),
+      }),
     })
   }
 

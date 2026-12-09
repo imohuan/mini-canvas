@@ -13,11 +13,17 @@
 import { promises as fs } from 'node:fs'
 import type { AgentChatEvent } from './translate.js'
 import { createTranslateState, translateMessage, contextLeftPercent } from './translate.js'
-import { decideTool, normalizePolicy, type ApprovalPolicy } from './approval.js'
+import {
+  baseToolName,
+  decideTool,
+  normalizePolicy,
+  type ApprovalPolicy,
+} from './approval.js'
 import { canvasWorkspaceDir } from './agentPaths.js'
 import { TEST_PROVIDER_ID } from './testScenarios.js'
 import { buildReferenceGuidance } from './referenceMarkup.js'
 import type {
+  ApprovalAnswer,
   AgentRuntimeDeps,
   AgentSessionLike,
   LiveSession,
@@ -32,6 +38,7 @@ import {
 } from './runtimeHelpers.js'
 
 export type {
+  ApprovalAnswer,
   AgentHub,
   AgentLike,
   AgentRuntimeDeps,
@@ -78,9 +85,11 @@ export class AgentRuntime {
   private stoppedNow(entry: LiveSession): boolean {
     return entry.stoppedGen !== 0 && entry.stoppedGen === entry.generation
   }
-  private policy: ApprovalPolicy = normalizePolicy(undefined)
+  private policy: ApprovalPolicy
 
-  constructor(private readonly deps: AgentRuntimeDeps) {}
+  constructor(private readonly deps: AgentRuntimeDeps) {
+    this.policy = normalizePolicy(deps.initialPolicy)
+  }
 
   /** 规则列表（界面读它渲染、点开关改它） */
   getPolicy(): ApprovalPolicy {
@@ -89,6 +98,7 @@ export class AgentRuntime {
 
   setPolicy(next: ApprovalPolicy): void {
     this.policy = normalizePolicy(next)
+    this.deps.savePolicy?.(this.policy)
   }
 
   private key(canvasId: string, sessionId: string): string {
@@ -445,14 +455,23 @@ export class AgentRuntime {
     }
   }
 
-  /** 用户点了允许 / 拒绝：解开挂起的那次审批 */
-  resolveApproval(canvasId: string, sessionId: string, id: string, decision: 'allow' | 'deny'): boolean {
+  /** 用户点了允许 / 拒绝：解开挂起的那次审批；允许时可以带回改过的 arguments */
+  resolveApproval(
+    canvasId: string,
+    sessionId: string,
+    id: string,
+    decision: 'allow' | 'deny',
+    editedArguments?: string,
+  ): boolean {
     const entry = this.live.get(this.key(canvasId, sessionId))
     const resolve = entry?.pending.get(id)
     if (!entry || !resolve) return false
     entry.pending.delete(id)
     entry.pendingInfo.delete(id)
-    resolve(decision)
+    resolve({
+      decision,
+      ...(decision === 'allow' && editedArguments ? { arguments: editedArguments } : {}),
+    })
     return true
   }
 
@@ -611,7 +630,8 @@ export class AgentRuntime {
         if (budgetStopped) return 'deny'
         // 用**实时**策略：用户在设置里改了规则列表，应当下一句就生效，
         // 而不是等新会话（规则列表页的名字就叫「监听并设置哪些工具需要审批」）。
-        const decision = decideTool(entry.policyOverridden ? entry.policy : this.policy, name)
+        const policy = entry.policyOverridden ? entry.policy : this.policy
+        const decision = decideTool(policy, name)
         this.log('tool decision', { tool: name, decision })
         if (decision !== 'ask') return 'allow'
         // 需要询问：挂起，把卡片推给界面，等用户点允许 / 拒绝
@@ -625,10 +645,21 @@ export class AgentRuntime {
           toolName: name,
           arguments: typeof payload.arguments === 'string' ? payload.arguments : JSON.stringify(payload.arguments ?? null),
           createdAt: Date.now(),
+          kind:
+            baseToolName(name) === 'ask'
+              ? 'ask'
+              : baseToolName(name) === 'generation_create'
+                ? 'generation'
+                : 'generic',
+          ...(entry.toolDefs?.get(name)?.parameters
+            ? { schema: entry.toolDefs.get(name)!.parameters }
+            : entry.toolDefs?.get(baseToolName(name))?.parameters
+              ? { schema: entry.toolDefs.get(baseToolName(name))!.parameters }
+              : {}),
           ...(callId ? { toolCallId: callId } : {}),
         }
         entry.pendingInfo.set(approvalId, info)
-        const answer = new Promise<'allow' | 'deny'>((resolve) => entry.pending.set(approvalId, resolve))
+        const answer = new Promise<ApprovalAnswer>((resolve) => entry.pending.set(approvalId, resolve))
         /**
          * 这里**不再**给工具打 `card: true`（用户口径 2026-10-10）。
          *
@@ -643,10 +674,25 @@ export class AgentRuntime {
         emitApproval({ type: 'approval_request', approval: info })
         const result = await answer
         /**
+         * 用户改过参数：在工具执行前换掉 SDK 的 payload.arguments。
+         *
+         * 依赖 SDK 在 approve 返回后才解析 arguments（0.2.21 仍然是这个顺序）；
+         * 这条链由 agentApprovalEditedArgs.test.ts 锁死。坏 JSON 不能放行。
+         */
+        if (result.decision === 'allow' && result.arguments) {
+          try {
+            JSON.parse(result.arguments)
+            payload.arguments = result.arguments
+          } catch {
+            this.log('approval edited arguments is not valid JSON', { tool: name })
+            return 'deny'
+          }
+        }
+        /**
          * 等到用户答复之后再检查一次「已终止」：allow 可能与终止几乎同时到达，
          * 这一拍把它翻成 deny —— 缩小「点了终止、命令还是跑了一下」的窗口。
          */
-        const final = this.stoppedNow(entry) ? 'deny' : result
+        const final = this.stoppedNow(entry) ? 'deny' : result.decision
         emitApproval({ type: 'approval_result', id: approvalId, decision: final })
         return final
       }
@@ -685,6 +731,22 @@ export class AgentRuntime {
           break
         }
         const msg = item.value
+        const rawPayload = (msg as { payload?: { type?: unknown; tools?: unknown } })?.payload
+        if (rawPayload?.type === 'tool_list_ready' && Array.isArray(rawPayload.tools)) {
+          const defs = new Map<string, { name: string; parameters?: Record<string, unknown> }>()
+          for (const t of rawPayload.tools) {
+            if (!t || typeof t !== 'object') continue
+            const tool = t as { name?: unknown; parameters?: unknown }
+            if (typeof tool.name !== 'string' || !tool.name) continue
+            defs.set(tool.name, {
+              name: tool.name,
+              ...(tool.parameters && typeof tool.parameters === 'object'
+                ? { parameters: tool.parameters as Record<string, unknown> }
+                : {}),
+            })
+          }
+          entry.toolDefs = defs
+        }
         for (const ev of translateMessage(msg, entry.state, (m, extra) => this.log(m, extra))) {
           // 目标轮次边界（stop hook 每轮跑一次）：让 gooalRuntime 读一次 GOAL.json 推 goal_state，
           // 否则「第 N 轮 / 已用」只在整轮 run 结束时才更新（真机：3 → 7 跳号）。
@@ -865,7 +927,7 @@ export class AgentRuntime {
       // 出错/中止也要收尾：否则半途挂掉的那条工具会一直显示成「正在执行」
       await this.deps.store.finishTools(canvasId, id).catch(() => undefined)
       // 挂起的审批随这一轮一起作废（别把 promise 悬在那儿）
-      for (const [, resolve] of entry.pending) resolve('deny')
+      for (const [, resolve] of entry.pending) resolve({ decision: 'deny' })
       entry.pending.clear()
       entry.pendingInfo.clear()
       yield { type: 'done' }
@@ -976,7 +1038,7 @@ export class AgentRuntime {
      * 出不来，finally 也跑不到 —— 这一轮就"停不住"：刷新后 running 恒为 true、
      * 输入框右下角按钮永远显示停止（用户实测）。按「拒绝」把它放行，循环才能收尾。
      */
-    for (const [, resolve] of entry.pending) resolve('deny')
+    for (const [, resolve] of entry.pending) resolve({ decision: 'deny' })
     entry.pending.clear()
     entry.pendingInfo.clear()
   }
@@ -1003,7 +1065,7 @@ export class AgentRuntime {
     // 正在跑的别动：把会话从底下抽掉会让那一轮炸掉。让用户先停或等它跑完。
     if (entry.running) return false
     entry.abort?.abort()
-    for (const [, resolve] of entry.pending) resolve('deny')
+    for (const [, resolve] of entry.pending) resolve({ decision: 'deny' })
     entry.pending.clear()
     entry.pendingInfo.clear()
     entry.session.dispose?.()
@@ -1020,7 +1082,7 @@ export class AgentRuntime {
     const entry = this.live.get(key)
     if (!entry) return
     entry.abort?.abort()
-    for (const [, resolve] of entry.pending) resolve('deny')
+    for (const [, resolve] of entry.pending) resolve({ decision: 'deny' })
     entry.pending.clear()
     entry.session.dispose?.()
     this.live.delete(key)
@@ -1029,7 +1091,7 @@ export class AgentRuntime {
   disposeAll(): void {
     for (const entry of this.live.values()) {
       entry.abort?.abort()
-      for (const [, resolve] of entry.pending) resolve('deny')
+      for (const [, resolve] of entry.pending) resolve({ decision: 'deny' })
       entry.pending.clear()
       entry.session.dispose?.()
     }

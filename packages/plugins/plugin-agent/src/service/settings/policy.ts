@@ -6,12 +6,16 @@ export function createPolicyDomain(ctx: AgentServiceContext, deps: AgentServiceD
   const { state, api } = ctx
   const { canvasId, setError } = ctx
 
-  async function decide(approvalId: string, decision: 'allow' | 'deny'): Promise<void> {
+  async function decide(
+    approvalId: string,
+    decision: 'allow' | 'deny',
+    editedArguments?: string,
+  ): Promise<void> {
     if (!state.sessionId) return
     // 先把卡片点亮（用户立刻看到反馈），再发请求
     deps.applyEvent({ type: 'approval_result', id: approvalId, decision })
     try {
-      await api.approve(canvasId(), state.sessionId, approvalId, decision)
+      await api.approve(canvasId(), state.sessionId, approvalId, decision, editedArguments)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }

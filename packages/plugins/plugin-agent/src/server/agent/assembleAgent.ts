@@ -20,6 +20,7 @@ import { PYTHON_UTF8_ENV, utf8SpawnConfiner } from './commandEncoding.js'
 import type { AgentHostPorts } from '../ports.js'
 import { setVendorPluginsDir } from './vendorPlugins.js'
 import { createSkillsHost, type SkillsHost } from '../skills/host.js'
+import type { ApprovalPolicy } from './approval.js'
 
 export interface AgentServices {
   config: AgentConfigService
@@ -164,8 +165,19 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
     if (!goalRef) throw new Error('[agent] 目标运行时尚未装配完成')
     return goalRef
   }
+  const initialPolicy = await ports.kv
+    .get<ApprovalPolicy>('config', 'agent-policy')
+    .catch(() => undefined)
   const runtime = new AgentRuntime({
     root: dataDir,
+    initialPolicy,
+    savePolicy: (policy) => {
+      void ports.kv
+        .set('config', 'agent-policy', policy)
+        .catch((err) =>
+          console.warn('[agent] 审批策略落盘失败', err instanceof Error ? err.message : String(err)),
+        )
+    },
     store: sessions,
     hub,
     agent: (agentId?: string) => agentFor(agentId),

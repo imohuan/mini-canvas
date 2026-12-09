@@ -30,8 +30,10 @@ const feedback = useCanvasContextOrRender().ctx.tryGet<FeedbackService>('feedbac
 const draft = ref('')
 const busy = ref(false)
 
-/** 出厂规则（与后端 DEFAULT_POLICY 同一份口径：执行命令 / 写入命令 / 写文件 / 改文件都问） */
+/** 出厂规则（与后端 DEFAULT_POLICY 同一份口径） */
 const DEFAULT_RULES: ApprovalRuleRow[] = [
+  { id: 'ask', pattern: 'ask', ask: true, alwaysAsk: true, builtin: true, label: '通用询问' },
+  { id: 'generation', pattern: 'generation_create', ask: true, builtin: true, label: '执行生成模型' },
   { id: 'exec', pattern: 'exec_command', ask: true, label: '执行命令' },
   { id: 'input', pattern: 'input_command', ask: true, label: '向命令写入' },
   { id: 'write', pattern: 'write_file', ask: true, label: '写文件' },
@@ -65,19 +67,21 @@ function toggleEnabled(): void {
   void persist(s.policy.rules, !s.policy.enabled)
 }
 function toggleRule(rule: ApprovalRuleRow): void {
+  if (rule.alwaysAsk) return
   void persist(s.policy.rules.map((r) => (r.id === rule.id ? { ...r, ask: !r.ask } : r)))
 }
 function removeRule(rule: ApprovalRuleRow): void {
+  if (rule.builtin) return
   void persist(s.policy.rules.filter((r) => r.id !== rule.id))
 }
 function addRule(): void {
   const pattern = draft.value.trim()
   if (!pattern) return
   draft.value = ''
-  void persist([...s.policy.rules, { id: pattern, pattern, ask: true }])
+  void persist([...s.policy.rules, { id: pattern, pattern, ask: true, source: 'manual' }])
 }
 function quickAdd(pattern: string, label?: string): void {
-  void persist([...s.policy.rules, { id: pattern, pattern, ask: true, ...(label ? { label } : {}) }])
+  void persist([...s.policy.rules, { id: pattern, pattern, ask: true, source: 'manual', ...(label ? { label } : {}) }])
 }
 
 function openEdit(rule: ApprovalRuleRow): void {
@@ -199,12 +203,12 @@ async function restoreAll(): Promise<void> {
 
       <ShadcnSettingsSection title="总开关">
         <ShadcnSettingsRow
-          label="接受审核"
-          description="打开 = 命中下面规则的工具先问你；关掉 = 完全自动授权，全部放行"
+          label="按列表确认"
+          description="打开 = 命中下面清单的工具先问你；关掉 = 普通工具放行，但 ask 仍然会问"
         >
           <Switch
             :model-value="s.policy.enabled"
-            aria-label="接受审核"
+            aria-label="按列表确认"
             @update:model-value="toggleEnabled"
           />
         </ShadcnSettingsRow>
@@ -215,7 +219,8 @@ async function restoreAll(): Promise<void> {
           <div class="ap-rule-main">
             <div class="ap-rule-title">
               <span class="ap-rule-pattern">{{ r.pattern }}</span>
-              <Badge v-if="defaultOf(r)" variant="secondary">出厂</Badge>
+              <Badge v-if="r.alwaysAsk" variant="secondary">永远询问</Badge>
+              <Badge v-else-if="defaultOf(r)" variant="secondary">出厂</Badge>
             </div>
             <div class="ap-rule-desc">{{ r.label || (r.ask ? '命中即询问' : '直接放行') }}</div>
           </div>
@@ -223,6 +228,7 @@ async function restoreAll(): Promise<void> {
             <Switch
               :model-value="r.ask"
               :aria-label="'切换 ' + r.pattern + ' 是否需要审批'"
+              :disabled="busy || r.alwaysAsk"
               @update:model-value="toggleRule(r)"
             />
             <Button variant="outline" type="button" :aria-label="'编辑规则 ' + r.pattern" @click="openEdit(r)">编辑</Button>
@@ -230,7 +236,7 @@ async function restoreAll(): Promise<void> {
               variant="destructive"
               type="button"
               :aria-label="'删除规则 ' + r.pattern"
-              :disabled="busy"
+              :disabled="busy || r.builtin"
               @click="removeRule(r)"
             >
               <Trash2 aria-hidden="true" /> 删除

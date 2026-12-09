@@ -382,7 +382,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <!-- 授权方式：接受审核 / 完全自动授权（与设置→Agent→审批规则 是同一个开关）。
+          <!-- 授权方式：按列表确认 / 完全自动授权（与设置→Agent→审批规则 是同一个开关）。
                布局照 docs/demo/agent-select-panels 的「审核」面板：标题 + 计数 + 右侧状态小标签，
                下面两条大选项（图标托 / 标题 + 徽章 / 说明 / 单选圈）。 -->
           <!-- placement=top-end：菜单右缘对按钮右缘（向左铺开）。
@@ -391,7 +391,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
           <DropdownMenu :open="composerMenuOpen('auth')" @update:open="(v: boolean) => setComposerMenuOpen('auth', v)">
             <DropdownMenuTrigger as-child>
               <Button variant="ghost" size="icon-sm" :aria-expanded="authOpen"
-                :aria-label="'授权方式：' + (authMode === 'ask' ? '接受审核' : '完全自动授权')"
+                :aria-label="'授权方式：' + (authMode === 'ask' ? '按列表确认' : '完全自动授权')"
                 :class="{ 'is-auto-auth': authMode === 'auto' }">
                 <component :is="authMode === 'ask' ? Hand : ShieldAlert" :size="16" class="size-4" />
               </Button>
@@ -406,7 +406,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                       <span class="ac-panel-title">审核模式</span>
                       <span class="ac-panel-count">2</span>
                     </div>
-                    <span class="ac-review-state">{{ authMode === 'ask' ? '需要确认' : '全部放行' }}</span>
+                    <span class="ac-review-state">{{ authMode === 'ask' ? '按列表拦截' : '全部放行' }}</span>
                   </div>
                   <p class="ac-panel-lede">决定工具调用要不要先停下来问你。</p>
                 </div>

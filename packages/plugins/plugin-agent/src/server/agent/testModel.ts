@@ -517,6 +517,39 @@ async function scenarioSteps(
     return steps
   }
 
+  if (scenario.key === "ask-ui") {
+    push(150, toolCallFrames(ctx, [
+      {
+        id: "call_test_ask",
+        name: "mcp__canvas__ask",
+        args: {
+          title: "确认生成参数",
+          description: "选一个比例，再点确认；这张卡用来验证 A2UI 询问。",
+          fields: [
+            {
+              key: "ratio",
+              label: "比例",
+              type: "grid",
+              columns: 3,
+              options: [
+                { label: "1:1", value: "1:1" },
+                { label: "16:9", value: "16:9" },
+                { label: "9:16", value: "9:16" },
+              ],
+            },
+            { key: "enhance", label: "提示词增强", type: "boolean", default: false },
+          ],
+          values: { ratio: "16:9", enhance: false },
+          submitLabel: "确认",
+          cancelLabel: "取消",
+        },
+      },
+    ]))
+    hold(SCENARIO_TOOL_DELAY_MS)
+    push(150, text("询问卡已经返回，确认或取消都能继续。"))
+    return steps
+  }
+
   if (scenario.key === "tool-failure") {
     /**
      * 失败场景要**真的失败**（用户口径 2026-12-01）：

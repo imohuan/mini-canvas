@@ -1,27 +1,32 @@
 /**
  * approval —— 工具的审批策略（纯函数，可单测）。
  *
- * 用户口径：
- * - **默认全放行**（相当于参考项目的「协作模式」开启）。
- * - 但**部分工具要手动审批** —— 由一份规则列表决定哪些要问（例如某些 MCP 的动作）。
- * - 规则列表要能在界面上看与改（点击开关）。
- *
- * 特意不按「工具名看起来像不像危险」猜：参考项目试过，结果是模型调个只读工具也被拒，
- * 然后它跟用户说自己的工具坏了。所以规则只有一份显式清单，由用户配置。
+ * 用户口径（2026-12-09）：
+ * - 审批不再是一个“全部审核 / 全部放行”的开关，而是一份**工具清单**；
+ * - 清单里的工具执行前停下来问；不在清单里的直接放行；
+ * - `ask` 是内置的“永远询问”工具，总开关关掉也仍然弹卡；
+ * - `generation_create` 默认在清单里（生成要花钱）；
+ * - 自定义规则可以加工具名或通配模式。
  */
 export interface ApprovalRule {
   /** 规则 id（界面里作稳定身份） */
   id: string
-  /** 通配模式：精确名 / mcp__smart__* / *.generate* */
+  /** 通配模式：精确名 / mcp__smart__* / *.generate* / generation_create */
   pattern: string
   /** 命中这条规则时是否要问用户（true=问，false=直接放行） */
   ask: boolean
   /** 给人看的说明（界面列表里显示） */
   label?: string
+  /** 永远询问：忽略总开关。`ask` 工具用这个。 */
+  alwaysAsk?: boolean
+  /** 内置规则：不可删除；除 `ask` 外可开关。 */
+  builtin?: boolean
+  /** 来源：manual = 用户在规则页加的；a2ui = 从 A2UI 工具标签自动补的。 */
+  source?: 'manual' | 'a2ui'
 }
 
 export interface ApprovalPolicy {
-  /** 是否启用「按规则询问」（关掉 = 全放行） */
+  /** 总开关：关 = 不拦普通清单；alwaysAsk 仍然生效。 */
   enabled: boolean
   rules: ApprovalRule[]
 }
@@ -29,19 +34,27 @@ export interface ApprovalPolicy {
 export type ApprovalDecision = 'allow' | 'ask' | 'deny'
 
 /**
- * 默认策略。
+ * 默认清单。
  *
- * 默认只对「本地命令 / 写文件」这类要问：用户说过不会让 Agent 跑命令脚本。
- * 其余（画布工具、MCP 的读取类）直接放行 —— 默认要能顺畅干活。
+ * 顺序就是优先级：`ask` 永远最先问；`generation_create` 在命令类之前。
+ * 工具名在 MCP 里通常是 `mcp__canvas__generation_create`，匹配时同时看原名和去掉
+ * `mcp__<server>__` 后的名字，所以这里写短名就够了。
  */
 export const DEFAULT_POLICY: ApprovalPolicy = {
   enabled: true,
   rules: [
-    { id: 'exec', pattern: 'exec_command', ask: true, label: '执行命令' },
-    { id: 'input', pattern: 'input_command', ask: true, label: '向命令写入' },
-    { id: 'write', pattern: 'write_file', ask: true, label: '写文件' },
-    { id: 'edit', pattern: 'edit_file', ask: true, label: '改文件' },
+    { id: 'ask', pattern: 'ask', ask: true, alwaysAsk: true, builtin: true, label: '通用询问' },
+    { id: 'generation', pattern: 'generation_create', ask: true, builtin: true, label: '执行生成模型' },
+    { id: 'exec', pattern: 'exec_command', ask: true, builtin: true, label: '执行命令' },
+    { id: 'input', pattern: 'input_command', ask: true, builtin: true, label: '向命令写入' },
+    { id: 'write', pattern: 'write_file', ask: true, builtin: true, label: '写文件' },
+    { id: 'edit', pattern: 'edit_file', ask: true, builtin: true, label: '改文件' },
   ],
+}
+
+/** 去掉 MCP 前缀：`mcp__canvas__ask` → `ask` */
+export function baseToolName(name: string): string {
+  return name.replace(/^mcp__[A-Za-z0-9_-]+__/, '')
 }
 
 /** 通配匹配：只支持 *（匹配任意长度），大小写敏感（工具名本来就大小写敏感） */
@@ -60,42 +73,103 @@ export function matchesPattern(pattern: string, toolName: string): boolean {
   return true
 }
 
-/**
- * 判定一次工具调用该怎么处理。
- *
- * 第一条命中的规则说了算（顺序即优先级）：命中 ask=true → 问；ask=false → 放行。
- * 一条都没命中 → 放行（默认不打扰）。
- */
-export function decideTool(policy: ApprovalPolicy, toolName: string): ApprovalDecision {
-  if (!policy.enabled) return 'allow'
-  for (const rule of policy.rules) {
-    if (matchesPattern(rule.pattern, toolName)) return rule.ask ? 'ask' : 'allow'
-  }
-  return 'allow'
+/** 同时匹配完整工具名和去掉 MCP 前缀后的短名 */
+export function matchesTool(pattern: string, toolName: string): boolean {
+  return matchesPattern(pattern, toolName) || matchesPattern(pattern, baseToolName(toolName))
 }
 
-/** 规则列表的健壮性：丢掉空 pattern、去掉重复 pattern（后者保留） */
+/**
+ * 找出这次工具调用命中的规则。
+ *
+ * `alwaysAsk` 在总开关之前判断；否则总开关关闭 = 普通规则全部放行。
+ * 规则顺序即优先级：第一条命中的说了算。
+ */
+export function matchApprovalRule(
+  policy: ApprovalPolicy,
+  toolName: string,
+): ApprovalRule | undefined {
+  const always = policy.rules.find((r) => r.alwaysAsk && matchesTool(r.pattern, toolName))
+  if (always) return always
+  if (!policy.enabled) return undefined
+  return policy.rules.find((r) => matchesTool(r.pattern, toolName))
+}
+
+/** 判定一次工具调用该怎么处理；没有命中规则 = 放行。 */
+export function decideTool(policy: ApprovalPolicy, toolName: string): ApprovalDecision {
+  const rule = matchApprovalRule(policy, toolName)
+  if (!rule) return 'allow'
+  return rule.ask ? 'ask' : 'allow'
+}
+
+function cloneRule(rule: ApprovalRule): ApprovalRule {
+  return { ...rule }
+}
+
+/**
+ * 规则列表的健壮性：
+ * - 丢掉空 pattern、去掉重复 pattern（后者保留）；
+ * - 补齐内置项（ask / generation / 命令类）；
+ * - `ask` 永远 alwaysAsk + ask=true，不允许被关掉；
+ * - `generation_create` 允许用户关成 ask=false，但不会被补回 true。
+ */
 export function normalizePolicy(raw: unknown): ApprovalPolicy {
-  const fallback = DEFAULT_POLICY
-  if (!raw || typeof raw !== 'object') return fallback
+  if (!raw || typeof raw !== 'object') {
+    return { enabled: DEFAULT_POLICY.enabled, rules: DEFAULT_POLICY.rules.map(cloneRule) }
+  }
   const obj = raw as { enabled?: unknown; rules?: unknown }
-  const enabled = typeof obj.enabled === 'boolean' ? obj.enabled : fallback.enabled
-  const rules: ApprovalRule[] = []
+  const enabled = typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_POLICY.enabled
+  const userRules: ApprovalRule[] = []
   const seen = new Set<string>()
   if (Array.isArray(obj.rules)) {
     for (const r of obj.rules) {
       if (!r || typeof r !== 'object') continue
-      const rr = r as { pattern?: unknown; ask?: unknown; label?: unknown; id?: unknown }
+      const rr = r as {
+        pattern?: unknown
+        ask?: unknown
+        label?: unknown
+        id?: unknown
+        alwaysAsk?: unknown
+        builtin?: unknown
+        source?: unknown
+      }
       const pattern = typeof rr.pattern === 'string' ? rr.pattern.trim() : ''
       if (!pattern || seen.has(pattern)) continue
       seen.add(pattern)
-      rules.push({
+      userRules.push({
         id: typeof rr.id === 'string' && rr.id ? rr.id : pattern,
         pattern,
         ask: rr.ask !== false,
         ...(typeof rr.label === 'string' && rr.label ? { label: rr.label } : {}),
+        ...(rr.alwaysAsk === true ? { alwaysAsk: true } : {}),
+        ...(rr.builtin === true ? { builtin: true } : {}),
+        ...(rr.source === 'a2ui' ? { source: 'a2ui' as const } : rr.source === 'manual' ? { source: 'manual' as const } : {}),
       })
     }
   }
-  return { enabled, rules }
+
+  const byPattern = new Map(userRules.map((r) => [r.pattern, r]))
+  const out: ApprovalRule[] = []
+  const used = new Set<string>()
+  for (const def of DEFAULT_POLICY.rules) {
+    const hit = byPattern.get(def.pattern)
+    if (def.alwaysAsk) {
+      out.push({ ...def, ...(hit?.label ? { label: hit.label } : {}), ask: true, alwaysAsk: true, builtin: true })
+    } else if (hit) {
+      out.push({
+        ...def,
+        ...hit,
+        id: hit.id || def.id,
+        builtin: true,
+        ask: hit.ask,
+        ...(def.label && !hit.label ? { label: def.label } : {}),
+      })
+    } else {
+      out.push(cloneRule(def))
+    }
+    used.add(def.pattern)
+  }
+  for (const r of userRules) {
+    if (!used.has(r.pattern)) out.push(r)
+  }
+  return { enabled, rules: out }
 }

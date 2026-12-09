@@ -34,6 +34,8 @@ export interface ApprovalCard {
   id: string
   toolName: string
   arguments: string
+  kind?: 'generic' | 'ask' | 'generation'
+  schema?: Record<string, unknown>
   /**
    * 对应的工具调用 id（SDK 的 tool_call_id）。
    *
@@ -518,7 +520,15 @@ export class ChatModel {
    * GET 会话返回的 approvals 就是为这一步准备的。
    */
   restoreApprovals(
-    list: Array<{ id: string; toolName: string; arguments: string; createdAt?: number; toolCallId?: string }>,
+    list: Array<{
+      id: string
+      toolName: string
+      arguments: string
+      createdAt?: number
+      toolCallId?: string
+      kind?: 'generic' | 'ask' | 'generation'
+      schema?: Record<string, unknown>
+    }>,
   ): void {
     for (const a of list) {
       this.apply({
@@ -528,6 +538,8 @@ export class ChatModel {
           toolName: a.toolName,
           arguments: a.arguments,
           createdAt: typeof a.createdAt === 'number' ? a.createdAt : Date.now(),
+          ...(a.kind ? { kind: a.kind } : {}),
+          ...(a.schema ? { schema: a.schema } : {}),
           ...(a.toolCallId ? { toolCallId: a.toolCallId } : {}),
         },
       })
@@ -542,7 +554,14 @@ export class ChatModel {
    * 与它对应的工具调用分家（代码审查实测）。按 tool_call_id 找到那条工具，
    * 卡片就插在它所在的回合后面，位置始终对得上。
    */
-  private pushApprovalCard(a: { id: string; toolName: string; arguments: string; toolCallId?: string }): void {
+  private pushApprovalCard(a: {
+    id: string
+    toolName: string
+    arguments: string
+    toolCallId?: string
+    kind?: 'generic' | 'ask' | 'generation'
+    schema?: Record<string, unknown>
+  }): void {
     let ownerIdx = -1
     for (let i = this.turns.length - 1; i >= 0; i--) {
       const t = this.turns[i]
@@ -567,6 +586,8 @@ export class ChatModel {
         id: a.id,
         toolName: a.toolName,
         arguments: a.arguments,
+        ...(a.kind ? { kind: a.kind } : {}),
+        ...(a.schema ? { schema: a.schema } : {}),
         ...(a.toolCallId ? { toolCallId: a.toolCallId } : {}),
       },
     }

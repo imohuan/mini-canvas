@@ -81,6 +81,9 @@ export interface ApprovalRuleRow {
   pattern: string
   ask: boolean
   label?: string
+  alwaysAsk?: boolean
+  builtin?: boolean
+  source?: 'manual' | 'a2ui'
 }
 
 export interface ApprovalPolicyView {
@@ -435,7 +438,7 @@ export interface AgentService {
   /** 主动压缩上下文（「压缩」命令；@ 菜单与 + 菜单共用） */
   compact(): Promise<void>
   /** 审批：用户点允许 / 拒绝 */
-  decide(approvalId: string, decision: 'allow' | 'deny'): Promise<void>
+  decide(approvalId: string, decision: 'allow' | 'deny', editedArguments?: string): Promise<void>
   savePolicy(policy: ApprovalPolicyView): Promise<void>
   /** 审批规则恢复出厂 */
   restorePolicy(): Promise<void>

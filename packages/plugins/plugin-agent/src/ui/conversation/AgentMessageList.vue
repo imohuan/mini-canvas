@@ -25,6 +25,7 @@ import { X, Loader2, LoaderCircle, Sparkles, Box, ChevronDown, ChevronLeft, Chev
 import { ArrowUpRight, Globe } from 'lucide-vue-next'
 import { sourceLabel } from '../../model/webSources.js'
 import AgentConfirmation from './AgentConfirmation.vue'
+import A2UIConfirmation from './A2UIConfirmation.vue'
 import AgentTerminal from './AgentTerminal.vue'
 import AgentStackTrace from './AgentStackTrace.vue'
 import { parseToolFailure } from '../../model/toolFailure.js'
@@ -88,6 +89,11 @@ function approvalsOf(tools: Array<{ id: string }>): any[] {
  */
 function orphanApproval(t: { kind: string; approval?: { toolCallId?: string } }): boolean {
   return t.kind === 'approval' && !t.approval?.toolCallId
+}
+
+/** 第一版只把 ask 切到 A2UI 卡；generation 暂时保留通用卡，等 actions 字段接进来再切。 */
+function isA2UI(approval: { kind?: string }): boolean {
+  return approval.kind === 'ask'
 }
 
 /** 回合级错误文本 → Stack Trace 数据（与工具失败同一套解析） */
@@ -185,7 +191,10 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
              有 toolCallId 的确认条挂在**它那条工具调用下面**（见下面的工具行）；
              这里只兜底「对不上工具」的老数据，免得审批看不见、点不了。
              点过允许/拒绝就整条消失（「都授权了 就不显示」）。 -->
-            <AgentConfirmation v-if="orphanApproval(t) && !t.approval!.decision" :approval="t.approval!"
+            <A2UIConfirmation v-if="orphanApproval(t) && !t.approval!.decision && isA2UI(t.approval!)"
+              :approval="t.approval!"
+              @decide="(d, args) => agent.decide(t.approval!.id, d, args)" />
+            <AgentConfirmation v-else-if="orphanApproval(t) && !t.approval!.decision" :approval="t.approval!"
               @decide="(d) => agent.decide(t.approval!.id, d)" />
 
             <!-- 用户靠右 / 助手靠左（照参考图，都没有头像）。
@@ -281,7 +290,10 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                       </TraceCollapsibleContent>
                     </TraceCollapsible>
                     <!-- 这条工具在等授权：确认条就贴在它下面（用户口径 2026-11-07） -->
-                    <AgentConfirmation v-if="approvalFor(row.tools[0].id)" :approval="approvalFor(row.tools[0].id)!"
+                    <A2UIConfirmation v-if="approvalFor(row.tools[0].id) && isA2UI(approvalFor(row.tools[0].id)!)"
+                      :approval="approvalFor(row.tools[0].id)!"
+                      @decide="(d, args) => agent.decide(approvalFor(row.tools[0].id)!.id, d, args)" />
+                    <AgentConfirmation v-else-if="approvalFor(row.tools[0].id)" :approval="approvalFor(row.tools[0].id)!"
                       @decide="(d) => agent.decide(approvalFor(row.tools[0].id)!.id, d)" />
                   </Trace>
 
@@ -344,8 +356,12 @@ const pagerMap = pagerByAnchor as unknown as ComputedRef<Map<string, PagerGroup[
                     <!-- 等授权的确认条：**排在折叠容器外面**（用户口径 2026-11-17 方案 B）。
                          以前挂在每个工具下面，而那一整段在折叠内容里 —— 分组收起时
                          这一轮已经卡住等人确认，界面上却什么也没有。 -->
-                    <AgentConfirmation v-for="ap in approvalsOf(row.tools)" :key="ap.id" :approval="ap"
-                      @decide="(d) => agent.decide(ap.id, d)" />
+                    <template v-for="ap in approvalsOf(row.tools)" :key="ap.id">
+                      <A2UIConfirmation v-if="isA2UI(ap)" :approval="ap"
+                        @decide="(d, args) => agent.decide(ap.id, d, args)" />
+                      <AgentConfirmation v-else :approval="ap"
+                        @decide="(d) => agent.decide(ap.id, d)" />
+                    </template>
                   </Trace>
                 </template>
 

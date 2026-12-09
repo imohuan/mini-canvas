@@ -609,6 +609,9 @@ export function agentRoutes(
         pattern: String(r.pattern ?? ''),
         ask: r.ask !== false,
         ...(typeof r.label === 'string' && r.label ? { label: r.label } : {}),
+        ...(r.alwaysAsk === true ? { alwaysAsk: true } : {}),
+        ...(r.builtin === true ? { builtin: true } : {}),
+        ...(r.source === 'a2ui' ? { source: 'a2ui' as const } : r.source === 'manual' ? { source: 'manual' as const } : {}),
       }))
       .filter((r) => r.pattern)
     runtime.setPolicy({ enabled, rules })

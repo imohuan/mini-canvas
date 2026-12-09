@@ -211,6 +211,7 @@ export const TOOL_LIST: McpTool[] = [
   { name: 'canvas_resource_fetch', description: '取回画布资源的字节（base64 + 落一份到 Agent 工作目录），不必关心它在磁盘哪里' },
   { name: 'canvas_batch_nodes', description: '节点批量增删改（add/delete/update 合并一次执行）' },
   { name: 'canvas_batch_edges', description: '连线增删改（只收节点 id；连线 id 自动生成）' },
+  { name: 'ask', description: '向用户发起一次带选项 / 输入框的询问；确认后返回用户填写的值' },
   { name: 'generation_actions', description: '列出后台可用的生成动作（模型 + 要什么参数），AI 据此挑一个' },
   { name: 'generation_providers', description: '列出平台（来源 / 是否启用 / 配置项是否填好 / 有哪些账号），只读、不返回密钥' },
   { name: 'generation_quote', description: '按当前参数和素材估算这次生成的档位摘要与人民币价格（只读、不扣费）' },
@@ -907,6 +908,35 @@ export function createCanvasMcpServer(
   // 这三个工具的存在理由：**用户不打开页面时，AI 也得能下单**。
   // 没有它们，"把生成交给后台"这条承诺就只剩"页面开着的时候"成立。
   // 后台跑任务、写节点、记历史整套都在 TaskManager 里，这里只是给它开个 MCP 口。
+  // ==================== 通用询问（A2UI）====================
+  //
+  // `ask` 本身不产生副作用，只把用户确认后的值原样返回。
+  // 真正弹卡由 Agent 的审批层负责：它在默认清单里被标成 alwaysAsk，
+  // 即使总开关关闭也一定会停下来。
+  server.tool(
+    'ask',
+    '需要用户确认参数、选择选项、填写信息时调用。提供 title 和 fields；' +
+      '界面会把 fields 渲染成控件，用户确认后返回 values。不要在聊天里问完就继续执行。',
+    {
+      title: z.string().describe('卡片标题，例如「确认视频参数」'),
+      description: z.string().optional().describe('一句说明，例如预计花费'),
+      fields: z
+        .array(z.record(z.unknown()))
+        .optional()
+        .describe('要渲染的字段（ToolParamDef 形状：key / label / type / options / default…）'),
+      values: z.record(z.unknown()).optional().describe('字段的初始值'),
+      html: z.string().optional().describe('整块 HTML（v1.1 再启用；v1 会回落成 fields）'),
+      submitLabel: z.string().optional().describe('确认按钮文案'),
+      cancelLabel: z.string().optional().describe('取消按钮文案'),
+      layout: z.enum(['form', 'cards']).optional().describe('卡片布局'),
+      cancelled: z.boolean().optional().describe('内部使用：用户点取消时写回'),
+    },
+    async (args) => {
+      if (args.cancelled) return toText({ ok: true, cancelled: true })
+      return toText({ ok: true, values: args.values ?? {} })
+    },
+  )
+
   if (registry) {
     server.tool(
       'generation_actions',

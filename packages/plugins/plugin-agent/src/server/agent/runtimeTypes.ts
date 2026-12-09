@@ -53,6 +53,10 @@ export interface PendingApproval {
   toolName: string
   arguments: string
   createdAt: number
+  /** 拦截卡用哪种渲染：通用 / ask / 生成模型 */
+  kind?: 'generic' | 'ask' | 'generation'
+  /** 工具自己的 MCP inputSchema（没有缓存时为空） */
+  schema?: Record<string, unknown>
   /**
    * 这条审批对应的工具调用 id（SDK 的 `tool_call_id`）。
    *
@@ -60,6 +64,12 @@ export interface PendingApproval {
    * 可能有好几个同名工具，按名字找会标错那条）。刷新后补渲染也用它落点。
    */
   toolCallId?: string
+}
+
+/** 用户对一次审批的答复；带 `arguments` 表示按改过的参数放行。 */
+export interface ApprovalAnswer {
+  decision: 'allow' | 'deny'
+  arguments?: string
 }
 
 /** 运行时需要的最小目标视图（预算 / 已用 / 状态）。 */
@@ -95,6 +105,10 @@ export interface SessionPrefs {
 
 export interface AgentRuntimeDeps {
   root: string
+  /** 启动时读到的审批策略；缺省 = DEFAULT_POLICY */
+  initialPolicy?: ApprovalPolicy
+  /** 策略变化时落盘（宿主注入；失败不能阻塞对话） */
+  savePolicy?: (policy: ApprovalPolicy) => void
   store: AgentSessionStore
   /** 取某个 Agent 配置的 SDK 实例；缺省参数 = 宿主默认配置 */
   agent(agentId?: string): Promise<AgentLike>
@@ -215,12 +229,14 @@ export interface LiveSession {
   /** 被终止的那一代（0 = 没终止过）。见 generation 的说明 */
   stoppedGen: number
   /** 挂起的审批：id → 解开回调 */
-  pending: Map<string, (decision: 'allow' | 'deny') => void>
+  pending: Map<string, (answer: ApprovalAnswer) => void>
   /** 挂起项的快照（推给界面） */
   pendingInfo: Map<string, PendingApproval>
   policy: ApprovalPolicy
   /** 这条会话有没有被显式指定过策略（没指定就跟着运行时的实时策略走） */
   policyOverridden: boolean
+  /** SDK 最近一次 tool_list_ready 下发的工具定义（按完整工具名索引） */
+  toolDefs?: Map<string, { name: string; parameters?: Record<string, unknown> }>
     /**
      * 这条会话用的是测试模型（provider = 'test'）。
      *

@@ -224,7 +224,7 @@ export interface ApprovalPolicy {
 - `fields` 为空时，卡片退化成一个多行文本框，返回 `{ ok: true, values: { text: '...' } }`；纯文字询问也走同一个工具。
 - 返回：见下。
   - 确认：`{ ok: true, values: {...} }`
-  - 取消：`{ ok: false, cancelled: true }`
+  - 取消：`{ ok: true, cancelled: true }`（用 `cancelled` 区分，不把它标成工具失败）
 - `ask` 的 zod schema 要允许 `cancelled?: boolean`，因为取消是卡片写回参数后放行，不是拒绝工具。
 - `ask` 的 zod schema 对 `fields` 要宽松：只校验“是数组（可以为空）、每项是对象”，具体 `type` 不认识的交给 UI 兜底成文本框；不要因为模型写错一个控件类型就让整条调用失败。
 - `ask` 的 `fields` 是模型在线生成的，所以运行时必须再校验一次：`key` 缺失 / 重复、`type` 不认识、`options` 不是数组，都回落成文本或 JSON，不要让整张卡失败。
@@ -543,7 +543,7 @@ A2UI 标签里的“生成”只有两种：
 - [ ] 列表里的工具执行前被拦截，弹出的卡片能渲染参数。
 - [ ] 总开关关闭时，普通工具全放行，但 `ask` 仍然弹卡。
 - [ ] `ask` 能渲染 select / grid / string / number / boolean，并把用户填的值返回给模型。
-- [ ] `ask` 点取消返回 `{ ok: false, cancelled: true }`，模型能看懂。
+- [ ] `ask` 点取消返回 `{ ok: true, cancelled: true }`，模型能看懂，卡片不显示“工具失败”。
 - [ ] `generation_create` 的卡片能显示模型、提示词、全部参数和价格；模型可搜索、可切换卡片 / 分栏。
 - [ ] 自定义工具没有 schema 时至少能编辑参数 JSON；设置页保存了 A2UI 时能渲染成控件。
 - [ ] 即使模型没有调用 `ask`、直接调用一个 `inputSchema` 简单的自定义工具，拦截卡也能自动生成表单。

@@ -826,7 +826,15 @@ export function agentSessionRoutes(
     const approvalId = c.req.param('approvalId') ?? ''
     const body = await safeJson(c)
     const decision = body?.decision === 'deny' ? 'deny' : 'allow'
-    const ok = runtime.resolveApproval(p.canvasId, p.sessionId!, approvalId, decision)
+    const editedArguments =
+      decision === 'allow' && typeof body?.arguments === 'string' ? body.arguments : undefined
+    const ok = runtime.resolveApproval(
+      p.canvasId,
+      p.sessionId!,
+      approvalId,
+      decision,
+      editedArguments,
+    )
     if (!ok) return c.json({ ok: false, error: '这条审批已失效（可能这一轮已经结束）' }, 404)
     return c.json({ ok: true, decision })
   })

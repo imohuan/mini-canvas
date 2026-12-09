@@ -52,6 +52,12 @@ export const TEST_SCENARIOS: TestScenario[] = [
     description: '首帧之后直接断开：调试网络中断时的提示与恢复。',
     aliases: ['断流', '中断', 'stream-cut', 'disconnect', 'cut'],
   },
+  {
+    key: 'ask-ui',
+    name: '测试 · 通用询问卡',
+    description: '调用 ask 弹出一张带选项的确认卡：调试 A2UI 询问、确认值回传与取消。',
+    aliases: ['ask', '询问', '确认卡', '通用询问', 'ask-ui'],
+  },
 ]
 
 /**

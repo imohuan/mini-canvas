@@ -22,18 +22,18 @@ const { queue } = deps
  *
  * 它**直接映射**服务端的审批策略开关（policy.enabled），是同一条通道的两个入口 ——
  * 不是又存一份本地状态（两份必然漂移）。
- *   · 完全自动授权 = policy.enabled 关掉 = 所有工具直接放行；
- *   · 接受审核     = policy.enabled 打开 = 命中规则列表的工具先问用户（设置 → Agent → 审批规则）。
+ *   · 完全自动授权 = policy.enabled 关掉 = 普通工具直接放行（ask 仍然问）；
+ *   · 按列表确认   = policy.enabled 打开 = 命中规则列表的工具先问用户（设置 → Agent → 审批规则）。
  *
  * 与规则列表页共用同一个 agent.savePolicy，所以这里一改、那边立刻就变。
  */
 const AUTH_MODES = [
   // 图标与配色（用户口径 2026-10-03）：
-  //   接受审核     = 手掌；**无色**（默认样式）—— "先停一下"是常态，不该用彩色喊出来；
+  //   按列表确认   = 手掌；**无色**（默认样式）—— "先停一下"是常态，不该用彩色喊出来；
   //   完全自动授权 = 盾牌 + 感叹号；**琥珀色**（图标与文字都染）—— 唯一需要用户留意的那个选项。
   // 与 ChatGPT 那份授权菜单的差别：那边"审核"带琥珀、"放行"带红；我们反过来，只给放行上色。
-  { value: 'ask', label: '接受审核', hint: '需要确认时先停下来问你。', icon: Hand, tone: 'plain' },
-  { value: 'auto', label: '完全自动授权', hint: '所有工具直接执行，不再逐次确认。', icon: ShieldAlert, tone: 'auto' },
+  { value: 'ask', label: '按列表确认', hint: '只拦清单里的工具；普通工具直接执行。', icon: Hand, tone: 'plain' },
+  { value: 'auto', label: '完全自动授权', hint: '普通工具直接执行；ask 仍然会弹卡。', icon: ShieldAlert, tone: 'auto' },
 ] as const
 const authMode = computed<'ask' | 'auto'>(() => (s.policy.enabled ? 'ask' : 'auto'))
 function setAuthMode(mode: 'ask' | 'auto'): void {
