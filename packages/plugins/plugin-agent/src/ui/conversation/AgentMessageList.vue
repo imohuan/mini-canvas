@@ -11,6 +11,7 @@ import AgentMarkdown from '../render/AgentMarkdown.vue'
 import ToolViewBody from '../render/ToolViewBody.vue'
 import AgentScrollArea from './AgentScrollArea.vue'
 import type { PagerGroup } from '../../model/branchNav.js'
+import type { ToolCard } from '../../model/sessionModel.js'
 // AI Elements 本地件（vendored shadcn-vue）：只取消息轮次容器与内容格。
 // 为什么走相对路径：这是插件专属组件，不进全局注册表（见 ui/ai-elements/README）。
 import { Message as AiMessage, MessageContent, MessageFooter } from '../ai-elements/message'
@@ -112,12 +113,12 @@ function isRenderUi(tool: { name: string }): boolean {
 }
 
 /** 折叠行只收普通工具：render_ui 的观察卡要直接摆在折叠块外面。 */
-function foldableTools<T extends { name: string }>(tools: T[]): T[] {
+function foldableTools(tools: ToolCard[]): ToolCard[] {
   return tools.filter((tool) => !isRenderUi(tool))
 }
 
 /** 这一组里所有需要直接展示的 HTML 观察卡。 */
-function uiCardTools<T extends { name: string }>(tools: T[]): T[] {
+function uiCardTools(tools: ToolCard[]): ToolCard[] {
   return tools.filter(isRenderUi)
 }
 
