@@ -5,7 +5,7 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
-import { Save } from 'lucide-vue-next'
+import { AudioLines, FileText, Image, Save, Video } from 'lucide-vue-next'
 import { useAgent } from '../../plugin/useAgent.js'
 import {
   defaultValuesOfAction,
@@ -21,9 +21,6 @@ import {
 } from '../../model/generationDefaults.js'
 
 const Button = useUiComponent('Button')
-const DropdownMenu = useUiComponent('DropdownMenu')
-const DropdownMenuTrigger = useUiComponent('DropdownMenuTrigger')
-const DropdownMenuContent = useUiComponent('DropdownMenuContent')
 const ToolParamGroup = useUiComponent('toolParamGroup')
 
 defineProps<{ open?: boolean }>()
@@ -40,18 +37,16 @@ const values = reactive<Record<GenerationKind, Record<string, unknown>>>({
   text: {},
 })
 const activeKind = ref<GenerationKind>('video')
-const pickerView = ref<'card' | 'split'>('split')
-const pickerOpen = ref(false)
 const query = ref('')
 const busy = ref(false)
 const saved = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | undefined
 
-const KINDS: Array<{ key: GenerationKind; label: string }> = [
-  { key: 'image', label: '图片' },
-  { key: 'video', label: '视频' },
-  { key: 'audio', label: '音频' },
-  { key: 'text', label: '文本' },
+const KINDS: Array<{ key: GenerationKind; label: string; icon: typeof Image }> = [
+  { key: 'image', label: '图片', icon: Image },
+  { key: 'video', label: '视频', icon: Video },
+  { key: 'audio', label: '音频', icon: AudioLines },
+  { key: 'text', label: '文本', icon: FileText },
 ]
 
 const choicesOf = (kind: GenerationKind) =>
@@ -81,7 +76,6 @@ const fieldsOf = computed(() => (currentAction.value ? actionToFields(currentAct
 
 function pickKind(kind: GenerationKind): void {
   activeKind.value = kind
-  pickerOpen.value = false
   query.value = ''
 }
 
@@ -159,38 +153,22 @@ onMounted(async () => {
     <div class="ac-defaults-tabs">
       <button v-for="kind in KINDS" :key="kind.key" type="button" class="ac-defaults-tab"
         :class="{ 'is-active': activeKind === kind.key }" @click="pickKind(kind.key)">
+        <span class="ac-defaults-tab-icon" aria-hidden="true">
+          <component :is="kind.icon" :size="12" />
+        </span>
         {{ kind.label }}
       </button>
     </div>
     <div class="ac-defaults-model">
-      <span class="ac-defaults-label">默认模型</span>
-      <DropdownMenu v-model:open="pickerOpen">
-        <DropdownMenuTrigger as-child>
-          <button type="button" class="ac-a2ui-model-trigger" :aria-expanded="pickerOpen">
-            <span>{{ currentAction?.title || '不设置默认模型' }}</span>
-            <span class="ac-a2ui-caret" aria-hidden="true">⌄</span>
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" side="bottom" class="ac-a2ui-picker p-0"
-          :collision-padding="20"
-          :style="{
-            width: pickerView === 'split' ? 'min(588px, calc(100vw - 40px))' : 'min(380px, calc(100vw - 40px))',
-            minWidth: pickerView === 'split' ? 'min(588px, calc(100vw - 40px))' : 'min(380px, calc(100vw - 40px))',
-            maxHeight: 'min(520px, calc(100dvh - 120px))',
-          }">
-          <ChoicePicker
-            :items="choiceItems"
-            :current-id="currentId"
-            :view="pickerView"
-            title="选择默认模型"
-            placeholder="搜索模型…"
-            rail-label="类型"
-            group-by="group"
-            @update:view="pickerView = $event"
-            @pick="(item) => { applyAction(activeKind, item.id.split('::')[1] ?? ''); pickerOpen = false }"
-          />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ChoicePicker
+        :items="choiceItems"
+        :current-id="currentId"
+        title="选择默认模型"
+        placeholder="搜索模型或类型…"
+        rail-label="类型"
+        group-by="group"
+        @pick="(item) => applyAction(activeKind, item.id.split('::')[1] ?? '')"
+      />
     </div>
     <ToolParamGroup
       v-if="fieldsOf.length"

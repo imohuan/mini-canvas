@@ -54,11 +54,13 @@ const modelChoices = computed(() =>
 )
 const previewValues = computed(() => {
   const out: Record<string, unknown> = {}
-  for (const field of previewSpec.value?.fields ?? []) {
+  const source = selectedPreviewSpec.value?.fields ?? previewSpec.value?.fields ?? []
+  for (const field of source) {
     if (field.default !== undefined) out[field.key] = field.default
   }
   return out
 })
+const selectedPreviewSpec = ref<A2UIToolSpec | null>(null)
 const canSave = computed(() =>
   Boolean(previewSpec.value) && previewReady.value && !previewError.value && !generating.value,
 )
@@ -119,6 +121,14 @@ function startEdit(spec: A2UIToolSpec): void {
 function closeEditor(): void {
   editing.value = false
   previewError.value = ''
+}
+
+function viewSpec(spec: A2UIToolSpec): void {
+  selectedPreviewSpec.value = spec
+}
+
+function closePreview(): void {
+  selectedPreviewSpec.value = null
 }
 
 function modelParts(): { provider?: string; modelId?: string } {
@@ -318,6 +328,19 @@ onMounted(async () => {
             <span class="ap-a2ui-builtin-note">字段来自生成动作清单，运行时动态渲染</span>
           </div>
         </div>
+        <div class="ap-a2ui-preview" v-if="selectedPreviewSpec">
+          <div class="ap-a2ui-preview-head">
+            <Badge variant="secondary">{{ selectedPreviewSpec.kind === 'html' ? 'HTML' : '组件' }}</Badge>
+            <span>{{ selectedPreviewSpec.toolName }}</span>
+            <span class="ac-tb-spacer"></span>
+            <Button variant="ghost" type="button" @click="closePreview">关闭</Button>
+          </div>
+          <ToolParamGroup v-if="selectedPreviewSpec.kind === 'component' && selectedPreviewSpec.fields?.length"
+            :params="selectedPreviewSpec.fields" :values="previewValues" id-prefix="a2ui-view" />
+          <p v-else-if="selectedPreviewSpec.kind === 'component'" class="ap-empty">schema 太复杂，运行时会显示 JSON 编辑器。</p>
+          <HtmlCardFrame v-else-if="selectedPreviewSpec.html" :key="selectedPreviewSpec.schemaHash + selectedPreviewSpec.html.length"
+            :html="selectedPreviewSpec.html" :title="selectedPreviewSpec.title || 'A2UI 预览'" />
+        </div>
         <div v-for="spec in s.a2uiTools" :key="spec.toolName" class="ap-a2ui-row">
           <div class="ap-a2ui-main">
             <div class="ap-a2ui-title">
@@ -328,6 +351,9 @@ onMounted(async () => {
             <div class="ap-a2ui-meta">{{ spec.toolName }}</div>
           </div>
           <div class="ap-a2ui-row-actions">
+            <Button variant="ghost" type="button" @click="viewSpec(spec)">
+              <Eye aria-hidden="true" /> 预览
+            </Button>
             <Button variant="outline" type="button" @click="startEdit(spec)">
               <Eye aria-hidden="true" /> 编辑
             </Button>
@@ -356,4 +382,5 @@ onMounted(async () => {
 .ap-a2ui-row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .ap-a2ui-builtin-note { font-size: 12px; color: var(--ui-ink-dim, #6b7280); }
 .ap-a2ui-preview-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--ui-ink-dim, #6b7280); }
+.ap-a2ui-preview { padding: 10px; border: 1px solid var(--ui-line-faint, #eef0f4); border-radius: 8px; background: var(--ui-panel-soft, #f8fafc); }
 </style>

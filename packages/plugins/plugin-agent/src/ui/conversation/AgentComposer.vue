@@ -8,7 +8,7 @@
 import { computed, inject } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import { ProseMirrorEditor } from '@plume-canvas/editor'
-import { X, Plus, Upload, Target, Minimize2, Search, Check, Layers, WandSparkles, Plug, RefreshCw, BellRing, GripVertical, CornerUpRight, Trash2, MoreHorizontal, Pencil, Play, Pause, ChevronDown, ArrowUp, Hand, ShieldAlert, Box, Sparkles, ListOrdered } from 'lucide-vue-next'
+import { X, Plus, Upload, Target, Minimize2, Search, Check, Layers, WandSparkles, SlidersHorizontal, Plug, RefreshCw, BellRing, GripVertical, CornerUpRight, Trash2, MoreHorizontal, Pencil, Play, Pause, ChevronDown, ArrowUp, Hand, ShieldAlert, Box, Sparkles, ListOrdered } from 'lucide-vue-next'
 import { VueDraggable } from 'vue-draggable-plus'
 import { ICON_SKILL, ICON_MCP } from '../shared/agentResources.js'
 import type { AgentConversationController } from './useAgentConversation'
@@ -387,7 +387,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
           <DropdownMenu :open="composerMenuOpen('defaults')" @update:open="(v: boolean) => setComposerMenuOpen('defaults', v)">
             <DropdownMenuTrigger as-child>
               <Button variant="ghost" size="icon-sm" :aria-expanded="defaultsOpen" aria-label="生成默认参数">
-                <WandSparkles :size="16" class="size-4" />
+                <SlidersHorizontal :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET"
