@@ -12,6 +12,7 @@ const TOOL_RATIO = readFileSync(new URL('../ToolRatioGrid.vue', import.meta.url)
 const TOOL_OPTION = readFileSync(new URL('../ToolOptionGrid.vue', import.meta.url), 'utf-8')
 const TOOL_SLIDER = readFileSync(new URL('../ToolParamSlider.vue', import.meta.url), 'utf-8')
 const TOOL_GROUP = readFileSync(new URL('../ToolParamGroup.vue', import.meta.url), 'utf-8')
+const TOOL_GROUP_PANEL = readFileSync(new URL('../ToolParamGroupPanel.vue', import.meta.url), 'utf-8')
 const COLOR_FIELD = readFileSync(new URL('../ColorField.vue', import.meta.url), 'utf-8')
 
 /** 切出某条规则块（取第一个匹配；不做正则转义，见注释里的理由） */
@@ -55,22 +56,22 @@ describe('参数面板 = 右键菜单那一档', () => {
   })
 
   it('块之间 12 间距 + 一条分割线（参考稿在比例网格与滑块之间就是 border-t）', () => {
-    expect(rule(TOOL_GROUP, '.tpg-menu--blocks')).toMatch(/gap:\s*12px/)
-    const divider = rule(TOOL_GROUP, '.tpg-menu--blocks .tpg-block + .tpg-block')
+    expect(rule(TOOL_GROUP_PANEL, '.tpg-menu--blocks')).toMatch(/gap:\s*12px/)
+    const divider = rule(TOOL_GROUP_PANEL, '.tpg-menu--blocks .tpg-block + .tpg-block')
     expect(divider).toMatch(/border-top:\s*1px solid/)
     expect(divider).toMatch(/padding-top:\s*12px/)
   })
 
   it('每个参数都竖排成块：块内 8 间距的纵向 flex（标题一行、控件一行）', () => {
-    const block = rule(TOOL_GROUP, '.tpg-menu--blocks .tpg-block')
+    const block = rule(TOOL_GROUP_PANEL, '.tpg-menu--blocks .tpg-block')
     expect(block).toMatch(/flex-direction:\s*column/)
     expect(block).toMatch(/gap:\s*8px/)
-    expect(TOOL_GROUP).not.toMatch(/\.tpg-row\b/)
-    expect(TOOL_GROUP).not.toMatch(/\.tpg-label\b/)
+    expect(TOOL_GROUP_PANEL).not.toMatch(/\.tpg-row\b/)
+    expect(TOOL_GROUP_PANEL).not.toMatch(/\.tpg-label\b/)
   })
 
   it('非预设件的标题与预设件自己的 h4 同档（12px / 700 / 20 行高）', () => {
-    const title = rule(TOOL_GROUP, '.tpg-menu--blocks .tpg-title')
+    const title = rule(TOOL_GROUP_PANEL, '.tpg-menu--blocks .tpg-title')
     expect(title).toMatch(/font-size:\s*12px/)
     expect(title).toMatch(/font-weight:\s*700/)
     expect(title).toMatch(/line-height:\s*20px/)

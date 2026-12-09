@@ -42,6 +42,7 @@ import { CanvasDocument } from './mcp/canvasDoc.js'
 import { CanvasDocumentPool } from './mcp/canvasDocPool.js'
 import { TOOL_LIST } from './mcp/server.js'
 import { ProviderRegistry } from './providers/registry.js'
+import { resolveGenerationDefaults } from './mcp/generationDefaults.js'
 import type { Provider } from './providers/types.js'
 import {
   loadProvidersFromSources,
@@ -1393,6 +1394,15 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
                 if (!skills) throw new Error('[agent] 技能服务尚未装配')
                 return skills.port.ensure(ref as never, o)
               },
+            }
+          : undefined,
+        // 生成默认参数：按当前 Agent 配置的图片/视频/音频/文本默认值。
+        // 用户没配 / Agent 关闭时返回空对象，后续仍按 AI + 节点已有值执行。
+        agentEnabled
+          ? async (actionId: string | undefined, kind?: 'image' | 'video' | 'audio' | 'text') => {
+              const defaults = await tryAgentServices()?.generationDefaults.get()
+              if (!defaults) return { values: {} }
+              return resolveGenerationDefaults(defaults, actionId, kind)
             }
           : undefined,
       ),

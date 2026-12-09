@@ -17,13 +17,22 @@ import {
   actionById,
   choiceItemsFromActions,
   defaultValuesOfAction,
+  loadCanvasNodeKind,
   loadGenerationActions,
+  loadGenerationDefaults,
   loadGenerationLabels,
   type GenerationActionView,
 } from '../../model/generationActions.js'
 import ChoicePicker from './ChoicePicker.vue'
 import HtmlCardFrame from '../render/HtmlCardFrame.vue'
 import { specMatchesSchema } from '../../model/a2ui.js'
+import {
+  emptyGenerationDefaults,
+  defaultActionFor,
+  valuesForAction,
+  type GenerationDefaults,
+  type GenerationKind,
+} from '../../model/generationDefaults.js'
 
 const props = defineProps<{ approval: ApprovalCard }>()
 const emit = defineEmits<{
@@ -85,10 +94,12 @@ const savedHtml = computed(() =>
 )
 
 const actions = ref<GenerationActionView[]>([])
+const generationDefaults = ref<GenerationDefaults>(emptyGenerationDefaults())
 const actionsLoaded = ref(false)
 const actionId = ref('')
 const prompt = ref('')
 const pickerOpen = ref(false)
+const pickerView = ref<'card' | 'split'>('split')
 const priceText = ref('')
 let priceTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -270,7 +281,12 @@ function pickAction(item: { id: string }): void {
   actionId.value = item.id
   pickerOpen.value = false
   const action = currentAction.value
-  values.value = action ? { ...defaultValuesOfAction(action) } : {}
+  values.value = action
+    ? {
+        ...defaultValuesOfAction(action),
+        ...valuesForAction(generationDefaults.value, action.nodeTypes?.[0] as GenerationKind | undefined, action.id),
+      }
+    : {}
 }
 
 function schedulePrice(): void {
@@ -313,9 +329,18 @@ watch(prompt, () => {
 
 onMounted(async () => {
   if (mode.value !== 'generation') return
-  actions.value = await loadGenerationActions()
+  const [list, defaults] = await Promise.all([loadGenerationActions(), loadGenerationDefaults()])
+  actions.value = list
+  generationDefaults.value = defaults
   actionsLoaded.value = true
   const args = parsed.value as Record<string, unknown>
+  const canvasId = typeof args.canvasId === 'string' && args.canvasId ? args.canvasId : 'default'
+  const nodeId = typeof args.nodeId === 'string' ? args.nodeId : ''
+  const kind = !actionId.value && nodeId ? await loadCanvasNodeKind(canvasId, nodeId) : undefined
+  if (!actionId.value) {
+    const fallback = defaultActionFor(defaults, kind)
+    if (fallback) actionId.value = fallback
+  }
   if (!actionId.value && actions.value.length === 1) actionId.value = actions.value[0]!.id
   const wanted = typeof args.values === 'object' && args.values && !Array.isArray(args.values)
     ? (args.values as Record<string, unknown>)
@@ -323,7 +348,11 @@ onMounted(async () => {
   const action = currentAction.value
   if (action) {
     const defaults = defaultValuesOfAction(action)
-    values.value = { ...defaults, ...valuesFromArgs(generationFields.value, { ...args, values: wanted }) }
+    values.value = {
+      ...defaults,
+      ...valuesForAction(generationDefaults.value, action.nodeTypes?.[0] as GenerationKind | undefined, action.id),
+      ...valuesFromArgs(generationFields.value, { ...args, values: wanted }),
+    }
   }
   schedulePrice()
 })
@@ -355,13 +384,25 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
               <span class="ac-a2ui-caret" aria-hidden="true">⌄</span>
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" side="bottom" class="ac-a2ui-picker p-0">
+          <DropdownMenuContent
+            align="start"
+            side="bottom"
+            class="ac-a2ui-picker p-0"
+            :collision-padding="20"
+            :style="{
+              width: pickerView === 'split' ? 'min(588px, calc(100vw - 40px))' : 'min(380px, calc(100vw - 40px))',
+              minWidth: pickerView === 'split' ? 'min(588px, calc(100vw - 40px))' : 'min(380px, calc(100vw - 40px))',
+              maxHeight: 'min(520px, calc(100dvh - 120px))',
+            }"
+          >
             <ChoicePicker
               :items="choiceItems"
               :current-id="actionId"
+              :view="pickerView"
               title="选择生成模型"
               placeholder="搜索模型…"
               rail-label="类型"
+              @update:view="pickerView = $event"
               @pick="pickAction"
             />
           </DropdownMenuContent>
@@ -388,6 +429,7 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
       :html="savedHtml"
       :title="saved?.title || 'A2UI 界面'"
       :values="values"
+      :params="fields as unknown as Array<Record<string, unknown>>"
       @ready="htmlReady = true"
       @set-values="onHtmlValues"
     />

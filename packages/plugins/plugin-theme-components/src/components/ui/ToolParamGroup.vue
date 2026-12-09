@@ -18,18 +18,16 @@
  */
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import type { ToolParamDef } from '@plume-canvas/kernel'
-import { Popover, PopoverContent, PopoverTrigger, ScrollArea, usePopupGroup } from '@plume-canvas/ui-kit'
+import { Popover, PopoverContent, PopoverTrigger } from '@plume-canvas/ui-kit'
 import ToolParamField from './ToolParamField.vue'
-import ToolParamHint from './ToolParamHint.vue'
-import { drawsOwnTitle, resolveInlineSoleSelect } from './paramKind'
+import ToolParamGroupPanel from './ToolParamGroupPanel.vue'
+import { resolveInlineSoleSelect } from './paramKind'
 
 /**
  * 参数面板里的下拉不该把面板关掉（用户 2026-11-18）。
  *
  * 插槽内容不属于外层 Popover 的子孙，provide 的链是断的，只能靠分组认亲。
  */
-usePopupGroup()
-
 const props = withDefaults(
   defineProps<{
     params?: ToolParamDef[]
@@ -64,16 +62,6 @@ const emit = defineEmits<{
  * 第一行标题、第二行控件，块间 12 间距 + 一条分割线。
  * 从前非预设件走「标签 + 控件」横排，与预设件的竖排块并排出现两种观感，用户要求统一。
  */
-/** 控件自己画标题的（比例网格 / 按钮网格），外层不再补标题 */
-const isPreset = (p: ToolParamDef): boolean => drawsOwnTitle(p)
-/**
- * 全部参数（**按声明顺序**渲染）。
- *
- * 从前这里分成 presetParams / rowParams 两批、先渲染预设块再渲染横排行 —— 混合面板里
- * 参数的先后会被打乱（声明在中间的那个下拉会被排到最后）。现在统一成一种块，就按声明顺序走。
- */
-const blocks = computed(() => props.params ?? [])
-
 /**
  * 铺到外面的那一个下拉（命中时不再套面板）。
  *
@@ -291,7 +279,7 @@ onBeforeUnmount(() => {
       :side-offset="4"
       :collision-padding="12"
       data-tpg-build="v3"
-      class="tpg-popover tpg-menu-body tpg-menu-body--blocks"
+      class="tpg-popover"
       @interact-outside="onOutside"
       @pointer-down-outside="onOutside"
       @focus-outside="onOutside"
@@ -301,32 +289,13 @@ onBeforeUnmount(() => {
         父容器右 padding 收窄到 4px、内层再补 12px，左右视觉留白仍一致，
         滚动条不再浮在内容中间。
       -->
-      <ScrollArea type="always" class="tpg-scroll">
-        <div class="tpg-menu tpg-menu--blocks">
-        <!--
-          统一版式：一个参数 = 一整块（第一行标题、第二行控件），按声明顺序排。
-          预设件（比例网格 / 按钮网格 / 滑块）自己就画标题，所以这里只在**非预设件**
-          前面补一行标题 —— 从前非预设件走横排「标签 + 控件」，与预设件的竖排块两种观感并存，
-          用户要求统一成竖排这一种。
-        -->
-        <div v-for="p in blocks" :key="p.key" class="tpg-block">
-          <div v-if="!isPreset(p)" class="tpg-head">
-            <h4 class="tpg-title">{{ p.label || p.key }}</h4>
-            <!-- 参数说明（用户 2026-11-09）：标题下面一行灰字，与各预设件的排版一致 -->
-            <ToolParamHint :text="p.description" />
-          </div>
-          <ToolParamField
-            :param="p"
-            :model-value="(values?.[p.key] as string | number | boolean) ?? ''"
-            :disabled="disabled"
-            :id-prefix="idPrefix + '-b'"
-            hide-hint
-            @update:model-value="(v: string | number | boolean) => emit('change', p.key, v)"
-          />
-        </div>
-          <div v-if="blocks.length === 0" class="tpg-empty">该动作没有额外参数</div>
-        </div>
-      </ScrollArea>
+      <ToolParamGroupPanel
+        :params="params"
+        :values="values"
+        :disabled="disabled"
+        :id-prefix="idPrefix"
+        @change="(key: string, value: string | number | boolean) => emit('change', key, value)"
+      />
     </PopoverContent>
   </Popover>
 </template>
@@ -503,88 +472,5 @@ onBeforeUnmount(() => {
   border-radius: var(--plume-radius, 16px);
   background: var(--ui-overlay-solid, #fff);
   overflow: hidden;
-}
-/* ScrollArea 本体：撑满面板可用高度，滚动条贴到最右 */
-.tpg-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-/*
- * 高度上限必须写在**视口**上（ScrollArea 真正滚动的是 viewport）。
- *
- * 只给面板 max-height 时，viewport 是 size-full（height:100%），
- * 父级高度又由内容决定 —— 实测 viewport 撑到 443，被面板 420 裁掉，反而不出滚动条。
- * 这里直接给 viewport 上限，内容超出即滚。
- */
-.tpg-scroll [data-slot='scroll-area-viewport'] {
-  max-height: calc(min(420px, 60vh) - 32px);
-}
-/*
- * 内层内容补回视觉留白：外层右 4 是滚动条通道、左 12 是给聚焦环的让位，
- * 内容再补左 4 / 右 12，四周合计仍是 16px。
- *
- * 注意不能写「viewport 的直接子级」选择器：reka 会在视口里再包一层 div，
- * 那条规则永远不命中（实测内层一直是 0 padding，内容贴着滚动条）。
- * 直接给 .tpg-menu 自己加内边距才生效。
- */
-.tpg-scroll .tpg-menu {
-  box-sizing: border-box;
-  /* 宽度跟随滚动视口（不按内容撑），padding 才能真的把内容从滚动条上推开 */
-  width: 100%;
-  max-width: 100%;
-  padding-left: 4px;
-  padding-right: 12px;
-  padding-bottom: 4px;
-}
-/* 参数面板里的滑块走**黑白**（用户口径 2026-10-12：这里不用主题色，与右键菜单同口径）：
-   填充与圆球改用主按钮那档深墨，白底黑轨一眼能看出进度，不再是一条青色的条。 */
-.tpg-menu-body {
-  --ps-accent: var(--ui-primary-bg, #1f2937);
-  --ps-accent-hover: var(--ui-primary-bg-hover, #111827);
-}
-.tpg-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 260px;
-  /* 滚动交给外层 ScrollArea（用户 2026-11-08：统一用 shadcn 滚动） */
-  min-height: 0;
-}
-/* 块间 gap 12 + 块间分割线（参考稿在「比例网格」与「滑块」之间就是一条 border-t） */
-.tpg-menu--blocks {
-  gap: 12px;
-  min-width: 0;
-}
-.tpg-menu--blocks .tpg-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-/* 预设块之间一条分割线（参考稿在「比例网格」与「参数滑块」之间就是一条 border-t） */
-.tpg-menu--blocks .tpg-block + .tpg-block {
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-line, #e2e5ea);
-}
-/* 非预设件（普通下拉 / 开关 / 输入）的标题：与各预设件自己的 h4 逐条对齐
-   （12px / 700 / 深墨 / 20 行高），这样两类块并排时标题看起来是同一档。 */
-.tpg-menu--blocks .tpg-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.tpg-menu--blocks .tpg-title {
-  margin: 0;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  color: var(--ui-ink, #18202b);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 20px;
-}
-.tpg-menu .tpg-empty {
-  padding: 6px 4px;
-  color: var(--ui-ink-mute, #8c95a3);
-  font-size: 12px;
 }
 </style>

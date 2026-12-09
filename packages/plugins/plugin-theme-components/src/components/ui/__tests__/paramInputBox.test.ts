@@ -18,18 +18,19 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const group = readFileSync(resolve(__dirname, '../ToolParamGroup.vue'), 'utf8')
+const panel = readFileSync(resolve(__dirname, '../ToolParamGroupPanel.vue'), 'utf8')
 
-function blockOf(selector: string): string {
-  const at = group.indexOf(selector)
+function blockOf(source: string, selector: string): string {
+  const at = source.indexOf(selector)
   if (at < 0) return ''
-  const open = group.indexOf('{', at)
-  const close = group.indexOf('}', open)
-  return open < 0 || close < 0 ? '' : group.slice(open + 1, close)
+  const open = source.indexOf('{', at)
+  const close = source.indexOf('}', open)
+  return open < 0 || close < 0 ? '' : source.slice(open + 1, close)
 }
 
 describe('滚动视口要给聚焦环留位置', () => {
   it('外层左侧留白是 12（不是 16），让出 4px 给裁剪边界', () => {
-    const block = blockOf('.tpg-popover {')
+    const block = blockOf(group, '.tpg-popover {')
     const pad = /padding:\s*([^;]+);/.exec(block)?.[1]?.trim() ?? ''
     expect(pad, '找不到 .tpg-popover 的 padding').not.toBe('')
     const parts = pad.split(/\s+/).filter(Boolean)
@@ -39,7 +40,7 @@ describe('滚动视口要给聚焦环留位置', () => {
   })
 
   it('内容层补回那 4px，左右合计仍是 16', () => {
-    const block = blockOf('.tpg-scroll .tpg-menu {')
+    const block = blockOf(panel, '.tpg-scroll .tpg-menu {')
     expect(block, '找不到 .tpg-scroll .tpg-menu 规则').not.toBe('')
     expect(block).toMatch(/padding-left:\s*4px/)
     expect(block).toMatch(/padding-right:\s*12px/)

@@ -81,6 +81,8 @@ const props = withDefaults(
     showAll?: boolean
     /** 空态说明 */
     emptyText?: string
+    /** 受控视图；不传时组件自己记忆 */
+    view?: 'card' | 'split'
   }>(),
   {
     currentId: '',
@@ -117,14 +119,16 @@ const DropdownMenuItem = useUiComponent('DropdownMenuItem')
 const DropdownMenuLabel = useUiComponent('DropdownMenuLabel')
 
 const query = ref('')
-const view = ref<'card' | 'split'>('card')
+const innerView = ref<'card' | 'split'>('card')
+const view = computed(() => props.view ?? innerView.value)
 const platform = ref('all')
 
 /** 只认 card / split；其它值（键盘切换偶尔传来奇数）保持原样，避免页签与界面错位 */
 function setView(value: string | number): void {
-  if (value === 'split' && view.value !== 'split') view.value = 'split'
-  else if (value === 'card' && view.value !== 'card') view.value = 'card'
-  emit('update:view', view.value)
+  if (value !== 'split' && value !== 'card') return
+  const next = value as 'card' | 'split'
+  if (innerView.value !== next) innerView.value = next
+  emit('update:view', next)
 }
 
 function platformOf(item: ChoiceItem): string {

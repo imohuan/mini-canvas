@@ -3,6 +3,7 @@ import {
   actionById,
   choiceItemsFromActions,
   defaultValuesOfAction,
+  loadCanvasNodeKind,
   type GenerationActionView,
 } from '../model/generationActions.js'
 
@@ -53,5 +54,13 @@ describe('生成动作', () => {
   it('按 id 找动作，并取默认参数', () => {
     expect(actionById(ACTIONS, 'img-a')?.title).toBe('Seedream 4.5')
     expect(defaultValuesOfAction(ACTIONS[0]!)).toEqual({ ratio: '1:1', count: 1 })
+  })
+
+  it('从画布节点读取类型，给默认模型兜底', async () => {
+    const fetchImpl = (async () => ({
+      ok: true,
+      json: async () => ({ nodes: [{ id: 'n1', type: 'audio' }], edges: [] }),
+    })) as unknown as typeof fetch
+    await expect(loadCanvasNodeKind('c1', 'n1', '', fetchImpl)).resolves.toBe('audio')
   })
 })

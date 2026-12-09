@@ -22,6 +22,7 @@ import { setVendorPluginsDir } from './vendorPlugins.js'
 import { createSkillsHost, type SkillsHost } from '../skills/host.js'
 import type { ApprovalPolicy } from './approval.js'
 import { A2UIStore } from './a2uiStore.js'
+import { GenerationDefaultsStore } from './generationDefaultsStore.js'
 
 export interface AgentServices {
   config: AgentConfigService
@@ -34,6 +35,8 @@ export interface AgentServices {
   goal: GoalRuntime
   /** A2UI 工具规格（按当前 Agent 配置） */
   a2ui: A2UIStore
+  /** 生成默认参数（按当前 Agent 配置） */
+  generationDefaults: GenerationDefaultsStore
   /** 单轮对话按需加载 SDK 的入口（懒加载，没配模型时启动照常成功） */
   loadSdk: () => Promise<typeof import('@prismshadow/penguin-core')>
   /** 停：回收运行时与事件通道（宿主 stop 调） */
@@ -73,6 +76,7 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   if (ports.vendorPluginsDir) setVendorPluginsDir(ports.vendorPluginsDir)
   const config = new AgentConfigService(dataDir, { kv: ports.kv, skillSources: ports.skillSources })
   const a2ui = new A2UIStore(ports.kv, () => config.getAgentId())
+  const generationDefaults = new GenerationDefaultsStore(ports.kv, () => config.getAgentId())
   /**
    * 技能库归 Agent 插件自己。
    *
@@ -291,6 +295,7 @@ export async function assembleAgentServices(opts: AssembleAgentOptions): Promise
   return {
     config,
     a2ui,
+    generationDefaults,
     skills,
     sessions,
     hub,

@@ -516,6 +516,19 @@ export class AgentApi {
     return this.json('/api/agent/a2ui/generate', { method: 'POST', body: JSON.stringify(body) })
   }
 
+  generationDefaults(): Promise<{ defaults?: import('../model/generationDefaults.js').GenerationDefaults }> {
+    return this.json('/api/agent/generation-defaults')
+  }
+
+  saveGenerationDefaults(
+    defaults: import('../model/generationDefaults.js').GenerationDefaults,
+  ): Promise<{ defaults?: import('../model/generationDefaults.js').GenerationDefaults }> {
+    return this.json('/api/agent/generation-defaults', {
+      method: 'PUT',
+      body: JSON.stringify(defaults),
+    })
+  }
+
   async listSessions(canvasId: string): Promise<SessionMetaView[]> {
     const r = await this.json<{ sessions: SessionMetaView[] }>(this.sessionsPath(canvasId))
     return r.sessions ?? []

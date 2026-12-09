@@ -15,3 +15,8 @@ declare module '*.vue' {
  * 与被检查的业务代码无关。css 导入只产生副作用、没有值，声明成空模块即可。
  */
 declare module '*.css' {}
+
+declare module 'virtual:a2ui-runtime' {
+  const code: string
+  export default code
+}

@@ -1,8 +1,8 @@
 # 65 · 审批工具列表与通用ask工具
 
-- 状态：已完成（默认参数与 Vue runtime bundle 留到下一版）
+- 状态：已完成
 - 负责人：未领取
-- 完成时间：—
+- 完成时间：2026-12-09
 
 ## 你的原话
 
@@ -618,7 +618,11 @@ A2UI 标签里的“生成”只有两种：
 
 ## 执行记录
 
-- 改动文件：审批规则 / ask / render_ui / A2UI 工具存储与设置页 / HTML 审批卡 / generation_create 确认卡 / 测试场景。
-- 验证命令与结果：plugin-agent 119 文件 / 877 条测试全过；plugin-agent、apps/server typecheck 全过；真实 Chrome 验证 ask、普通工具 schema 卡、生成卡、A2UI 设置页保存，以及保存的 HTML A2UI 改值后执行。
+- 改动文件：审批规则 / ask / render_ui / A2UI 工具存储与设置页 / HTML 审批卡 / generation_create 确认卡 / 测试场景 / 生成默认参数 / iframe Vue runtime / 宿主参数浮层。
+- 生成默认参数：图片 / 视频 / 音频 / 文本各自保存默认模型和参数；`generation_create` 合并顺序为 provider 默认 < 用户默认 < 节点已存 < AI 明确给；`actionId` 可省略并按目标节点类型取默认模型。
+- iframe 组件：HTML 内可用 `<plume-tool-param-group>`；参数面板由主界面按 iframe 按钮位置弹出，不被卡片宽度裁剪，改值后回写 iframe 和审批 values。
+- 模型下拉：生成审批卡的模型选择器默认分栏、宽 588px；卡片模式 380px；不再按触发器宽度收缩。
+- 验证命令与结果：plugin-agent 121 个测试文件 / 887 条全过；plugin-theme-components 45 文件 / 279 条全过；plugin-bottom-bar 71 文件 / 555 条全过；apps/server 相关审批与默认参数测试全过；plugin-agent、plugin-theme-components、apps/server、apps/web typecheck 全过。
+- 真实 Chrome：验证生成默认保存与审批卡预填；HTML iframe 内 Vue 参数组件渲染、外网图片、宿主浮层改值回写、Esc 关闭；模型下拉宽度 588px。
 - 完成时间：2026-12-09
-- 代码提交（可选）：`a45db9c4`、`05b1615f`
+- 代码提交（可选）：`a45db9c4`、`05b1615f`，以及本轮最终提交

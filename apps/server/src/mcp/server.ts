@@ -313,6 +313,14 @@ export function createCanvasMcpServer(
       opts?: { link?: boolean; agentId?: string },
     ): Promise<{ key: string; state: string; dir?: string; error?: string; linkedToAgent?: boolean }>
   },
+  /**
+   * 生成默认参数：按动作和节点类型取用户保存的默认 values。
+   * 合并顺序由调用方保证为 用户默认 < 节点已存 < AI 明确给。
+   */
+  generationDefaults?: (
+    actionId: string | undefined,
+    kind?: 'image' | 'video' | 'audio' | 'text',
+  ) => Promise<{ actionId?: string; values: Record<string, unknown> }>,
 ): McpServer {
   const server = new McpServer({ name: 'plume-canvas', version: '0.0.0' })
   const toText = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] })
@@ -1044,11 +1052,16 @@ export function createCanvasMcpServer(
       async (args) => {
         const action = registry.getAction(args.actionId)
         if (!action) return toText({ ok: false, error: '未找到动作 ' + args.actionId })
+        const kind = action.nodeTypes?.[0]
+        const defaults: { actionId?: string; values: Record<string, unknown> } = generationDefaults
+          ? await generationDefaults(args.actionId, kind).catch(() => ({ values: {} }))
+          : { values: {} }
+        const values = { ...(defaults.values ?? {}), ...(args.values ?? {}) }
         const row = computeActionLabels(args.actionId, action, actionTextInputOf({
           actionId: args.actionId,
-          values: args.values,
-          labels: paramLabelsOf(action, args.values),
-          summary: paramSummaryOf(action, args.values),
+          values,
+          labels: paramLabelsOf(action, values),
+          summary: paramSummaryOf(action, values),
           ...(args.promptText ? { promptText: args.promptText } : {}),
           resources: args.resources ?? {},
         }))
@@ -1072,7 +1085,10 @@ export function createCanvasMcpServer(
         '**参考图**：把参考图节点用 canvas_batch_edges 连到目标节点（source=参考图节点, target=目标节点），' +
         '后台会自动把入边上的图片/视频当作参考图；也可以用 referenceNodeIds 显式补充',
       {
-        actionId: z.string().describe('动作 id，从 generation_actions 里挑'),
+        actionId: z
+          .string()
+          .optional()
+          .describe('动作 id，从 generation_actions 里挑；省略 = 使用该节点类型配置的默认模型'),
         nodeId: z.string().describe('结果写回哪个节点（节点必须已存在）'),
         prompt: z.string().optional().describe('提示词'),
         values: z.record(z.unknown()).optional().describe('动作参数（键 = 参数 key）'),
@@ -1084,6 +1100,8 @@ export function createCanvasMcpServer(
       },
       async (args) => {
         const canvasId = args.canvasId ?? DEFAULT_CANVAS_ID
+        let storedValues: Record<string, unknown> = {}
+        let nodeType: string | undefined
         // 参考图来自画布上的**入边**（与底栏「连进来就算素材」同一套语义）：
         // target=本节点 的边，其 source 节点若有图片/视频/音频，就当参考素材交给 provider。
         // 这条不能少 —— provider 的参考图只认 input.resources，MCP 不收集的话参考图根本没传过去。
@@ -1094,16 +1112,54 @@ export function createCanvasMcpServer(
           if (!('error' in picked)) {
             targetDoc = picked.doc
             const snap = await picked.doc.read()
+            const target = snap.nodes.find((node) => node.id === args.nodeId)
+            nodeType = typeof target?.type === 'string' ? target.type : undefined
+            const barValues = target?.data?.barValues
+            if (barValues && typeof barValues === 'object' && !Array.isArray(barValues)) {
+              const rest = { ...(barValues as Record<string, unknown>) }
+              delete rest.actionId
+              storedValues = rest
+            }
             resources.push(...collectReferenceResources(snap.nodes, snap.edges, args.nodeId, args.referenceNodeIds ?? [], canvasId ?? ''))
           }
         } catch {
           /* 收集参考图失败不该挡下单：缺参考图仍可生成，只是少了参考 */
         }
+        const nodeKind =
+          nodeType === 'image' || nodeType === 'video' || nodeType === 'audio' || nodeType === 'text'
+            ? nodeType
+            : undefined
+        const defaults: { actionId?: string; values: Record<string, unknown> } = generationDefaults
+          ? await generationDefaults(args.actionId, nodeKind).catch(() => ({ values: {} }))
+          : { values: {} }
+        const actionId = args.actionId || defaults.actionId
+        if (!actionId) {
+          return toText({
+            ok: false,
+            error: args.actionId
+              ? '未找到动作 ' + args.actionId
+              : '没有指定 actionId，也没有为这个节点类型配置默认模型',
+          })
+        }
+        const action = registry.getAction(actionId)
+        if (!action) return toText({ ok: false, error: '未找到动作 ' + actionId })
+        const kind = nodeKind ?? action.nodeTypes?.[0]
+        const resolved: { actionId?: string; values: Record<string, unknown> } =
+          kind === nodeKind
+            ? defaults
+            : generationDefaults
+              ? await generationDefaults(actionId, kind).catch(() => ({ values: {} }))
+              : { values: {} }
+        const mergedValues = {
+          ...(resolved.values ?? {}),
+          ...storedValues,
+          ...(args.values ?? {}),
+        }
         // 把**提示词与参数写进目标节点**（用户口径：点开节点就能看到这次用的提示词）。
         // 与底栏同一套字段：参数落 `data.barValues`、提示词落 `data.barPrompt` ——
         // 底栏重挂载后会从这两个字段恢复，用户点开节点看到的就是 AI 这次用的内容。
         try {
-          const data: Record<string, unknown> = { barValues: { ...(args.values ?? {}), actionId: args.actionId } }
+          const data: Record<string, unknown> = { barValues: { ...mergedValues, actionId } }
           if (args.prompt !== undefined) data.barPrompt = args.prompt
           await targetDoc?.batchNodes({ update: [{ id: args.nodeId, data }] })
         } catch {
@@ -1112,9 +1168,9 @@ export function createCanvasMcpServer(
         const job = await tasks.createJob({
           canvasId,
           nodeId: args.nodeId,
-          actionId: args.actionId,
+          actionId,
           ...(args.prompt !== undefined ? { prompts: [{ type: 'prompt' as const, value: args.prompt }] } : {}),
-          ...(args.values ? { values: args.values } : {}),
+          ...(Object.keys(mergedValues).length ? { values: mergedValues } : {}),
           ...(resources.length ? { resources } : {}),
         })
         if ('error' in job) return toText({ ok: false, error: job.error })

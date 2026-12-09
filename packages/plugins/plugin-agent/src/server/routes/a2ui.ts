@@ -9,6 +9,7 @@ import type { A2UIStore } from '../agent/a2uiStore.js'
 import { buildComponentSpec, normalizeA2UIToolSpec, schemaHash, type A2UIToolSpec } from '../../model/a2ui.js'
 import { createSdkChatRunner } from '../agent/chatSdk.js'
 import { safeJson } from './agent.js'
+import type { GenerationDefaultsStore } from '../agent/generationDefaultsStore.js'
 
 type LoadSdk = () => Promise<typeof import('@prismshadow/penguin-core')>
 
@@ -44,6 +45,7 @@ export function a2uiRoutes(
   store: A2UIStore,
   config: AgentConfigService,
   loadSdk?: LoadSdk,
+  generationDefaults?: GenerationDefaultsStore,
 ): Hono {
   const app = new Hono()
 
@@ -115,6 +117,18 @@ export function a2uiRoutes(
     }
     return c.json({ ok: true, spec })
   })
+
+  if (generationDefaults) {
+    app.get('/api/agent/generation-defaults', async (c) => {
+      return c.json({ ok: true, defaults: await generationDefaults.get() })
+    })
+    app.put('/api/agent/generation-defaults', async (c) => {
+      const body = await safeJson(c)
+      if (!body) return c.json({ ok: false, error: 'body 不是合法 JSON' }, 400)
+      const defaults = await generationDefaults.save(body)
+      return c.json({ ok: true, defaults })
+    })
+  }
 
   return app
 }

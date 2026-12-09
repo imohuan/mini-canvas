@@ -60,6 +60,18 @@ api.resize(document.body.scrollHeight)
 
 HTML 可以加载外网图片和第三方脚本。iframe 不给 `allow-same-origin`，所以拿不到宿主 DOM、cookie、localStorage；不要把密钥、账号密码这类敏感信息放进 HTML。
 
+### 在 HTML 里复用参数组件
+
+HTML 里可以直接写：
+
+```html
+<plume-tool-param-group></plume-tool-param-group>
+```
+
+组件会自动读取审批卡传进来的参数和值。点它会由**主页面**弹出参数面板，不放在 iframe 里面，所以不会被卡片宽度裁剪。用户选择完以后，值会沿 `setValues` 自动回写。
+
+runtime bundle 已经内联进卡片，不需要额外加载脚本；Vue 参数组件、Tailwind 样式都在 iframe 里可用。
+
 ## render_ui 观察卡
 
 `render_ui` 是普通工具调用，不会弹确认、也不会卡住 Agent：
@@ -73,8 +85,25 @@ HTML 可以加载外网图片和第三方脚本。iframe 不给 `allow-same-orig
 
 它适合展示图表、图片集合、摘要卡。卡片默认展开，也可以手动折叠。
 
+## 生成默认参数
+
+打开「设置 → 智能助手 → 生成默认」，可以给图片 / 视频 / 音频 / 文本分别保存：
+
+- 默认模型；
+- 这个模型的常用参数。
+
+运行时按下面的顺序合并：
+
+```
+provider 字段默认 < 用户默认 < 节点已存参数 < AI 明确给的值
+```
+
+类型默认参数只属于它绑定的那个模型。AI 换了另一个模型时，不会把旧模型的参数串过去。
+
+`generation_create` 的 `actionId` 可以省略；省略时后台会按目标节点类型找默认模型。审批卡也会读取目标节点类型并预填默认模型。
+
 ## 当前限制
 
-- HTML 里可以直接写外部地址和第三方 UI，但暂时没有内置的 Vue 参数组件 runtime bundle；
-- 生成默认参数（按图片 / 视频 / 音频 / 文本记住常用模型与参数）留到下一版；
-- `ask` 和 `render_ui` 都只接受 HTML / 组件参数，不接受宿主任意脚本。
+- iframe 内的 Vue 参数组件只提供宿主参数面板和值回写，不在 iframe 里自己弹下拉；
+- `ask` 和 `render_ui` 都只接受 HTML / 组件参数，不接受宿主任意脚本；
+- HTML 页面仍然拿不到宿主 DOM、cookie、localStorage。

@@ -11,3 +11,8 @@ declare module '*.png' {
   const src: string
   export default src
 }
+
+declare module 'virtual:a2ui-runtime' {
+  const code: string
+  export default code
+}

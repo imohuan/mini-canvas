@@ -24,6 +24,7 @@ import type { AgentProfilePort } from '../agent/profiles.js'
 import type { SkillsHost } from '../skills/host.js'
 import type { A2UIStore } from '../agent/a2uiStore.js'
 import { a2uiRoutes } from './a2ui.js'
+import type { GenerationDefaultsStore } from '../agent/generationDefaultsStore.js'
 
 /**
  * 本插件用到的后台能力段形状：`ctx.routes.adopt(app)`。
@@ -53,6 +54,7 @@ export const AGENT_SERVICES = {
   queue: 'agentQueue',
   goal: 'agentGoal',
   a2ui: 'agentA2UI',
+  generationDefaults: 'agentGenerationDefaults',
   loadSdk: 'agentLoadSdk',
   profiles: 'agentProfiles',
   canvasChange: 'agentCanvasAgentChange',
@@ -78,7 +80,13 @@ export const agentSkillsPlugin: PluginModule = {
 /** 配置 / 模型 / 技能 / MCP / 提示词（GET/PUT /api/agent/*）+ 图标清单。 */
 export const agentConfigPlugin: PluginModule = {
   name: 'agent-routes',
-  inject: [AGENT_SERVICES.config, AGENT_SERVICES.runtime, AGENT_SERVICES.a2ui, AGENT_SERVICES.loadSdk],
+  inject: [
+    AGENT_SERVICES.config,
+    AGENT_SERVICES.runtime,
+    AGENT_SERVICES.a2ui,
+    AGENT_SERVICES.generationDefaults,
+    AGENT_SERVICES.loadSdk,
+  ],
   apply(ctx) {
     const config = need<AgentConfigService>(ctx, AGENT_SERVICES.config)
     routesOf(ctx).adopt(
@@ -94,6 +102,7 @@ export const agentConfigPlugin: PluginModule = {
         need<A2UIStore>(ctx, AGENT_SERVICES.a2ui),
         config,
         ctx.tryGet<() => Promise<typeof import('@prismshadow/penguin-core')>>(AGENT_SERVICES.loadSdk),
+        need<GenerationDefaultsStore>(ctx, AGENT_SERVICES.generationDefaults),
       ),
     )
   },

@@ -119,7 +119,10 @@ describe('Agent 后台：路由 adoption', () => {
     const ctx = {
       routes: { adopt: (app: unknown) => adopted.push(app) },
       tryGet: (name: string) =>
-        name === AGENT_SERVICES.config || name === AGENT_SERVICES.runtime || name === AGENT_SERVICES.a2ui
+        name === AGENT_SERVICES.config ||
+        name === AGENT_SERVICES.runtime ||
+        name === AGENT_SERVICES.a2ui ||
+        name === AGENT_SERVICES.generationDefaults
           ? {}
           : undefined,
     }

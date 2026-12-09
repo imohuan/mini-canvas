@@ -34,6 +34,7 @@ import {
 } from "./components/ui"
 import MediaViewer from "./components/ui/MediaViewer.vue"
 import ToolParamGroup from "./components/ui/ToolParamGroup.vue"
+import ToolParamGroupPanel from "./components/ui/ToolParamGroupPanel.vue"
 import ToolOptionGrid from "./components/ui/ToolOptionGrid.vue"
 import ToolRatioGrid from "./components/ui/ToolRatioGrid.vue"
 import ToolParamSlider from "./components/ui/ToolParamSlider.vue"
@@ -87,6 +88,7 @@ export function publishStaticUiCatalog(): void {
     slotDebugOverlay: SlotDebugOverlay,
     uiKitDebugOverlay: UiKitDebugOverlay,
     mediaViewer: MediaViewer,
+    toolParamGroupPanel: ToolParamGroupPanel,
   })
 }
 
@@ -173,6 +175,7 @@ export function apply(ctx: PluginScope, config?: ThemeComponentsConfig) {
   ui.add("toolParamField", ToolParamField, { id: "default" })
   ui.add("toolParamHint", ToolParamHint, { id: "default" })
   ui.add("toolParamGroup", ToolParamGroup, { id: "default" })
+  ui.add("toolParamGroupPanel", ToolParamGroupPanel, { id: "default" })
   ui.add("toolParamGrid", ToolOptionGrid, { id: "default" })
   ui.add("toolParamRatio", ToolRatioGrid, { id: "default" })
   ui.add("toolParamSlider", ToolParamSlider, { id: "default" })

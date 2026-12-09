@@ -5,6 +5,7 @@ import { catalogPlugin } from './catalogPlugin.mjs'
 import { sseProxyPlugin } from './sseProxyPlugin.mjs'
 import { fileURLToPath } from 'node:url'
 import { uiKitDebugLocPlugin } from '@plume-canvas/ui-kit/vite-plugin-debug-loc'
+import { a2uiRuntimePlugin } from '../../packages/plugins/plugin-agent/vite.a2ui.js'
 
 // @plume-canvas/web —— 画布展示应用：`pnpm dev` 打开根目录 index.html，
 // 用 CanvasHost + 各插件渲染真实画布（本包是"用来显示画布"的应用，index.html 在包根、代码在 src/）。
@@ -12,6 +13,7 @@ export default defineConfig({
   plugins: [
     vue(),
     tailwindcss(),
+    a2uiRuntimePlugin(),
     // 开发期在本 dev server 就地提供插件清单与产物（/plugin-catalog.json + /plugins/**），
     // 这样单开 ui dev 也能用插件管理；生产形态由 cloud-server 提供同两条路由。
     catalogPlugin({ pluginsDir: '../../packages/plugins' }),

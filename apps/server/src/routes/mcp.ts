@@ -63,6 +63,8 @@ export function mcpRoutes(
   providerView?: () => Promise<ProviderReadonlyView[]> | ProviderReadonlyView[],
   /** 技能库（skill_status / skill_ensure 用；缺省 = 不注册这两个工具） */
   skills?: Parameters<typeof createCanvasMcpServer>[9],
+  /** 生成默认参数（缺省 = 只用 AI / 节点里已有的值） */
+  generationDefaults?: Parameters<typeof createCanvasMcpServer>[10],
 ): Hono {
   const app = new Hono()
   app.all('/mcp', async (c) => {
@@ -79,6 +81,7 @@ export function mcpRoutes(
       agentFilesDir,
       providerView,
       requestSkills,
+      generationDefaults,
     )
     await server.connect(transport)
     const response = await transport.handleRequest(c.req.raw)

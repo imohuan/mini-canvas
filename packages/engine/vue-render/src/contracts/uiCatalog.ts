@@ -32,6 +32,7 @@ export const UI_NAMES = [
   'slider',
   'toolParamField',
   'toolParamGroup',
+  'toolParamGroupPanel',
   'toolParamGrid',
   'toolParamRatio',
   'toolParamSlider',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { a2uiRoutes } from '../server/routes/a2ui.js'
 import { A2UIStore } from '../server/agent/a2uiStore.js'
 import type { AgentKvPort } from '../server/ports.js'
+import { GenerationDefaultsStore } from '../server/agent/generationDefaultsStore.js'
 
 function fakeKv(): AgentKvPort {
   const data = new Map<string, unknown>()
@@ -63,5 +64,24 @@ describe('A2UI 路由', () => {
     })
     expect(res.status).toBe(503)
     expect(await store.list()).toEqual([])
+  })
+
+  it('生成默认参数可读可写', async () => {
+    const store = new A2UIStore(fakeKv(), () => 'canvas-agent')
+    const defaults = new GenerationDefaultsStore(fakeKv(), () => 'canvas-agent')
+    const app = a2uiRoutes(store, {} as never, undefined, defaults)
+    const body = {
+      version: 1,
+      byType: { image: { actionId: 'img', values: { ratio: '16:9' } } },
+      byAction: {},
+    }
+    const put = await app.request('http://localhost/api/agent/generation-defaults', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    expect(((await put.json()) as { defaults?: { byType?: { image?: { actionId?: string } } } }).defaults?.byType?.image?.actionId).toBe('img')
+    const get = await app.request('http://localhost/api/agent/generation-defaults')
+    expect(((await get.json()) as { defaults?: { byType?: { image?: { values?: { ratio?: string } } } } }).defaults?.byType?.image?.values?.ratio).toBe('16:9')
   })
 })

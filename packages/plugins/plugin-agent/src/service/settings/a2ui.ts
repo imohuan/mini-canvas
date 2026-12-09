@@ -1,6 +1,7 @@
 /** A2UI 工具：读取 / 保存 / 删除 / 生成。 */
 import type { AgentServiceContext } from '../context.js'
 import type { A2UIToolSpec } from '../../model/a2ui.js'
+import { emptyGenerationDefaults, type GenerationDefaults } from '../../model/generationDefaults.js'
 
 export function createA2UIDomain(ctx: AgentServiceContext) {
   const { state, api, setError } = ctx
@@ -48,5 +49,24 @@ export function createA2UIDomain(ctx: AgentServiceContext) {
     return r.spec
   }
 
-  return { load, save, remove, generate }
+  async function loadDefaults(): Promise<void> {
+    try {
+      const r = await api.generationDefaults()
+      state.generationDefaults = r.defaults ?? emptyGenerationDefaults()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async function saveDefaults(defaults: GenerationDefaults): Promise<void> {
+    try {
+      const r = await api.saveGenerationDefaults(defaults)
+      state.generationDefaults = r.defaults ?? emptyGenerationDefaults()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      throw err
+    }
+  }
+
+  return { load, save, remove, generate, loadDefaults, saveDefaults }
 }

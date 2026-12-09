@@ -10,6 +10,7 @@ import type { ModelProbeView } from '../api/agentApi.js'
 import type { AgentTurnView } from '../model/sessionModel.js'
 import type { ConversationGroup, PagerGroup } from '../model/branchNav.js'
 import type { A2UIToolSpec } from '../model/a2ui.js'
+import type { GenerationDefaults } from '../model/generationDefaults.js'
 
 export interface McpRow {
   name: string
@@ -133,6 +134,8 @@ export interface AgentServiceState {
   policy: ApprovalPolicyView
   /** 当前 Agent 配置保存的 A2UI 工具规格 */
   a2uiTools: A2UIToolSpec[]
+  /** 图片 / 视频 / 音频 / 文本的默认生成参数 */
+  generationDefaults: GenerationDefaults
 
   /** 界面状态 */
   needsModel: boolean
@@ -457,6 +460,8 @@ export interface AgentService {
     modelId?: string
     instruction?: string
   }): Promise<A2UIToolSpec>
+  loadGenerationDefaults(): Promise<void>
+  saveGenerationDefaults(defaults: GenerationDefaults): Promise<void>
   /** 设置页用的动作 */
   importSkill(dir: string): Promise<void>
   /** 共享技能库清单（技能页「挂给当前 Agent」用） */
