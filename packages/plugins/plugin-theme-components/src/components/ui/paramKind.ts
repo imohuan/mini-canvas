@@ -19,7 +19,7 @@
 import type { ToolParamDef } from '@plume-canvas/kernel'
 
 /** 专属 UI 的形态（与 ui 目录里登记的名字一一对应） */
-export type PresetKind = 'ratio'
+export type PresetKind = 'ratio' | 'multiselect'
 
 /** 按钮类控件自动排一行时最多几列：超过就折行 */
 const AUTO_COLUMNS_MAX = 6
@@ -45,6 +45,9 @@ export function resolvePresetKind(param: ToolParamDef): PresetKind | undefined {
 
   // 比例：带按真实宽高比画的小矩形，基础下拉表达不了这个信息
   if (param.kind === 'ratio') return (param.options?.length ?? 0) > 0 ? 'ratio' : undefined
+
+  // 多选：多个值要复选列表，基础控件表达不了
+  if (param.kind === 'multiselect') return (param.options?.length ?? 0) > 0 ? 'multiselect' : undefined
 
   return undefined
 }
@@ -75,7 +78,9 @@ export function resolveBaseControl(param: ToolParamDef): BaseControl {
  * 按钮网格与比例网格都在块内画 h4，外层再画一遍就是两个标题。
  */
 export function drawsOwnTitle(param: ToolParamDef): boolean {
-  return resolvePresetKind(param) === 'ratio' || resolveBaseControl(param) === 'grid'
+  return resolvePresetKind(param) === 'ratio'
+    || resolvePresetKind(param) === 'multiselect'
+    || resolveBaseControl(param) === 'grid'
 }
 
 /**
@@ -86,6 +91,7 @@ export function drawsOwnTitle(param: ToolParamDef): boolean {
  */
 export const PRESET_UI_NAMES: Record<PresetKind, string> = {
   ratio: 'toolParamRatio',
+  multiselect: 'toolParamMultiselect',
 }
 
 /**

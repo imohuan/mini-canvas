@@ -38,6 +38,7 @@ import ToolParamGroupPanel from "./components/ui/ToolParamGroupPanel.vue"
 import ToolOptionGrid from "./components/ui/ToolOptionGrid.vue"
 import ToolRatioGrid from "./components/ui/ToolRatioGrid.vue"
 import ToolParamSlider from "./components/ui/ToolParamSlider.vue"
+import ToolParamMultiselect from "./components/ui/ToolParamMultiselect.vue"
 import ToolParamHint from "./components/ui/ToolParamHint.vue"
 import SlotDebugOverlay from "./components/ui/SlotDebugOverlay.vue"
 import UiKitDebugOverlay from "./components/ui/UiKitDebugOverlay.vue"
@@ -179,6 +180,7 @@ export function apply(ctx: PluginScope, config?: ThemeComponentsConfig) {
   ui.add("toolParamGrid", ToolOptionGrid, { id: "default" })
   ui.add("toolParamRatio", ToolRatioGrid, { id: "default" })
   ui.add("toolParamSlider", ToolParamSlider, { id: "default" })
+  ui.add("toolParamMultiselect", ToolParamMultiselect, { id: "default" })
   ui.add("color", ColorField, { id: "default" })
   ui.add("colorSwatchPicker", ColorSwatchPicker, { id: "default" })
   ui.add("settingsField", SettingsSchemaField, { id: "default" })

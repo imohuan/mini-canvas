@@ -25,6 +25,7 @@ export { default as ToolParamHint } from './ToolParamHint.vue'
 //   专属 UI 由 `kind` 决定 —— 目前只有 ratio（按真实宽高比画小矩形的网格）。
 export { default as ToolOptionGrid } from './ToolOptionGrid.vue'
 export { default as ToolRatioGrid } from './ToolRatioGrid.vue'
+export { default as ToolParamMultiselect } from './ToolParamMultiselect.vue'
 export { default as ToolParamSlider } from './ToolParamSlider.vue'
 export {
   resolvePresetKind,

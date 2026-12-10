@@ -220,4 +220,19 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(card).toContain('referenceResources')
     expect(card).toContain('excludeReferenceNodeIds')
   })
+
+  /**
+   * 参数面板铺进审批卡时不能被压成 0 高（用户 2026-12-11 实测：字段一个都没渲染）。
+   *
+   * 面板本体是给浮层设计的，直接放进普通文档流会被 flex 压没高度，
+   * 这里用 :deep 让它跟内容走、超过上限再滚动。
+   */
+  it('审批卡里参数面板不被压成 0 高', () => {
+    const card = read('ui/conversation/A2UIConfirmation.vue')
+    // 面板改成块级布局，绕开 ScrollArea 的 flex 高度链
+    expect(card).toMatch(/\.ac-a2ui :deep\(\.tpg-panel\)[\s\S]{0,120}display:\s*block/)
+    expect(card).toMatch(/\.ac-a2ui :deep\(\.tpg-scroll\)[\s\S]{0,200}max-height:\s*min\(/)
+    expect(card).toMatch(/\.ac-a2ui :deep\(\.tpg-scroll\)[\s\S]{0,240}overflow:\s*auto/)
+    expect(card).toMatch(/scroll-area-viewport['"][^}]*display:\s*block/)
+  })
 })

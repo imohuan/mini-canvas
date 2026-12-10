@@ -14,7 +14,13 @@ import { useUiComponent } from '@plume-canvas/canvas-render'
 import { withAdminToken } from '@plume-canvas/plugin-sdk'
 import { RefreshCw, X } from 'lucide-vue-next'
 import type { ApprovalCard } from '../../model/sessionModel.js'
-import { actionToFields, generationEditArgs, mergeApprovalFields, schemaToFields } from '../../model/approvalUi.js'
+import {
+  actionToFields,
+  askFieldsToParams,
+  generationEditArgs,
+  mergeApprovalFields,
+  schemaToFields,
+} from '../../model/approvalUi.js'
 import {
   actionById,
   defaultValuesOfAction,
@@ -75,7 +81,11 @@ const mode = computed<'ask' | 'generation' | 'generic'>(() =>
 )
 
 const askFields = computed(() =>
-  Array.isArray(parsed.value.fields) ? (parsed.value.fields as never[]) : [],
+  askFieldsToParams(
+    Array.isArray(parsed.value.fields)
+      ? (parsed.value.fields as Array<Record<string, unknown>>)
+      : [],
+  ),
 )
 const genericForm = computed(() => schemaToFields(props.approval.schema))
 const saved = computed(() => props.approval.ui)
@@ -915,5 +925,44 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/*
+ * 参数面板本体（toolParamGroupPanel）是给**浮层**设计的：根用 flex、滚动区
+ * 层层 `flex: 1 1 auto` 去撑满浮层的固定高度。直接铺进审批卡（普通文档流、高度
+ * 由内容决定）时没有固定高度可撑，整条 flex 链被压成 0，字段一个都看不见。
+ *
+ * 这里把面板改成**块级布局**、由 `.tpg-scroll` 自己滚动：绕开 ScrollArea 的
+ * flex 高度链，高度跟着内容走，超过上限再滚。
+ */
+.ac-a2ui :deep(.tpg-panel) {
+  display: block;
+  height: auto;
+}
+.ac-a2ui :deep(.tpg-scroll) {
+  display: block;
+  flex: none;
+  height: auto;
+  max-height: min(360px, 55vh);
+  overflow: auto;
+}
+.ac-a2ui :deep(.tpg-scroll [data-slot='scroll-area-viewport']) {
+  display: block;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+.ac-a2ui :deep(.tpg-scroll [data-slot='scroll-area-viewport'] > div) {
+  display: block;
+  height: auto;
+  min-width: 0;
+}
+.ac-a2ui :deep(.tpg-scroll .tpg-menu) {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+}
+.ac-a2ui :deep(.tpg-scroll [data-slot='scroll-area-scrollbar']) {
+  display: none;
 }
 </style>

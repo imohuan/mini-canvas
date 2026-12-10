@@ -8,7 +8,7 @@
 import { computed, inject } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import { ProseMirrorEditor } from '@plume-canvas/editor'
-import { X, Plus, Upload, Target, Minimize2, Search, Check, Layers, WandSparkles, SlidersHorizontal, Plug, RefreshCw, BellRing, GripVertical, CornerUpRight, Trash2, MoreHorizontal, Pencil, Play, Pause, ChevronDown, ArrowUp, Hand, ShieldAlert, Box, Sparkles, ListOrdered } from 'lucide-vue-next'
+import { X, Plus, Upload, Target, Minimize2, Search, Check, Layers, WandSparkles, SlidersHorizontal, Plug, RefreshCw, BellRing, GripVertical, CornerUpRight, Trash2, MoreHorizontal, Pencil, Play, Pause, ChevronDown, ArrowUp, Box, Sparkles, ListOrdered } from 'lucide-vue-next'
 import { VueDraggable } from 'vue-draggable-plus'
 import { ICON_SKILL, ICON_MCP } from '../shared/agentResources.js'
 import type { AgentConversationController } from './useAgentConversation'
@@ -60,6 +60,9 @@ const attached = computed(() => {
   const list = (raw && typeof raw === 'object' && 'value' in (raw as object)) ? (raw as { value?: unknown }).value : raw
   return Array.isArray(list) ? (list as string[]) : []
 })
+
+/** 审核模式触发器显示的图标：跟随当前模式（三档各一个，能区分） */
+const authIcon = computed(() => AUTH_MODES.find((m) => m.value === authMode)?.icon)
 
 const Button = useUiComponent('Button')
 const Badge = useUiComponent('Badge')
@@ -425,7 +428,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
               <Button variant="ghost" size="icon-sm" :aria-expanded="authOpen"
                 :aria-label="'审核模式：' + (AUTH_MODES.find((m) => m.value === authMode)?.label ?? '拦截审核规则')"
                 :class="{ 'is-auto-auth': authMode === 'off' }">
-                <component :is="authMode === 'off' ? ShieldAlert : Hand" :size="16" class="size-4" />
+                <component :is="authIcon" :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :style="{ width: '360px' }">

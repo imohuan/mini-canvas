@@ -28,6 +28,7 @@ import {
 import { resolvePresetKind, resolveBaseControl, gridColumns } from './paramKind'
 import ToolOptionGrid from './ToolOptionGrid.vue'
 import ToolRatioGrid from './ToolRatioGrid.vue'
+import ToolParamMultiselect from './ToolParamMultiselect.vue'
 import ToolParamSlider from './ToolParamSlider.vue'
 import ToolParamHint from './ToolParamHint.vue'
 
@@ -51,7 +52,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  'update:modelValue': [value: string | number | boolean]
+  'update:modelValue': [value: string | number | boolean | string[]]
 }>()
 
 /** 自定义组件（opaque 句柄）；给了就走自定义路径 */
@@ -66,8 +67,14 @@ const base = computed(() => resolveBaseControl(props.param))
  * 只有基础控件画不出来的东西才配一个 kind；按钮网格、滑块、下拉都是基础控件。
  */
 const preset = computed<Component | undefined>(() => {
-  if (resolvePresetKind(props.param) === 'ratio') return ToolRatioGrid
-  return undefined
+  switch (resolvePresetKind(props.param)) {
+    case 'ratio':
+      return ToolRatioGrid
+    case 'multiselect':
+      return ToolParamMultiselect
+    default:
+      return undefined
+  }
 })
 
 /** 控件的列数：作者给的 `columns` 优先，否则按选项数自动排 */

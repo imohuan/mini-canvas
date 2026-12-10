@@ -59,7 +59,7 @@ describe('resolveBaseControl：基础控件判定', () => {
   })
 })
 
-describe('resolvePresetKind：只剩 ratio', () => {
+describe('resolvePresetKind：专属 UI 的判定', () => {
   it('kind:ratio 有选项 → 比例网格', () => {
     expect(resolvePresetKind({ key: 'r', kind: 'ratio', type: 'select', options: opts(['16:9']) })).toBe('ratio')
   })
@@ -263,9 +263,10 @@ describe('参数面板版式', () => {
 })
 
 describe('ui 目录登记名', () => {
-  it('专属 UI 只有比例网格', () => {
+  it('专属 UI 登记了比例网格与多选控件', () => {
     expect(PRESET_UI_NAMES.ratio).toBe('toolParamRatio')
-    expect(Object.keys(PRESET_UI_NAMES)).toEqual(['ratio'])
+    expect(PRESET_UI_NAMES.multiselect).toBe('toolParamMultiselect')
+    expect(Object.keys(PRESET_UI_NAMES)).toEqual(['ratio', 'multiselect'])
   })
 })
 

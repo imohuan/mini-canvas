@@ -101,7 +101,7 @@ export interface ToolTemplate {
  *
  * 想加「特殊 UI」时在这里加一个值，并在主题包 `paramKind.ts` 里给它一件组件。
  */
-export type ToolParamKind = 'ratio'
+export type ToolParamKind = 'ratio' | 'multiselect'
 
 /**
  * 声明式参数：UI 据此**自动**渲染控件（比例下拉、分辨率下拉、模板下拉…）。
@@ -132,7 +132,7 @@ export interface ToolParamDef {
   unit?: string
   /** `select` / `grid` / `number` 的候选值（number + options = 按钮网格） */
   options?: ToolParamOption[]
-  default?: string | number | boolean
+  default?: string | number | boolean | string[]
   /** `number` 的取值范围与步长（有范围才有滑块） */
   min?: number
   max?: number

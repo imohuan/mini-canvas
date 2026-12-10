@@ -120,6 +120,82 @@ export function schemaToFields(schema: unknown): ApprovalForm {
   return { fields, complexKeys, unsupported: complexKeys.length > 0 }
 }
 
+/**
+ * ask 工具声明的字段 → ToolParamDef（审批卡/面板据此渲染）。
+ *
+ * ask 的字段类型由 AI 自由声明（text / textarea / number / color / select /
+ * multiselect / checkbox / date / slider / radio），和面板认识的词表不同，
+ * 这里做一次归一：能直接对应的照搬，不能对应的落到最接近的基础控件。
+ */
+export function askFieldsToParams(fields: Array<Record<string, unknown>>): ToolParamDef[] {
+  const out: ToolParamDef[] = []
+  for (const raw of fields) {
+    const key = typeof raw.key === 'string' && raw.key ? raw.key : ''
+    if (!key) continue
+    const label = typeof raw.label === 'string' && raw.label ? raw.label : key
+    const rawType = typeof raw.type === 'string' ? raw.type : 'text'
+
+    const param: ToolParamDef = { key, label }
+    if (typeof raw.description === 'string' && raw.description) param.description = raw.description
+
+    switch (rawType) {
+      case 'select':
+        param.type = 'select'
+        break
+      case 'radio':
+        // 单选按钮用按钮网格呈现（一排可点的档位）
+        param.type = 'grid'
+        break
+      case 'multiselect':
+        // 多选走复选列表（专属控件），值是数组
+        param.kind = 'multiselect'
+        param.type = 'string'
+        break
+      case 'checkbox':
+        param.type = 'boolean'
+        break
+      case 'slider':
+        // 有 min/max 时面板自动画滑块，否则退化成数字框
+        param.type = 'number'
+        // 滑块必须有范围；声明没给时补一个默认区间，保证画出来是滑块而不是数字框
+        if (typeof raw.min !== 'number') param.min = 0
+        if (typeof raw.max !== 'number') param.max = 100
+        break
+      case 'number':
+        param.type = 'number'
+        break
+      case 'date':
+        param.type = 'string'
+        param.placeholder = 'YYYY-MM-DD'
+        break
+      case 'textarea':
+      case 'color':
+      default:
+        param.type = 'string'
+        break
+    }
+
+    if (Array.isArray(raw.options)) {
+      param.options = raw.options
+        .map((o) => (typeof o === 'string' ? { label: o, value: o } : o))
+        .filter(
+          (o): o is { label: string; value: string } =>
+            !!o && typeof o.label === 'string' && typeof o.value === 'string',
+        )
+    }
+    const def = raw.default
+    if (typeof def === 'string' || typeof def === 'number' || typeof def === 'boolean' || Array.isArray(def)) {
+      param.default = def
+    }
+    if (typeof raw.min === 'number') param.min = raw.min
+    if (typeof raw.max === 'number') param.max = raw.max
+    if (typeof raw.step === 'number') param.step = raw.step
+    if (typeof raw.placeholder === 'string' && raw.placeholder && !param.placeholder) param.placeholder = raw.placeholder
+    out.push(param)
+  }
+  return out
+}
+
 /** provider 的 ActionParam → ToolParamDef（两套词表很接近，只做必要归一）。 */
 export function actionToFields(action: unknown): ToolParamDef[] {
   const def = plainObject(action)

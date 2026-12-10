@@ -4,7 +4,7 @@
  * 纯拆分：从 useAgentConversation 原样搬出，语句与顺序不变。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Hand, ShieldAlert } from 'lucide-vue-next'
+import { PanelsTopLeft, ShieldCheck, ShieldOff } from 'lucide-vue-next'
 import { loadNotifyPrefs, playNotifySound, showNotify, type AgentNotifyPrefs } from '../../api/agentNotify.js'
 import type { AgentService } from '../../service/types.js'
 import type { AgentServiceState } from '../../service/types.js'
@@ -29,13 +29,15 @@ const { queue } = deps
  * 与规则列表页共用同一个 agent.savePolicy，所以这里一改、那边立刻就变。
  */
 const AUTH_MODES = [
-  // 图标与配色（用户口径 2026-10-03）：
-  //   需要「先停一下」的两档 = 手掌；**无色**（默认样式）—— 拦是常态，不该用彩色喊出来；
-  //   完全不拦截 = 盾牌 + 感叹号；**琥珀色**（图标与文字都染）—— 这一档把 ask 也禁了，需要用户留意。
-  // 与 ChatGPT 那份授权菜单的差别：那边"审核"带琥珀、"放行"带红；我们反过来，只给放行上色。
-  { value: 'rules', label: '拦截审核规则', hint: '按审核规则清单拦截；A2UI 工具同样需要确认。', icon: Hand, tone: 'plain' },
-  { value: 'a2ui', label: '只拦 A2UI', hint: '只拦 A2UI 工具和 ask；审核规则清单不生效，直接放行。', icon: Hand, tone: 'plain' },
-  { value: 'off', label: '完全不拦截', hint: '全部放行；ask 会被直接打回并说明原因，不会弹卡。', icon: ShieldAlert, tone: 'auto' },
+  // 图标与配色（用户口径 2026-12-11）：
+  //   三档各用一个**能区分**的图标，避免前两档都画同一个手掌、看不出区别。
+  //   - 拦截审核规则 = 盾牌 + 勾（按清单拦）；
+  //   - 只拦 A2UI     = 画布/面板（拦界面）；
+  //   - 完全不拦截    = 盾牌 + 禁止（放行，且把 ask 也禁了）。
+  //   前两档无色（拦是常态）；完全不拦截用琥珀色（需要用户留意）。
+  { value: 'rules', label: '拦截审核规则', hint: '按审核规则清单拦截；A2UI 工具同样需要确认。', icon: ShieldCheck, tone: 'plain' },
+  { value: 'a2ui', label: '只拦 A2UI', hint: '只拦 A2UI 工具和 ask；审核规则清单不生效，直接放行。', icon: PanelsTopLeft, tone: 'plain' },
+  { value: 'off', label: '完全不拦截', hint: '全部放行；ask 会被直接打回并说明原因，不会弹卡。', icon: ShieldOff, tone: 'auto' },
 ] as const
 type AuthMode = (typeof AUTH_MODES)[number]['value']
 const authMode = computed<AuthMode>(() =>
