@@ -203,12 +203,16 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(card).toContain('ac-a2ui-model-readonly')
     // 价格移到确认按钮文字右侧
     expect(card).toMatch(/<Button[^>]*@click="confirm"[\s\S]{0,400}ac-a2ui-price/)
-    // 参考图：缩略图 + 全屏预览 + 替换 + 删除
+    // 参考图卡片：点卡片全屏预览；右上角 hover 关闭（删除）、右下角 hover 替换
     expect(card).toContain('ac-a2ui-ref-thumb')
-    expect(card).toContain('ac-a2ui-ref-btn')
     expect(card).toContain('@click="previewRef(item)"')
-    expect(card).toContain('@click="openReplace(item)"')
-    expect(card).toContain('@click="removeRef(item)"')
+    expect(card).toContain('ac-a2ui-ref-close')
+    expect(card).toContain('@click.stop="removeRef(item)"')
+    expect(card).toContain('ac-a2ui-ref-replace')
+    expect(card).toContain('@click.stop="openReplace(item)"')
+    // 不再保留三个文字按钮那一排
+    expect(card).not.toContain('ac-a2ui-ref-actions')
+    expect(card).not.toContain('ac-a2ui-ref-btn')
     // 临时上传只改这次请求，不建节点不连线
     expect(card).toContain('/resources?name=')
     expect(card).toContain('<MediaViewer')

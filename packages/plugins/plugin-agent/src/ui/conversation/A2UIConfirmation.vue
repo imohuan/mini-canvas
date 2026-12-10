@@ -12,6 +12,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import { withAdminToken } from '@plume-canvas/plugin-sdk'
+import { RefreshCw, X } from 'lucide-vue-next'
 import type { ApprovalCard } from '../../model/sessionModel.js'
 import { actionToFields, generationEditArgs, mergeApprovalFields, schemaToFields } from '../../model/approvalUi.js'
 import {
@@ -609,22 +610,23 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
           </Button>
         </div>
         <div class="ac-a2ui-ref-list">
-          <div v-for="item in visibleRefs" :key="item.key" class="ac-a2ui-ref">
+          <!-- 卡片：点卡片本体全屏预览；右上角 hover 显示关闭（删除）、右下角 hover 显示替换 -->
+          <div v-for="item in visibleRefs" :key="item.key" class="ac-a2ui-ref" @click="previewRef(item)">
             <img
               v-if="item.url"
               :src="item.url"
               class="ac-a2ui-ref-thumb"
               :alt="item.name"
               :title="item.name"
-              @click="previewRef(item)"
             />
             <span v-else class="ac-a2ui-ref-text">{{ item.name }}</span>
             <div class="ac-a2ui-ref-name">{{ item.name }}</div>
-            <div class="ac-a2ui-ref-actions">
-              <button v-if="item.url" type="button" class="ac-a2ui-ref-btn" aria-label="全屏预览" @click="previewRef(item)">预览</button>
-              <button type="button" class="ac-a2ui-ref-btn" aria-label="替换参考图" @click="openReplace(item)">替换</button>
-              <button type="button" class="ac-a2ui-ref-btn is-danger" :aria-label="'删除 ' + item.name" @click="removeRef(item)">删除</button>
-            </div>
+            <button type="button" class="ac-a2ui-ref-close" aria-label="删除参考图" @click.stop="removeRef(item)">
+              <X :size="13" :stroke-width="2.4" />
+            </button>
+            <button type="button" class="ac-a2ui-ref-replace" aria-label="替换参考图" @click.stop="openReplace(item)">
+              <RefreshCw :size="13" :stroke-width="2.4" />
+            </button>
           </div>
         </div>
       </div>
@@ -798,30 +800,26 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
   gap: 8px;
 }
 .ac-a2ui-ref {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   width: 116px;
-  padding: 6px;
-  border: 1px solid var(--ui-line, #363636);
-  border-radius: 8px;
-  background: var(--ui-panel-soft, rgb(255 255 255 / 0.04));
+  position: relative;
+  cursor: pointer;
 }
 .ac-a2ui-ref-thumb {
   display: block;
   width: 100%;
-  height: 72px;
+  height: 76px;
   object-fit: cover;
-  border-radius: 6px;
+  border: 1px solid var(--ui-line, #363636);
+  border-radius: 8px;
   background: var(--ui-code-bg, rgb(0 0 0 / 0.2));
-  cursor: zoom-in;
 }
 .ac-a2ui-ref-text {
   display: block;
-  min-height: 72px;
-  padding: 6px;
-  border-radius: 6px;
-  background: var(--ui-code-bg, rgb(0 0 0 / 0.2));
+  min-height: 76px;
+  padding: 8px;
+  border: 1px solid var(--ui-line, #363636);
+  border-radius: 8px;
+  background: var(--ui-panel-soft, rgb(255 255 255 / 0.04));
   font-size: 11px;
   color: var(--ui-ink-dim, #919191);
   overflow: hidden;
@@ -830,34 +828,50 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
   -webkit-box-orient: vertical;
 }
 .ac-a2ui-ref-name {
+  margin-top: 4px;
   font-size: 11px;
   color: var(--ui-ink-dim, #919191);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ac-a2ui-ref-actions {
-  display: flex;
-  gap: 4px;
-}
-.ac-a2ui-ref-btn {
-  flex: 1;
-  min-width: 0;
-  padding: 3px 0;
+/* 右上角关闭 / 右下角替换：默认隐藏，hover 卡片时浮出 */
+.ac-a2ui-ref-close,
+.ac-a2ui-ref-replace {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: 1px solid var(--ui-line, #363636);
   border-radius: 6px;
-  background: transparent;
-  color: var(--ui-ink-dim, #919191);
-  font-size: 11px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--ui-ink, #f7f7f7);
+  opacity: 0;
+  transition: opacity 0.15s ease;
   cursor: pointer;
 }
-.ac-a2ui-ref-btn:hover {
-  color: var(--ui-ink, #f7f7f7);
-  border-color: var(--ui-ink-dim, #919191);
+.ac-a2ui-ref:hover .ac-a2ui-ref-close,
+.ac-a2ui-ref:hover .ac-a2ui-ref-replace {
+  opacity: 1;
 }
-.ac-a2ui-ref-btn.is-danger:hover {
+.ac-a2ui-ref-close {
+  top: 4px;
+  right: 4px;
+}
+.ac-a2ui-ref-close:hover {
   color: var(--ui-danger, #ef4444);
   border-color: var(--ui-danger, #ef4444);
+}
+.ac-a2ui-ref-replace {
+  bottom: 4px;
+  right: 4px;
+}
+.ac-a2ui-ref-replace:hover {
+  color: var(--ui-accent, #8ab4f8);
+  border-color: var(--ui-accent, #8ab4f8);
 }
 
 .ac-a2ui-field {
