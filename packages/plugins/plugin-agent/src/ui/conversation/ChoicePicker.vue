@@ -463,40 +463,59 @@ defineExpose({ refreshLayout })
             <!--
               多账号：整行就是 DropdownMenuSubTrigger（照 apps/web 画布菜单）。
               悬停整行展开账号菜单，两级菜单的间距由主题组件给。
-              点模型名仍然选模型；没有账号时退回普通按钮。
+              点模型名仍然选模型。
+
+              **只有真有多账号时才渲染 DropdownMenuSub**（2026-12-10 实测）：
+              它必须挂在 MenuRoot / MenuSub 里面（reka 的 MenuContext 注入），
+              而设置页是把本面板**内嵌**在页面里的（没有菜单根）。
+              以前无条件包一层，内嵌使用直接抛
+              「Injection Symbol(MenuContext) not found」，整个预览区渲染失败。
+              没有多账号时退回普通按钮 —— 那时根本不需要菜单上下文。
             -->
-            <DropdownMenuSub v-for="item in filtered" :key="item.id"
-              :open="accountMenuRow === item.id"
-              @update:open="(v: boolean) => onAccountMenuToggle(item.id, v)">
-              <DropdownMenuSubTrigger v-if="hasAccounts(item)" class="ac-model-entry ac-model-entry-sub"
-                :aria-selected="item.id === currentId"
-                :disabled="item.disabled"
-                :text-value="item.title"
-                @mouseenter="keepAccountMenu"
-                @click="pick(item)">
-                <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
-                  v-html="item.svg || brandSvg(platformOf(item))"></span>
-                <span class="ac-model-copy">
-                  <span class="ac-model-card-top">
-                    <span class="ac-model-id">{{ item.title }}</span>
-                    <Badge v-if="item.isDefault" variant="secondary">默认</Badge>
+            <template v-for="item in filtered" :key="item.id">
+              <DropdownMenuSub v-if="hasAccounts(item)"
+                :open="accountMenuRow === item.id"
+                @update:open="(v: boolean) => onAccountMenuToggle(item.id, v)">
+                <DropdownMenuSubTrigger class="ac-model-entry ac-model-entry-sub"
+                  :aria-selected="item.id === currentId"
+                  :disabled="item.disabled"
+                  :text-value="item.title"
+                  @mouseenter="keepAccountMenu"
+                  @click="pick(item)">
+                  <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
+                    v-html="item.svg || brandSvg(platformOf(item))"></span>
+                  <span class="ac-model-copy">
+                    <span class="ac-model-card-top">
+                      <span class="ac-model-id">{{ item.title }}</span>
+                      <Badge v-if="item.isDefault" variant="secondary">默认</Badge>
+                    </span>
+                    <span class="ac-model-meta">
+                      <TooltipProvider :delay-duration="260" disable-hoverable-content>
+                        <Tooltip>
+                          <TooltipTrigger as-child>
+                            <span class="ac-model-line">{{ lineOf(item) }}</span>
+                          </TooltipTrigger>
+                          <TooltipContent side="right" :arrow="true" class="ac-model-tip">
+                            <span class="ac-model-tip-desc">{{ lineOf(item) }}</span>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </span>
                   </span>
-                  <span class="ac-model-meta">
-                    <TooltipProvider :delay-duration="260" disable-hoverable-content>
-                      <Tooltip>
-                        <TooltipTrigger as-child>
-                          <span class="ac-model-line">{{ lineOf(item) }}</span>
-                        </TooltipTrigger>
-                        <TooltipContent side="right" :arrow="true" class="ac-model-tip">
-                          <span class="ac-model-tip-desc">{{ lineOf(item) }}</span>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </span>
-                </span>
-                <!-- 对勾只在选中时渲染：以前靠 opacity 隐藏，仍占 16px，第二行就贴不到右边 -->
-                <span v-if="item.id === currentId" class="ac-check-mark" aria-hidden="true"><Check :size="16" :stroke-width="2" /></span>
-              </DropdownMenuSubTrigger>
+                  <!-- 对勾只在选中时渲染：以前靠 opacity 隐藏，仍占 16px，第二行就贴不到右边 -->
+                  <span v-if="item.id === currentId" class="ac-check-mark" aria-hidden="true"><Check :size="16" :stroke-width="2" /></span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent class="ac-model-account-menu"
+                  @mouseenter="keepAccountMenu" @mouseleave="scheduleAccountClose(item.id)">
+                  <DropdownMenuLabel>选择账号</DropdownMenuLabel>
+                  <DropdownMenuItem v-for="a in item.accounts" :key="a.id"
+                    class="ac-model-account-item"
+                    @select.prevent="pickAccount(item, a.id)">
+                    <span class="ac-model-account-item-name">{{ a.name || a.id }}</span>
+                    <Check v-if="a.id === effectiveAccountOf(item)" :size="14" />
+                  </DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <Button v-else variant="ghost" size="sm" class="ac-model-entry ac-model-hit"
                 role="option" :aria-selected="item.id === currentId" :disabled="item.disabled" @click="pick(item)">
                 <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
@@ -521,17 +540,7 @@ defineExpose({ refreshLayout })
                 </span>
                 <span v-if="item.id === currentId" class="ac-check-mark" aria-hidden="true"><Check :size="16" :stroke-width="2" /></span>
               </Button>
-              <DropdownMenuSubContent v-if="hasAccounts(item)" class="ac-model-account-menu"
-                @mouseenter="keepAccountMenu" @mouseleave="scheduleAccountClose(item.id)">
-                <DropdownMenuLabel>选择账号</DropdownMenuLabel>
-                <DropdownMenuItem v-for="a in item.accounts" :key="a.id"
-                  class="ac-model-account-item"
-                  @select.prevent="pickAccount(item, a.id)">
-                  <span class="ac-model-account-item-name">{{ a.name || a.id }}</span>
-                  <Check v-if="a.id === effectiveAccountOf(item)" :size="14" />
-                </DropdownMenuItem>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            </template>
           </div>
           <div v-else class="ac-empty-state">
             <span class="ac-empty-icon"><Search :size="18" /></span>
@@ -558,39 +567,51 @@ defineExpose({ refreshLayout })
           <div class="ac-split-main">
             <AgentScrollArea class="ac-split-scroll" body-class="ac-split-scroll-body">
               <div v-if="filtered.length" class="ac-model-row-list">
-                <!-- 分栏视图同一套结构：整行就是二级菜单触发器 -->
-                <DropdownMenuSub v-for="item in filtered" :key="item.id"
-                  :open="accountMenuRow === item.id"
-                  @update:open="(v: boolean) => onAccountMenuToggle(item.id, v)">
-                  <DropdownMenuSubTrigger v-if="hasAccounts(item)"
-                    class="ac-model-entry ac-model-entry-row ac-model-entry-sub"
-                    :aria-selected="item.id === currentId"
-                    :disabled="item.disabled"
-                    :text-value="item.title"
-                    @mouseenter="keepAccountMenu"
-                    @click="pick(item)">
-                    <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
-                      v-html="item.svg || brandSvg(platformOf(item))"></span>
-                    <span class="ac-model-copy">
-                      <span class="ac-model-id">{{ item.title }}</span>
-                      <span class="ac-model-meta">
-                        <TooltipProvider :delay-duration="260" disable-hoverable-content>
-                          <Tooltip>
-                            <TooltipTrigger as-child>
-                              <span class="ac-model-line">{{ lineOf(item) }}</span>
-                            </TooltipTrigger>
-                            <TooltipContent side="right" :arrow="true" class="ac-model-tip">
-                              <span class="ac-model-tip-desc">{{ lineOf(item) }}</span>
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
+                <!-- 分栏视图同一套结构：整行就是二级菜单触发器（同样只在多账号时才包 DropdownMenuSub） -->
+                <template v-for="item in filtered" :key="item.id">
+                  <DropdownMenuSub v-if="hasAccounts(item)"
+                    :open="accountMenuRow === item.id"
+                    @update:open="(v: boolean) => onAccountMenuToggle(item.id, v)">
+                    <DropdownMenuSubTrigger
+                      class="ac-model-entry ac-model-entry-row ac-model-entry-sub"
+                      :aria-selected="item.id === currentId"
+                      :disabled="item.disabled"
+                      :text-value="item.title"
+                      @mouseenter="keepAccountMenu"
+                      @click="pick(item)">
+                      <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
+                        v-html="item.svg || brandSvg(platformOf(item))"></span>
+                      <span class="ac-model-copy">
+                        <span class="ac-model-id">{{ item.title }}</span>
+                        <span class="ac-model-meta">
+                          <TooltipProvider :delay-duration="260" disable-hoverable-content>
+                            <Tooltip>
+                              <TooltipTrigger as-child>
+                                <span class="ac-model-line">{{ lineOf(item) }}</span>
+                              </TooltipTrigger>
+                              <TooltipContent side="right" :arrow="true" class="ac-model-tip">
+                                <span class="ac-model-tip-desc">{{ lineOf(item) }}</span>
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        </span>
                       </span>
-                    </span>
-                    <span class="ac-model-badges">
-                      <Badge v-if="item.isDefault" variant="secondary">默认</Badge>
-                    </span>
-                    <span v-if="item.id === currentId" class="ac-check-mark" aria-hidden="true"><Check :size="16" :stroke-width="2" /></span>
-                  </DropdownMenuSubTrigger>
+                      <span class="ac-model-badges">
+                        <Badge v-if="item.isDefault" variant="secondary">默认</Badge>
+                      </span>
+                      <span v-if="item.id === currentId" class="ac-check-mark" aria-hidden="true"><Check :size="16" :stroke-width="2" /></span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent class="ac-model-account-menu"
+                      @mouseenter="keepAccountMenu" @mouseleave="scheduleAccountClose(item.id)">
+                      <DropdownMenuLabel>选择账号</DropdownMenuLabel>
+                      <DropdownMenuItem v-for="a in item.accounts" :key="a.id"
+                        class="ac-model-account-item"
+                        @select.prevent="pickAccount(item, a.id)">
+                        <span class="ac-model-account-item-name">{{ a.name || a.id }}</span>
+                        <Check v-if="a.id === effectiveAccountOf(item)" :size="14" />
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
                   <Button v-else variant="ghost" size="sm" class="ac-model-entry ac-model-entry-row ac-model-hit"
                     role="option" :aria-selected="item.id === currentId" :disabled="item.disabled" @click="pick(item)">
                     <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
@@ -615,17 +636,7 @@ defineExpose({ refreshLayout })
                     </span>
                     <span v-if="item.id === currentId" class="ac-check-mark" aria-hidden="true"><Check :size="16" :stroke-width="2" /></span>
                   </Button>
-                  <DropdownMenuSubContent v-if="hasAccounts(item)" class="ac-model-account-menu"
-                    @mouseenter="keepAccountMenu" @mouseleave="scheduleAccountClose(item.id)">
-                    <DropdownMenuLabel>选择账号</DropdownMenuLabel>
-                    <DropdownMenuItem v-for="a in item.accounts" :key="a.id"
-                      class="ac-model-account-item"
-                      @select.prevent="pickAccount(item, a.id)">
-                      <span class="ac-model-account-item-name">{{ a.name || a.id }}</span>
-                      <Check v-if="a.id === effectiveAccountOf(item)" :size="14" />
-                    </DropdownMenuItem>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+                </template>
               </div>
               <div v-else class="ac-empty-state">
                 <span class="ac-empty-icon"><Search :size="18" /></span>

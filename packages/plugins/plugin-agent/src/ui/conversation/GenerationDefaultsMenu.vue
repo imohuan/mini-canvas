@@ -8,6 +8,8 @@ import { useUiComponent } from '@plume-canvas/canvas-render'
 import { AudioLines, ChevronsUpDown, FileText, Image, Save, SlidersHorizontal, Video } from 'lucide-vue-next'
 import { useAgent } from '../../plugin/useAgent.js'
 import {
+  actionsForKind,
+  choiceItemsFromActions,
   defaultValuesOfAction,
   loadGenerationActions,
   type GenerationActionView,
@@ -21,7 +23,13 @@ import {
 } from '../../model/generationDefaults.js'
 
 const Button = useUiComponent('Button')
-const ToolParamGroup = useUiComponent('toolParamGroup')
+const Badge = useUiComponent('Badge')
+/*
+ * 参数区用**面板本体**而不是 `toolParamGroup`：
+ * 后者在「只有一个普通下拉参数」时会走 resolveInlineSoleSelect 直接铺一个裸下拉，
+ * 标题和说明都被吞掉 —— 用户看到的就是「标题、描述什么都没有，就一个下拉框」。
+ */
+const ToolParamPanel = useUiComponent('toolParamGroupPanel')
 const DropdownMenu = useUiComponent('DropdownMenu')
 const DropdownMenuTrigger = useUiComponent('DropdownMenuTrigger')
 const DropdownMenuContent = useUiComponent('DropdownMenuContent')
@@ -40,7 +48,6 @@ const values = reactive<Record<GenerationKind, Record<string, unknown>>>({
   text: {},
 })
 const activeKind = ref<GenerationKind>('video')
-const query = ref('')
 const busy = ref(false)
 const saved = ref(false)
 const modelMenuOpen = ref(false)
@@ -52,35 +59,24 @@ const KINDS: Array<{ key: GenerationKind; label: string; icon: typeof Image }> =
   { key: 'text', label: '文本', icon: FileText },
 ]
 
-const choicesOf = (kind: GenerationKind) =>
-  actions.value.filter((action) => !action.nodeTypes?.length || action.nodeTypes.includes(kind))
-
-const choiceItems = computed(() =>
-  KINDS.flatMap(({ key, label }) =>
-    choicesOf(key).map((action) => {
-      const item = { ...action }
-      return { ...item, id: key + '::' + action.id, title: action.title, group: label }
-    }),
-  ),
-)
-
+/** 当前类型能选的模型：类型切换决定这份列表，列表不再重复列全部类型 */
+const choices = computed(() => actionsForKind(actions.value, activeKind.value))
+const choiceItems = computed(() => choiceItemsFromActions(choices.value))
 const currentActionOf = (kind: GenerationKind) => {
   const id = defaults.value.byType[kind]?.actionId
   return id ? actions.value.find((action) => action.id === id) : undefined
 }
 
 const currentAction = computed(() => currentActionOf(activeKind.value))
-const currentId = computed(() =>
-  defaults.value.byType[activeKind.value]?.actionId
-    ? activeKind.value + '::' + defaults.value.byType[activeKind.value]!.actionId
-    : '',
-)
+const currentId = computed(() => defaults.value.byType[activeKind.value]?.actionId ?? '')
 const fieldsOf = computed(() => (currentAction.value ? actionToFields(currentAction.value) : []))
 const modelTriggerLabel = computed(() => currentAction.value?.title ?? '选择默认模型')
+const activeKindLabel = computed(() => KINDS.find((kind) => kind.key === activeKind.value)?.label ?? '')
+const modelCount = computed(() => choices.value.length)
 
 function pickKind(kind: GenerationKind): void {
   activeKind.value = kind
-  query.value = ''
+  modelMenuOpen.value = false
 }
 
 function applyAction(kind: GenerationKind, actionId: string): void {
@@ -159,6 +155,9 @@ onMounted(async () => {
         {{ kind.label }}
       </button>
     </div>
+    <p class="ac-defaults-tabs-hint">
+      先选类型，下面就只列这个类型能用的模型（共 {{ modelCount }} 个）。
+    </p>
     <div class="ac-defaults-model">
       <DropdownMenu v-model:open="modelMenuOpen">
         <DropdownMenuTrigger as-child>
@@ -178,16 +177,35 @@ onMounted(async () => {
           <ChoicePicker
             :items="choiceItems"
             :current-id="currentId"
-            title="选择默认模型"
-            placeholder="搜索模型或类型…"
-            rail-label="类型"
-            group-by="group"
-            @pick="(item) => applyAction(activeKind, item.id.split('::')[1] ?? '')"
+            :title="'选择' + activeKindLabel + '默认模型'"
+            placeholder="搜索模型…"
+            rail-label="平台"
+            group-by="platform"
+            :empty-text="'还没有可用的' + activeKindLabel + '模型'"
+            @pick="(item) => applyAction(activeKind, item.id)"
           />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
-    <ToolParamGroup
+
+    <!--
+      当前模型卡：一眼说清「现在选的是哪个模型、它是干什么的、有几个参数」。
+      用户口径 2026-12-10：以前打开只有一行模型名，选中态和说明都看不出来。
+    -->
+    <div v-if="currentAction" class="ac-defaults-current">
+      <div class="ac-defaults-current-head">
+        <span class="ac-defaults-current-name">{{ currentAction.title }}</span>
+        <Badge variant="secondary">{{ activeKindLabel }}默认</Badge>
+      </div>
+      <p v-if="currentAction.description" class="ac-defaults-current-desc">
+        {{ currentAction.description }}
+      </p>
+      <p class="ac-defaults-current-note">
+        {{ fieldsOf.length ? '这个模型有 ' + fieldsOf.length + ' 个参数，默认值在下面改。' : '这个模型没有额外参数，用默认值直接生成。' }}
+      </p>
+    </div>
+
+    <ToolParamPanel
       v-if="fieldsOf.length"
       :params="fieldsOf as never"
       :values="values[activeKind]"
@@ -235,6 +253,7 @@ onMounted(async () => {
   max-height: none;
 }
 .ac-defaults-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.ac-defaults-tabs-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ui-ink-dim, #919191); }
 .ac-defaults-tab { padding: 4px 10px; border: 1px solid var(--ui-line, #363636); border-radius: 999px; font-size: 12px; color: var(--ui-ink-dim, #919191); background: transparent; cursor: pointer; }
 .ac-defaults-tab.is-active { border-color: var(--ui-accent, #8ab4f8); color: var(--ui-ink, #f7f7f7); background: color-mix(in srgb, var(--ui-accent, #8ab4f8) 14%, transparent); }
 .ac-defaults-model { display: flex; align-items: center; gap: 8px; }
@@ -242,4 +261,30 @@ onMounted(async () => {
 .ac-defaults-empty { margin: 0; font-size: 12px; color: var(--ui-ink-dim, #919191); }
 .ac-defaults-saved { margin: 0; font-size: 12px; color: var(--ui-accent, #8ab4f8); }
 .ac-defaults-actions { display: flex; justify-content: flex-end; }
+
+/*
+ * 当前模型卡：模型名 + 「X 默认」徽章 + 一句描述 + 参数数量说明。
+ * 用户口径 2026-12-10：以前打开只有一行模型名，既看不出选中的是哪个，也看不出它是干什么的。
+ */
+.ac-defaults-current {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line, #363636);
+  border-radius: 10px;
+  background: var(--ui-panel-soft, rgb(255 255 255 / 0.04));
+}
+.ac-defaults-current-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ac-defaults-current-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink, #f7f7f7);
+}
+.ac-defaults-current-desc { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ui-ink-dim, #919191); }
+.ac-defaults-current-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ui-ink-mute, #8c95a3); }
 </style>

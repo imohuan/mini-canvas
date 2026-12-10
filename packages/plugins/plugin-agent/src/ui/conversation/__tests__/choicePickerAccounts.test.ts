@@ -115,10 +115,30 @@ describe('ChoicePicker 多账号二级菜单', () => {
     expect(src).toContain('DropdownMenuSubTrigger')
     expect(src).toContain('DropdownMenuSubContent')
     // 两个视图都要有：卡片 + 分栏
-    expect(src.match(/<DropdownMenuSubTrigger v-if="hasAccounts/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
+    expect(src.match(/<DropdownMenuSub v-if="hasAccounts/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
     // 不再自己画浮层 / 自己管 hover 计时
     expect(src).not.toContain('ac-account-pop')
     expect(src).not.toContain('Teleport to="body"')
     expect(src).not.toContain('@mouseenter="openAccountSoon')
+  })
+
+  /**
+   * 面板被**内嵌**到没有菜单根的地方（设置页的 A2UI 预览）时不能报错。
+   *
+   * 根因（2026-12-10 实测）：以前每一行都无条件包一层 DropdownMenuSub，而它必须
+   * 挂在 MenuRoot / MenuSub 里（reka 的 MenuContext 注入）。内嵌使用直接抛
+   * 「Injection Symbol(MenuContext) not found」，整个预览区渲染失败。
+   * 所以这一层**只有真有多账号时才渲染**。
+   */
+  it('没有多账号时不渲染 DropdownMenuSub（内嵌到设置页也不报错）', async () => {
+    const html = await render([{ id: 'a', title: 'Seedream 5.0' }])
+    expect(html).not.toContain('data-stub="DropdownMenuSub"')
+    expect(html).toContain('ac-model-entry')
+  })
+
+  it('有多账号时仍然渲染 DropdownMenuSub（账号菜单不能丢）', async () => {
+    const html = await render([{ id: 'a', title: 'Seedream 5.0', accounts: TWO }])
+    expect(html).toContain('data-stub="DropdownMenuSub"')
+    expect(html).toContain('选择账号')
   })
 })

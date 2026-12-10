@@ -4,6 +4,8 @@
  * 只走后台已有的 `/api/actions` 和 `/api/actions/labels`，不在前端猜 provider 字段。
  */
 import { withAdminToken } from '@plume-canvas/plugin-sdk'
+import { BUILTIN_GENERATION_TOOL, type A2UIToolSpec } from './a2ui.js'
+import { actionToFields } from './approvalUi.js'
 import {
   emptyGenerationDefaults,
   normalizeGenerationDefaults,
@@ -69,6 +71,41 @@ export function defaultValuesOfAction(action: GenerationActionView): Record<stri
     }
   }
   return values
+}
+
+/**
+ * 某个类型（图片 / 视频 / 音频 / 文本）能选的动作。
+ *
+ * 动作没声明 `nodeTypes` = 哪一类节点都能用；声明了就只服务那几类。
+ * 生成默认面板与内置预览都按这个口径列模型，避免「类型切换」和「模型列表」
+ * 各说一套（用户口径 2026-12-10：两处信息重复，看不懂）。
+ */
+export function actionsForKind(
+  actions: GenerationActionView[],
+  kind: GenerationKind,
+): GenerationActionView[] {
+  return actions.filter((action) => !action.nodeTypes?.length || action.nodeTypes.includes(kind))
+}
+
+/**
+ * 内置生成模型（`generation_create`）的 A2UI 预览规格。
+ *
+ * 关键：**预览哪个模型由调用方给**（用户口径 2026-12-10）。
+ * 以前固定取 `actions[0]`，设置页只能表达「清单里的第一个模型」，
+ * 换一个模型就不是这个界面了 —— 标题、描述、参数全都对不上。
+ */
+export function builtinGenerationSpec(action: GenerationActionView | undefined): A2UIToolSpec {
+  const fields = action ? actionToFields(action) : []
+  return {
+    version: 1,
+    kind: 'component',
+    toolName: BUILTIN_GENERATION_TOOL,
+    title: action?.title ?? '生成模型（内置）',
+    description: action?.description ?? '没有读到生成动作清单：后台没起，或还没有配置任何生成模型。',
+    fields,
+    fallbackJson: !action,
+    schemaHash: 'builtin-generation',
+  }
 }
 
 function parseActions(body: unknown): GenerationActionView[] {
