@@ -17,6 +17,7 @@ import {
   baseToolName,
   decideTool,
   normalizePolicy,
+  policyMode,
   type ApprovalPolicy,
 } from './approval.js'
 import { canvasWorkspaceDir } from './agentPaths.js'
@@ -91,9 +92,13 @@ export class AgentRuntime {
     this.policy = normalizePolicy(deps.initialPolicy)
   }
 
-  /** 规则列表（界面读它渲染、点开关改它） */
+  /** 规则列表（界面读它渲染、点开关改它）；mode 一并返回，审核模式三态要完整往返 */
   getPolicy(): ApprovalPolicy {
-    return { enabled: this.policy.enabled, rules: this.policy.rules.map((r) => ({ ...r })) }
+    return {
+      enabled: this.policy.enabled,
+      ...(this.policy.mode ? { mode: this.policy.mode } : {}),
+      rules: this.policy.rules.map((r) => ({ ...r })),
+    }
   }
 
   setPolicy(next: ApprovalPolicy): void {
@@ -631,16 +636,15 @@ export class AgentRuntime {
         // 用**实时**策略：用户在设置里改了规则列表，应当下一句就生效，
         // 而不是等新会话（规则列表页的名字就叫「监听并设置哪些工具需要审批」）。
         const policy = entry.policyOverridden ? entry.policy : this.policy
-        const decision = decideTool(policy, name)
         // A2UI 工具标签本身就是「需要确认」的清单：只要保存过界面，运行时就必须拦，
         // 不再依赖审批规则列表里有没有同名规则（用户口径 2026-12-09）。
         const ui = this.deps.resolveA2UI
           ? await this.deps.resolveA2UI(name).catch(() => undefined)
             ?? await this.deps.resolveA2UI(baseToolName(name)).catch(() => undefined)
           : undefined
-        const effective = ui ? 'ask' : decision
-        this.log('tool decision', { tool: name, decision: effective, ...(ui ? { a2ui: true } : {}) })
-        if (effective !== 'ask') return 'allow'
+        const decision = decideTool(policy, name, { a2ui: Boolean(ui) })
+        this.log('tool decision', { tool: name, decision, ...(ui ? { a2ui: true } : {}) })
+        if (decision !== 'ask') return 'allow'
         // 需要询问：挂起，把卡片推给界面，等用户点允许 / 拒绝
         const approvalId = 'ap-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
         // 工具调用 id 用 SDK 的**真字段** tool_call_id（此前读的是 payload.id —— 它不存在，
@@ -705,7 +709,23 @@ export class AgentRuntime {
         return final
       }
 
-      const runMessages = entry.session.run(userMessages, { signal: own.signal, approve })
+      /**
+       * 完全放行模式（`off`）下 `ask` 也不能执行：ask 会停下来等人回答、阻塞任务，
+       * 与「完全不拦」的语义相悖。approve 只认 allow/deny（deny 文案固定），没法说明原因，
+       * 所以改用 preToolUse：它在 approve 之前被调用，deny 时 SDK 会把 reason 写进
+       * 工具返回（「Tool call denied by the <name> hook: <reason>」），AI 能看到被拒原因。
+       * 其它模式（rules/a2ui）下 ask 由 decideTool 返回 ask、照常走审批卡片，这里返回 null。
+       */
+      const preToolUse = async (toolCall: unknown): Promise<unknown> => {
+        const payload = (toolCall as { payload?: Record<string, unknown> })?.payload ?? {}
+        const name = String(payload.name ?? '')
+        if (baseToolName(name) !== 'ask') return null
+        const policy = entry.policyOverridden ? entry.policy : this.policy
+        if (policyMode(policy) !== 'off') return null
+        this.log('tool decision', { tool: name, decision: 'deny', reason: 'off mode blocks ask' })
+        return { events: [], decision: 'deny', name: 'ask-blocked', reason: '当前模式下禁止使用 ask' }
+      }
+      const runMessages = entry.session.run(userMessages, { signal: own.signal, approve, preToolUse })
       const runIterator = (
         runMessages as unknown as AsyncGenerator<unknown, unknown, unknown>
       )[Symbol.asyncIterator]()

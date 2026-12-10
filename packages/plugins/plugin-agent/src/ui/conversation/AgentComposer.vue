@@ -414,7 +414,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
             @saved="onDefaultsSaved"
           />
 
-          <!-- 授权方式：按列表确认 / 完全自动授权（与设置→Agent→审批规则 是同一个开关）。
+          <!-- 审核模式：拦截审核规则 / 只拦 A2UI / 完全不拦截（与设置→Agent→审批规则 是同一个策略）。
                布局照 docs/demo/agent-select-panels 的「审核」面板：标题 + 计数 + 右侧状态小标签，
                下面两条大选项（图标托 / 标题 + 徽章 / 说明 / 单选圈）。 -->
           <!-- placement=top-end：菜单右缘对按钮右缘（向左铺开）。
@@ -423,9 +423,9 @@ const HoverCardContent = useUiComponent('HoverCardContent')
           <DropdownMenu :open="composerMenuOpen('auth')" @update:open="(v: boolean) => setComposerMenuOpen('auth', v)">
             <DropdownMenuTrigger as-child>
               <Button variant="ghost" size="icon-sm" :aria-expanded="authOpen"
-                :aria-label="'授权方式：' + (authMode === 'ask' ? '按列表确认' : '完全自动授权')"
-                :class="{ 'is-auto-auth': authMode === 'auto' }">
-                <component :is="authMode === 'ask' ? Hand : ShieldAlert" :size="16" class="size-4" />
+                :aria-label="'审核模式：' + (AUTH_MODES.find((m) => m.value === authMode)?.label ?? '拦截审核规则')"
+                :class="{ 'is-auto-auth': authMode === 'off' }">
+                <component :is="authMode === 'off' ? ShieldAlert : Hand" :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :style="{ width: '360px' }">
@@ -436,9 +436,11 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                       <!-- 标题左侧的图标与触发器一致：选中哪条，触发器就显示哪个图标
                            （用户 2026-11-07：下拉里的标题也要带图标） -->
                       <span class="ac-panel-title">审核模式</span>
-                      <span class="ac-panel-count">2</span>
+                      <span class="ac-panel-count">3</span>
                     </div>
-                    <span class="ac-review-state">{{ authMode === 'ask' ? '按列表拦截' : '全部放行' }}</span>
+                    <span class="ac-review-state">{{
+                      authMode === 'rules' ? '按规则拦截' : authMode === 'a2ui' ? '只拦 A2UI' : '全部放行'
+                    }}</span>
                   </div>
                   <p class="ac-panel-lede">决定工具调用要不要先停下来问你。</p>
                 </div>
@@ -450,7 +452,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                       <span class="ac-option-title">
                         <component :is="m.icon" :size="14" class="ac-option-icon" aria-hidden="true" />
                         <span class="ac-option-label">{{ m.label }}</span>
-                        <Badge :variant="m.value === 'auto' ? 'destructive' : 'secondary'">{{ m.value === 'auto' ? '谨慎' : '推荐' }}</Badge>
+                        <Badge :variant="m.value === 'off' ? 'destructive' : 'secondary'">{{ m.value === 'off' ? '谨慎' : '推荐' }}</Badge>
                         <!-- 选中标记：只画在选中的那一条上（用户 2026-11-21：以前两条都常亮，
                              看着像两个都选中了）。与模型面板同一套模板写法：v-if 决定渲不渲染。 -->
                         <span v-if="authMode === m.value" class="ac-check-mark ac-review-check" aria-hidden="true">

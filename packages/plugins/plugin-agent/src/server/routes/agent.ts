@@ -601,6 +601,13 @@ export function agentRoutes(
     const body = await safeJson(c)
     if (!body) return c.json({ ok: false, error: 'body 不是合法 JSON' }, 400)
     const enabled = body.enabled !== false
+    // 审核模式：三态之一；不传或传错时按 enabled 推（与 normalizePolicy 的老数据口径一致）
+    const mode: 'rules' | 'a2ui' | 'off' =
+      body.mode === 'rules' || body.mode === 'a2ui' || body.mode === 'off'
+        ? body.mode
+        : enabled
+          ? 'rules'
+          : 'off'
     const rawRules = Array.isArray(body.rules) ? body.rules : []
     const rules = rawRules
       .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object')
@@ -614,7 +621,7 @@ export function agentRoutes(
         ...(r.source === 'a2ui' ? { source: 'a2ui' as const } : r.source === 'manual' ? { source: 'manual' as const } : {}),
       }))
       .filter((r) => r.pattern)
-    runtime.setPolicy({ enabled, rules })
+    runtime.setPolicy({ enabled, mode, rules })
     return c.json({ ok: true, policy: runtime.getPolicy() })
   })
 

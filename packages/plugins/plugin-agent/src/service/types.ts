@@ -90,6 +90,8 @@ export interface ApprovalRuleRow {
 
 export interface ApprovalPolicyView {
   enabled: boolean
+  /** 审核模式：rules = 按规则清单拦（含 A2UI）；a2ui = 只拦 A2UI 与 ask；off = 全放行 */
+  mode?: 'rules' | 'a2ui' | 'off'
   rules: ApprovalRuleRow[]
 }
 

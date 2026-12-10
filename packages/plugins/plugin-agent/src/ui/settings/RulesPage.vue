@@ -55,16 +55,27 @@ const editDirty = computed(() => {
 const defaultOf = (rule: ApprovalRuleRow): ApprovalRuleRow | undefined =>
   DEFAULT_RULES.find((d) => d.id === rule.id || d.pattern === rule.pattern)
 
-async function persist(rules: ApprovalRuleRow[], enabled = s.policy.enabled): Promise<void> {
+type PolicyMode = 'rules' | 'a2ui' | 'off'
+/** 当前生效的审核模式（老数据没有 mode 时按 enabled 推，与后端 policyMode 同一口径） */
+const mode = computed<PolicyMode>(() => s.policy.mode ?? (s.policy.enabled ? 'rules' : 'off'))
+/** 审核模式三档（与输入框左下角那个下拉是同一个策略，两处一改都变） */
+const MODES: Array<{ value: PolicyMode; label: string; desc: string }> = [
+  { value: 'rules', label: '拦截审核规则', desc: '按下面这份规则清单拦；A2UI 工具同样需要确认。' },
+  { value: 'a2ui', label: '只拦 A2UI', desc: '只拦 A2UI 工具和 ask；规则清单不生效，直接放行。' },
+  { value: 'off', label: '完全不拦截', desc: '全部放行；ask 会被直接打回并说明原因，不会弹卡。' },
+]
+
+async function persist(rules: ApprovalRuleRow[], nextMode = mode.value): Promise<void> {
   busy.value = true
   try {
-    await agent.savePolicy({ enabled, rules })
+    await agent.savePolicy({ enabled: nextMode === 'rules', mode: nextMode, rules })
   } finally {
     busy.value = false
   }
 }
-function toggleEnabled(): void {
-  void persist(s.policy.rules, !s.policy.enabled)
+function pickMode(next: PolicyMode): void {
+  if (next === mode.value) return
+  void persist(s.policy.rules, next)
 }
 function toggleRule(rule: ApprovalRuleRow): void {
   if (rule.alwaysAsk) return
@@ -201,17 +212,26 @@ async function restoreAll(): Promise<void> {
         </Button>
       </div>
 
-      <ShadcnSettingsSection title="总开关">
-        <ShadcnSettingsRow
-          label="按列表确认"
-          description="打开 = 命中下面清单的工具先问你；关掉 = 普通工具放行，但 ask 仍然会问"
-        >
-          <Switch
-            :model-value="s.policy.enabled"
-            aria-label="按列表确认"
-            @update:model-value="toggleEnabled"
-          />
-        </ShadcnSettingsRow>
+      <ShadcnSettingsSection title="审核模式" description="决定工具调用要不要先停下来问你；与输入框左下角的审核模式是同一个开关">
+        <div class="ap-mode-list" role="radiogroup" aria-label="审核模式">
+          <button
+            v-for="m in MODES"
+            :key="m.value"
+            type="button"
+            role="radio"
+            class="ap-mode-item"
+            :class="{ 'is-active': mode === m.value }"
+            :aria-checked="mode === m.value"
+            :disabled="busy"
+            @click="pickMode(m.value)"
+          >
+            <span class="ap-mode-title">
+              <span class="ap-mode-radio" aria-hidden="true" />
+              <span class="ap-mode-label">{{ m.label }}</span>
+            </span>
+            <span class="ap-mode-desc">{{ m.desc }}</span>
+          </button>
+        </div>
       </ShadcnSettingsSection>
 
       <ShadcnSettingsSection title="需要审批的工具" :description="s.policy.rules.length + ' 条规则'" class="ap-flush-card">
@@ -284,4 +304,34 @@ async function restoreAll(): Promise<void> {
 .ap-rule-detail-title { margin: 6px 0 0; font-size: calc(var(--plume-size-control-font, 0.875rem) + 2px); font-weight: 700; color: var(--ui-ink, #18202b); }
 .ap-input { width: 100%; }
 .ap-flush-card :deep(.shadcn-settings-section__body) { border: 0; background: transparent; padding: 0; overflow: visible; }
+
+/* —— 审核模式三档 —— 单选列表：点整行切换，选中行描边 + 实心圆点 */
+.ap-mode-list { display: flex; flex-direction: column; gap: 8px; }
+.ap-mode-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line, #e2e5ea);
+  border-radius: var(--plume-control-radius, 8px);
+  background: var(--ui-panel-soft, #fff);
+  text-align: left;
+  cursor: pointer;
+}
+.ap-mode-item:disabled { cursor: not-allowed; opacity: 0.6; }
+.ap-mode-item.is-active { border-color: var(--ui-accent, #2f6fed); }
+.ap-mode-title { display: flex; align-items: center; gap: 8px; }
+.ap-mode-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--ui-line, #e2e5ea);
+  border-radius: 999px;
+}
+.ap-mode-item.is-active .ap-mode-radio {
+  border: 4px solid var(--ui-accent, #2f6fed);
+}
+.ap-mode-label { font-size: var(--plume-size-control-font, 0.875rem); font-weight: 600; color: var(--ui-ink, #18202b); }
+.ap-mode-desc { padding-left: 22px; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); color: var(--ui-ink-dim, #6b7280); }
 </style>

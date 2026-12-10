@@ -18,28 +18,33 @@ export function useAgentNotify(
 ) {
 const { queue } = deps
 /**
- * 授权方式（输入框左下角那个下拉）。
+ * 审核模式（输入框左下角那个下拉）。
  *
- * 它**直接映射**服务端的审批策略开关（policy.enabled），是同一条通道的两个入口 ——
- * 不是又存一份本地状态（两份必然漂移）。
- *   · 完全自动授权 = policy.enabled 关掉 = 普通工具直接放行（ask 仍然问）；
- *   · 按列表确认   = policy.enabled 打开 = 命中规则列表的工具先问用户（设置 → Agent → 审批规则）。
+ * 它**直接映射**服务端的审批策略（policy.mode），是同一条通道的两个入口 ——
+ * 不是又存一份本地状态（两份必然漂移）。三个档位（用户口径 2026-12-11）：
+ *   · 拦截审核规则 = mode 'rules'：按规则清单拦，**A2UI 也拦**；
+ *   · 只拦 A2UI   = mode 'a2ui'：只拦 A2UI（保存过界面的工具）与 ask，规则清单不生效；
+ *   · 完全不拦截   = mode 'off'：全部放行；ask 会被直接打回（它阻塞任务），不会弹卡。
  *
  * 与规则列表页共用同一个 agent.savePolicy，所以这里一改、那边立刻就变。
  */
 const AUTH_MODES = [
   // 图标与配色（用户口径 2026-10-03）：
-  //   按列表确认   = 手掌；**无色**（默认样式）—— "先停一下"是常态，不该用彩色喊出来；
-  //   完全自动授权 = 盾牌 + 感叹号；**琥珀色**（图标与文字都染）—— 唯一需要用户留意的那个选项。
+  //   需要「先停一下」的两档 = 手掌；**无色**（默认样式）—— 拦是常态，不该用彩色喊出来；
+  //   完全不拦截 = 盾牌 + 感叹号；**琥珀色**（图标与文字都染）—— 这一档把 ask 也禁了，需要用户留意。
   // 与 ChatGPT 那份授权菜单的差别：那边"审核"带琥珀、"放行"带红；我们反过来，只给放行上色。
-  { value: 'ask', label: '按列表确认', hint: '只拦 A2UI 工具和自定义规则；其它工具直接执行。', icon: Hand, tone: 'plain' },
-  { value: 'auto', label: '完全自动授权', hint: '普通工具直接执行；ask 仍然会弹卡。', icon: ShieldAlert, tone: 'auto' },
+  { value: 'rules', label: '拦截审核规则', hint: '按审核规则清单拦截；A2UI 工具同样需要确认。', icon: Hand, tone: 'plain' },
+  { value: 'a2ui', label: '只拦 A2UI', hint: '只拦 A2UI 工具和 ask；审核规则清单不生效，直接放行。', icon: Hand, tone: 'plain' },
+  { value: 'off', label: '完全不拦截', hint: '全部放行；ask 会被直接打回并说明原因，不会弹卡。', icon: ShieldAlert, tone: 'auto' },
 ] as const
-const authMode = computed<'ask' | 'auto'>(() => (s.policy.enabled ? 'ask' : 'auto'))
-function setAuthMode(mode: 'ask' | 'auto'): void {
-  const enabled = mode === 'ask'
-  if (enabled === s.policy.enabled) return
-  void agent.savePolicy({ enabled, rules: s.policy.rules })
+type AuthMode = (typeof AUTH_MODES)[number]['value']
+const authMode = computed<AuthMode>(() =>
+  s.policy.mode ?? (s.policy.enabled ? 'rules' : 'off'),
+)
+function setAuthMode(mode: AuthMode): void {
+  if (mode === authMode.value) return
+  // enabled 始终跟着 mode 走（rules = 看清单），后端 normalizePolicy 也按同一套口径推
+  void agent.savePolicy({ enabled: mode === 'rules', mode, rules: s.policy.rules })
 }
 
 /**

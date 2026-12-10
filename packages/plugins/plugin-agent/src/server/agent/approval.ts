@@ -26,10 +26,24 @@ export interface ApprovalRule {
 }
 
 export interface ApprovalPolicy {
-  /** 总开关：关 = 不拦普通清单；alwaysAsk 仍然生效。 */
+  /**
+   * 旧字段：等价于 `mode === 'rules'`。读老数据时用来推 mode，写入时始终保持同步。
+   *
+   * 为什么不直接删：数据根里的历史策略、规则页、测试都还在读它；
+   * 保留一个派生值比一次性迁移所有落盘数据安全。
+   */
   enabled: boolean
+  /**
+   * 审核模式（用户口径 2026-12-11，三个选项）：
+   * - `rules`：按下面这份规则清单拦，**A2UI 也拦**；
+   * - `a2ui`：只拦 A2UI（保存过界面的工具）与 `ask`，规则清单不生效、直接放行；
+   * - `off`：什么都不拦；`ask` 也不允许执行（运行时直接打回并说明原因）。
+   */
+  mode?: ApprovalMode
   rules: ApprovalRule[]
 }
+
+export type ApprovalMode = 'rules' | 'a2ui' | 'off'
 
 export type ApprovalDecision = 'allow' | 'ask' | 'deny'
 
@@ -42,6 +56,7 @@ export type ApprovalDecision = 'allow' | 'ask' | 'deny'
  */
 export const DEFAULT_POLICY: ApprovalPolicy = {
   enabled: true,
+  mode: 'rules',
   rules: [
     { id: 'ask', pattern: 'ask', ask: true, alwaysAsk: true, builtin: true, label: '通用询问' },
     { id: 'generation', pattern: 'generation_create', ask: true, builtin: true, label: '执行生成模型' },
@@ -50,6 +65,12 @@ export const DEFAULT_POLICY: ApprovalPolicy = {
     { id: 'write', pattern: 'write_file', ask: false, builtin: true, label: '写文件' },
     { id: 'edit', pattern: 'edit_file', ask: false, builtin: true, label: '改文件' },
   ],
+}
+
+/** 读一个策略实际生效的模式（老数据没有 mode 时按 enabled 推）。 */
+export function policyMode(policy: ApprovalPolicy): ApprovalMode {
+  if (policy.mode === 'rules' || policy.mode === 'a2ui' || policy.mode === 'off') return policy.mode
+  return policy.enabled ? 'rules' : 'off'
 }
 
 /** 去掉 MCP 前缀：`mcp__canvas__ask` → `ask` */
@@ -94,8 +115,27 @@ export function matchApprovalRule(
   return policy.rules.find((r) => matchesTool(r.pattern, toolName))
 }
 
-/** 判定一次工具调用该怎么处理；没有命中规则 = 放行。 */
-export function decideTool(policy: ApprovalPolicy, toolName: string): ApprovalDecision {
+/**
+ * 判定一次工具调用该怎么处理。
+ *
+ * `a2ui` = 这个工具**保存过 A2UI 界面**（由调用方查好再传进来）。
+ * 三个模式的分工见 {@link ApprovalMode} 的注释。
+ */
+export function decideTool(
+  policy: ApprovalPolicy,
+  toolName: string,
+  opts: { a2ui?: boolean } = {},
+): ApprovalDecision {
+  const mode = policyMode(policy)
+  const isAsk = baseToolName(toolName) === 'ask'
+  // 完全不拦：连 A2UI 也不拦；ask 由运行时单独打回（见 runtime 的 preToolUse）
+  if (mode === 'off') return 'allow'
+  // ask 是「必须停下来问」的工具：rules / a2ui 两档都拦
+  if (isAsk) return 'ask'
+  // 只拦 A2UI：规则清单完全不看
+  if (mode === 'a2ui') return opts.a2ui ? 'ask' : 'allow'
+  // 按规则清单：A2UI 也算需要确认的界面
+  if (opts.a2ui) return 'ask'
   const rule = matchApprovalRule(policy, toolName)
   if (!rule) return 'allow'
   return rule.ask ? 'ask' : 'allow'
@@ -114,10 +154,20 @@ function cloneRule(rule: ApprovalRule): ApprovalRule {
  */
 export function normalizePolicy(raw: unknown): ApprovalPolicy {
   if (!raw || typeof raw !== 'object') {
-    return { enabled: DEFAULT_POLICY.enabled, rules: DEFAULT_POLICY.rules.map(cloneRule) }
+    return {
+      enabled: DEFAULT_POLICY.enabled,
+      mode: DEFAULT_POLICY.mode,
+      rules: DEFAULT_POLICY.rules.map(cloneRule),
+    }
   }
-  const obj = raw as { enabled?: unknown; rules?: unknown }
+  const obj = raw as { enabled?: unknown; mode?: unknown; rules?: unknown }
   const enabled = typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_POLICY.enabled
+  const mode: ApprovalMode =
+    obj.mode === 'rules' || obj.mode === 'a2ui' || obj.mode === 'off'
+      ? obj.mode
+      : enabled
+        ? 'rules'
+        : 'off'
   const userRules: ApprovalRule[] = []
   const seen = new Set<string>()
   if (Array.isArray(obj.rules)) {
@@ -171,5 +221,6 @@ export function normalizePolicy(raw: unknown): ApprovalPolicy {
   for (const r of userRules) {
     if (!used.has(r.pattern)) out.push(r)
   }
-  return { enabled, rules: out }
+  // enabled 始终跟着 mode 走（rules = 看清单），老读者读到的是同一个语义
+  return { enabled: mode === 'rules', mode, rules: out }
 }
