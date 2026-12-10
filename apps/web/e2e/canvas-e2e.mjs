@@ -156,9 +156,10 @@ await page.waitForTimeout(600);
 // 点弹窗外的空白处 = 遮罩（用左下角，任何皮/任何尺寸下都在弹窗之外）
 await page.mouse.click(12, 820);
 await page.waitForTimeout(400);
-check('点遮罩能关闭设置面板', !(await panelOpen()));
-await settingsBtn().click();
-await page.waitForTimeout(600);
+// 用户口径 2026-12-11：点遮罩**不再**关闭 —— 改设置时手滑点到外面，整块面板就没了很烦人。
+// 关闭只留两条明确的路：右上角 ✕ 与 Esc（下面两条各测一次）。
+check('点遮罩不会关闭设置面板', await panelOpen());
+// 面板还开着：这里不能再点设置按钮（那是开关，会把它关掉），直接按 Esc。
 await page.keyboard.press('Escape');
 await page.waitForTimeout(400);
 check('Esc 能关闭设置面板', !(await panelOpen()));

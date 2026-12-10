@@ -12,6 +12,9 @@
  *     拖拽 / 右下角 resize / 最小化成悬浮球。**不提供任何中间容器**。
  *   - 槽里的皮 = **中间层**：左导航 + 右侧设置项都归它（声明 props.settings 即可），不碰窗口级行为。
  *
+ * 关闭入口（用户口径 2026-12-11）：**点遮罩不关**，只留右上角 ✕ 与 Esc。
+ * 改设置时手滑点到面板外面是常事，一点整块面板就没了很烦人。
+ *
  * 关闭通道：外壳 emit('close') → SettingsHost → ctx.emit('settings:ui-close') → 宿主收起面板。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -26,10 +29,23 @@ const props = withDefaults(
     title?: string
     /** 标题栏上方的小字 */
     eyebrow?: string
-    /** 是否允许点遮罩 / 按 Esc 关闭（默认 true） */
+    /**
+     * 是否允许**点遮罩**关闭。
+     *
+     * 默认 **false**（用户口径 2026-12-11）：改设置时很容易手滑点到面板外面，
+     * 一点整个面板就没了、刚改的东西还没看就得重开。
+     * 关闭只留两条明确的路：右上角 ✕ 与 Esc。
+     */
     closeOnMask?: boolean
+    /**
+     * 是否允许按 **Esc** 关闭。默认 true。
+     *
+     * 与 `closeOnMask` 分开（以前两者共用一个开关）：遮罩是「手滑」，
+     * Esc 是「明确的退出意图」，不该一起被关掉。
+     */
+    closeOnEsc?: boolean
   }>(),
-  { title: '设置', eyebrow: '偏好', closeOnMask: true },
+  { title: '设置', eyebrow: '偏好', closeOnMask: false, closeOnEsc: true },
 )
 
 const emit = defineEmits<{ (e: 'close'): void }>()
@@ -41,7 +57,7 @@ function onMaskClick(): void {
   if (props.closeOnMask) close()
 }
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && props.closeOnMask) close()
+  if (e.key === 'Escape' && props.closeOnEsc) close()
 }
 
 // —— 浮动窗口模式：脱离遮罩，居中→绝对坐标，顶部可拖，右下可 resize，限制不出屏与最小尺寸 ——

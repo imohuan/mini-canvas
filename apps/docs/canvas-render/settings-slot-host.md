@@ -154,12 +154,15 @@ const settingsOpen = ref(false)
 defineProps<{
   title?: string        // 标题栏主标题，默认 '设置'
   eyebrow?: string      // 标题栏上方的小字，默认 '偏好'
-  closeOnMask?: boolean // 是否允许点遮罩 / 按 Esc 关闭，默认 true
+  closeOnMask?: boolean // 是否允许**点遮罩**关闭，默认 false
+  closeOnEsc?: boolean  // 是否允许按 **Esc** 关闭，默认 true
 }>()
 defineEmits<{ (e: 'close'): void }>()
 ```
 
 外壳管的东西（源码注释里逐条列了）：遮罩 / 居中 / 盒子尺寸 / 标题栏 / ✕ / Esc / 点遮罩关闭 / 转浮动窗口 / 顶部拖拽 / 右下角 resize。
+
+**关闭入口只有两条**：右上角 ✕ 与 Esc（用户口径 2026-12-11）。**点遮罩不关** —— 改设置时手滑点到面板外面是常事，一点整块面板就没了很烦人。`closeOnMask` 默认 `false`；`closeOnEsc` 与它**分开**（以前两者共用一个开关），遮罩是「手滑」、Esc 是明确的退出意图，不该一起被关掉。
 
 标题栏只有两枚按钮：**转浮动窗口**（shadcn `Button`，图标是小窗，悬浮时再点回到弹窗）与 **关闭**。原来的「最小化成悬浮球」按钮已从标题栏撤掉；悬浮球的代码与能力仍在，调试工具或宿主需要缩小入口时可自行调用。
 
