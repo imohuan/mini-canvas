@@ -5,7 +5,7 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
-import { AudioLines, FileText, Image, Save, Video } from 'lucide-vue-next'
+import { AudioLines, ChevronsUpDown, FileText, Image, Save, SlidersHorizontal, Video } from 'lucide-vue-next'
 import { useAgent } from '../../plugin/useAgent.js'
 import {
   defaultValuesOfAction,
@@ -22,6 +22,9 @@ import {
 
 const Button = useUiComponent('Button')
 const ToolParamGroup = useUiComponent('toolParamGroup')
+const DropdownMenu = useUiComponent('DropdownMenu')
+const DropdownMenuTrigger = useUiComponent('DropdownMenuTrigger')
+const DropdownMenuContent = useUiComponent('DropdownMenuContent')
 
 defineProps<{ open?: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -40,7 +43,7 @@ const activeKind = ref<GenerationKind>('video')
 const query = ref('')
 const busy = ref(false)
 const saved = ref(false)
-let savedTimer: ReturnType<typeof setTimeout> | undefined
+const modelMenuOpen = ref(false)
 
 const KINDS: Array<{ key: GenerationKind; label: string; icon: typeof Image }> = [
   { key: 'image', label: '图片', icon: Image },
@@ -73,6 +76,7 @@ const currentId = computed(() =>
     : '',
 )
 const fieldsOf = computed(() => (currentAction.value ? actionToFields(currentAction.value) : []))
+const modelTriggerLabel = computed(() => currentAction.value?.title ?? '选择默认模型')
 
 function pickKind(kind: GenerationKind): void {
   activeKind.value = kind
@@ -89,6 +93,7 @@ function applyAction(kind: GenerationKind, actionId: string): void {
     },
   }
   values[kind] = action ? defaultValuesOfAction(action) : {}
+  modelMenuOpen.value = false
 }
 
 function onFieldChange(kind: GenerationKind, key: string, value: string | number | boolean): void {
@@ -111,11 +116,6 @@ async function save(): Promise<void> {
     }
     await agent.saveGenerationDefaults({ ...defaults.value, byType })
     saved.value = true
-    if (savedTimer) clearTimeout(savedTimer)
-    savedTimer = setTimeout(() => {
-      saved.value = false
-      emit('update:open', false)
-    }, 1200)
   } finally {
     busy.value = false
   }
@@ -160,15 +160,32 @@ onMounted(async () => {
       </button>
     </div>
     <div class="ac-defaults-model">
-      <ChoicePicker
-        :items="choiceItems"
-        :current-id="currentId"
-        title="选择默认模型"
-        placeholder="搜索模型或类型…"
-        rail-label="类型"
-        group-by="group"
-        @pick="(item) => applyAction(activeKind, item.id.split('::')[1] ?? '')"
-      />
+      <DropdownMenu v-model:open="modelMenuOpen">
+        <DropdownMenuTrigger as-child>
+          <Button variant="outline" size="sm" class="ac-defaults-trigger" type="button"
+            :aria-label="'选择' + KINDS.find((kind) => kind.key === activeKind)?.label + '默认模型'">
+            <SlidersHorizontal aria-hidden="true" />
+            <span class="ac-defaults-trigger-label">{{ modelTriggerLabel }}</span>
+            <ChevronsUpDown class="ac-defaults-caret" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          side="bottom"
+          update-position-strategy="always"
+          class="ac-defaults-menu"
+        >
+          <ChoicePicker
+            :items="choiceItems"
+            :current-id="currentId"
+            title="选择默认模型"
+            placeholder="搜索模型或类型…"
+            rail-label="类型"
+            group-by="group"
+            @pick="(item) => applyAction(activeKind, item.id.split('::')[1] ?? '')"
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
     <ToolParamGroup
       v-if="fieldsOf.length"
@@ -188,6 +205,35 @@ onMounted(async () => {
 
 <style scoped>
 .ac-defaults { display: flex; flex-direction: column; gap: 10px; }
+.ac-defaults-trigger {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 34px;
+  padding-inline: 10px;
+}
+.ac-defaults-trigger-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-weight: 500;
+}
+.ac-defaults-caret { width: 14px; height: 14px; color: var(--ui-ink-dim, #919191); }
+.ac-defaults-menu {
+  width: min(588px, calc(100vw - 24px));
+  height: min(400px, calc(100dvh - 220px));
+  padding: 0;
+  overflow: hidden;
+}
+.ac-defaults-menu :deep(.ac-panel),
+.ac-defaults-menu :deep(.ac-model-panel),
+.ac-defaults-menu :deep(.cp-panel) {
+  height: 100%;
+  min-height: 0 !important;
+  max-height: none;
+}
 .ac-defaults-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .ac-defaults-tab { padding: 4px 10px; border: 1px solid var(--ui-line, #363636); border-radius: 999px; font-size: 12px; color: var(--ui-ink-dim, #919191); background: transparent; cursor: pointer; }
 .ac-defaults-tab.is-active { border-color: var(--ui-accent, #8ab4f8); color: var(--ui-ink, #f7f7f7); background: color-mix(in srgb, var(--ui-accent, #8ab4f8) 14%, transparent); }

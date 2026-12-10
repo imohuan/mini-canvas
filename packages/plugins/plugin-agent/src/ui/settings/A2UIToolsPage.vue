@@ -11,6 +11,8 @@ import { Eye, Plus, RefreshCw, Save, Trash2, WandSparkles } from 'lucide-vue-nex
 import { useAgent } from '../../plugin/useAgent.js'
 import type { McpProbeResult } from '../../service/types.js'
 import { BUILTIN_GENERATION_TOOL, schemaHash, specMatchesSchema, type A2UIToolSpec } from '../../model/a2ui.js'
+import { loadGenerationActions } from '../../model/generationActions.js'
+import { actionToFields } from '../../model/approvalUi.js'
 import HtmlCardFrame from '../render/HtmlCardFrame.vue'
 import './settings.css'
 
@@ -61,6 +63,7 @@ const previewValues = computed(() => {
   return out
 })
 const selectedPreviewSpec = ref<A2UIToolSpec | null>(null)
+const builtinPreviewLoading = ref(false)
 const canSave = computed(() =>
   Boolean(previewSpec.value) && previewReady.value && !previewError.value && !generating.value,
 )
@@ -125,6 +128,26 @@ function closeEditor(): void {
 
 function viewSpec(spec: A2UIToolSpec): void {
   selectedPreviewSpec.value = spec
+}
+
+async function viewBuiltinGeneration(): Promise<void> {
+  builtinPreviewLoading.value = true
+  try {
+    const actions = await loadGenerationActions()
+    const action = actions[0]
+    selectedPreviewSpec.value = {
+      version: 1,
+      kind: 'component',
+      toolName: BUILTIN_GENERATION_TOOL,
+      title: '生成模型（内置）',
+      description: '字段来自当前生成动作清单。',
+      fields: action ? actionToFields(action) : [],
+      fallbackJson: !action,
+      schemaHash: 'builtin-generation',
+    }
+  } finally {
+    builtinPreviewLoading.value = false
+  }
 }
 
 function closePreview(): void {
@@ -325,7 +348,9 @@ onMounted(async () => {
             <div class="ap-a2ui-meta">{{ BUILTIN_GENERATION_TOOL }}</div>
           </div>
           <div class="ap-a2ui-row-actions">
-            <span class="ap-a2ui-builtin-note">字段来自生成动作清单，运行时动态渲染</span>
+            <Button variant="ghost" type="button" :disabled="builtinPreviewLoading" @click="viewBuiltinGeneration">
+              <Eye aria-hidden="true" /> {{ builtinPreviewLoading ? '加载中…' : '预览' }}
+            </Button>
           </div>
         </div>
         <div class="ap-a2ui-preview" v-if="selectedPreviewSpec">
