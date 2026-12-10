@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url'
 import {
   actionsForKind,
   builtinGenerationSpec,
+  choiceItemsFromActions,
+  normalizeActionIcon,
   type GenerationActionView,
 } from '../model/generationActions.js'
 
@@ -100,23 +102,109 @@ describe('A2UI 设置页：内置生成模型预览', () => {
     expect(page).not.toContain("useUiComponent('toolParamGroup')")
   })
 
-  it('模型选择复用 ChoicePicker（卡片 / 分栏），并且能按模型切换', () => {
+  it('模型选择是下拉菜单（不常驻在页面里），并且能按模型切换', () => {
     expect(page).toContain('ChoicePicker')
     expect(page).toContain('builtinGenerationSpec')
     expect(page).toContain('builtinActionId')
+    // 用户口径 2026-12-10：模型做成下拉菜单，不是直接摆在当前页面
+    expect(page).toContain('builtinPickerOpen')
+    expect(page).toContain('DropdownMenuContent')
+    expect(page).not.toContain('ap-a2ui-preview-body')
+    expect(page).not.toContain('ap-a2ui-picker')
+  })
+
+  it('预览的可视化 UI 占满整行宽度', () => {
+    const card = /\.ap-a2ui-card \{([^}]*)\}/.exec(page)?.[1] ?? ''
+    expect(card, '找不到 .ap-a2ui-card 规则').not.toBe('')
+    expect(card).toMatch(/width:\s*100%/)
+  })
+
+  it('类型切换用组件库 Tabs，不再自绘胶囊', () => {
+    expect(page).toContain('TabsTrigger')
+    expect(page).not.toContain('ap-a2ui-kind')
+  })
+
+  it('只留图片 / 视频 / 音频（文本用的就是当前会话模型）', () => {
+    expect(page).not.toMatch(/key:\s*'text',\s*label:\s*'文本'/)
   })
 })
 
 describe('生成默认面板', () => {
   const menu = read('ui/conversation/GenerationDefaultsMenu.vue')
+  const dialog = read('ui/conversation/GenerationDefaultsDialog.vue')
+  const composer = read('ui/conversation/AgentComposer.vue')
 
-  it('参数区用带标题和说明的参数面板，不再用会吞掉标题的那一件', () => {
-    expect(menu).toContain('toolParamGroupPanel')
-    expect(menu).not.toContain("useUiComponent('toolParamGroup')")
+  it('面板就是模型选择组件本身，不再自绘头部 / 类型 pills / 当前模型卡', () => {
+    expect(menu).toContain('ChoicePicker')
+    // 用户口径 2026-12-10：红框那一坨是我自绘的，和主题不匹配又臃肿
+    expect(menu).not.toContain('ac-defaults-tab')
+    expect(menu).not.toContain('ac-defaults-current')
+    expect(menu).not.toContain('ac-panel-lede')
+    expect(menu).not.toContain('ac-defaults-trigger')
   })
 
-  it('模型列表只列当前类型，不再和类型切换重复表达全部类型', () => {
+  it('模型列表只列当前类型，默认分栏', () => {
     expect(menu).toContain('actionsForKind')
     expect(menu).not.toContain('KINDS.flatMap')
+    expect(menu).toContain("ref<'card' | 'split'>('split')")
+  })
+
+  it('只留图片 / 视频 / 音频，文本不再出现', () => {
+    expect(menu).toMatch(/key:\s*'image'/)
+    expect(menu).toMatch(/key:\s*'video'/)
+    expect(menu).toMatch(/key:\s*'audio'/)
+    expect(menu).not.toMatch(/key:\s*'text'/)
+  })
+
+  it('选中模型后把参数交给对话框（面板自己不保存）', () => {
+    expect(menu).toContain("emit('pick'")
+    expect(menu).not.toContain('saveGenerationDefaults')
+  })
+
+  it('参数对话框用带标题和说明的参数面板，并负责保存', () => {
+    expect(dialog).toContain('toolParamGroupPanel')
+    expect(dialog).not.toContain("useUiComponent('toolParamGroup')")
+    expect(dialog).toContain('saveGenerationDefaults')
+  })
+
+  it('对话框渲染在下拉菜单外面（菜单一关子树就被卸载）', () => {
+    expect(composer).toContain('<GenerationDefaultsDialog')
+    const menuClose = composer.indexOf('</DropdownMenuContent>', composer.indexOf('<GenerationDefaultsMenu'))
+    const dialogAt = composer.indexOf('<GenerationDefaultsDialog')
+    expect(menuClose, '找不到生成默认菜单的收尾').toBeGreaterThan(-1)
+    expect(dialogAt, '对话框必须排在菜单收尾之后').toBeGreaterThan(menuClose)
+  })
+})
+
+describe('动作图标归一化', () => {
+  it('base64 图片转成 <img>，不再当文字吐出来', () => {
+    const icon = normalizeActionIcon('data:image/png;base64,iVBORw0KGgo=')
+    expect(icon).toContain('<img src="data:image/png;base64,iVBORw0KGgo="')
+  })
+
+  it('SVG 原样保留', () => {
+    expect(normalizeActionIcon('<svg viewBox="0 0 24 24"><rect /></svg>')).toBe(
+      '<svg viewBox="0 0 24 24"><rect /></svg>',
+    )
+  })
+
+  it('图标名（doubao / seedance）不渲染成文字，交给面板按平台回落', () => {
+    expect(normalizeActionIcon('doubao')).toBeUndefined()
+    expect(normalizeActionIcon('seedance')).toBeUndefined()
+  })
+
+  it('空值与带脚本的 SVG 不给', () => {
+    expect(normalizeActionIcon(undefined)).toBeUndefined()
+    expect(normalizeActionIcon('   ')).toBeUndefined()
+    expect(normalizeActionIcon('<svg onload="x()"></svg>')).toBeUndefined()
+  })
+
+  it('条目里只带归一化后的图标', () => {
+    const items = choiceItemsFromActions([
+      { id: 'a', title: 'A', fields: [], providerIcon: 'data:image/png;base64,iVBORw0KGgo=' },
+      { id: 'b', title: 'B', fields: [], providerIcon: 'doubao' },
+    ])
+    expect(items[0]?.svg).toContain('<img')
+    expect(items[1]?.svg).toBeUndefined()
   })
 })

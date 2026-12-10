@@ -15,6 +15,7 @@ import type { AgentConversationController } from './useAgentConversation'
 import AgentScrollArea from './AgentScrollArea.vue'
 import ModelPicker from './ModelPicker.vue'
 import GenerationDefaultsMenu from './GenerationDefaultsMenu.vue'
+import GenerationDefaultsDialog from './GenerationDefaultsDialog.vue'
 
 const c = inject('agentConversation') as AgentConversationController
 
@@ -33,6 +34,8 @@ const {
   onEditorKeydown, onPaste, composerMenuOpen, setComposerMenuOpen, plusOpen,
   COMPOSER_MENU_ALIGN, COMPOSER_MENU_SIDE, COMPOSER_MENU_OFFSET, addGoalMark, pickImages,
   compactNow, onFilesPicked, modeOpen, modeLabel, pickMode, AUTH_MODES, authMode, setAuthMode, defaultsOpen,
+  defaultsCurrentByKind, defaultsDialogOpen, defaultsDialogKind, defaultsDialogAction, generationDefaults,
+  pickDefaultsModel, setDefaultsDialogOpen, onDefaultsSaved,
   promptPresets, authOpen, modelOpen, modelView, usableModels, setModelView, modelQuery,
   filteredModels, isModelPicked, pickModel, brandNameOf, brandSvgOf, modelNote, currentModelLabel,
   modelPlatformGroups, modelPlatform, assistantRows, hasCardView, viewOf, previewToolMedia,
@@ -383,7 +386,12 @@ const HoverCardContent = useUiComponent('HoverCardContent')
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <!-- 生成默认：完全自动授权时，AI 没给的参数按这里补；放在审核模式左侧。 -->
+          <!--
+            生成默认：完全自动授权时，AI 没给的参数按这里补；放在审核模式左侧。
+
+            这个下拉**只负责选模型**（用户口径 2026-12-10）：选完菜单关掉，
+            参数对话框在菜单外面弹出（见下方 GenerationDefaultsDialog）。
+          -->
           <DropdownMenu :open="composerMenuOpen('defaults')" @update:open="(v: boolean) => setComposerMenuOpen('defaults', v)">
             <DropdownMenuTrigger as-child>
               <Button variant="ghost" size="icon-sm" :aria-expanded="defaultsOpen" aria-label="生成默认参数">
@@ -392,9 +400,19 @@ const HoverCardContent = useUiComponent('HoverCardContent')
             </DropdownMenuTrigger>
             <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET"
               :style="{ width: '588px', maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(520px, calc(100dvh - 120px))' }">
-              <GenerationDefaultsMenu :open="defaultsOpen" @update:open="(v) => (defaultsOpen = v)" />
+              <GenerationDefaultsMenu :current-by-kind="defaultsCurrentByKind" @pick="pickDefaultsModel" />
             </DropdownMenuContent>
           </DropdownMenu>
+
+          <!-- 参数对话框：必须和菜单并列（菜单一关，菜单里的子树就被卸载） -->
+          <GenerationDefaultsDialog
+            :open="defaultsDialogOpen"
+            :kind="defaultsDialogKind"
+            :action="defaultsDialogAction"
+            :defaults="generationDefaults"
+            @update:open="setDefaultsDialogOpen"
+            @saved="onDefaultsSaved"
+          />
 
           <!-- 授权方式：按列表确认 / 完全自动授权（与设置→Agent→审批规则 是同一个开关）。
                布局照 docs/demo/agent-select-panels 的「审核」面板：标题 + 计数 + 右侧状态小标签，

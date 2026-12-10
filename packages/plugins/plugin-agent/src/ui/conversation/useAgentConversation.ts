@@ -26,6 +26,16 @@ import { useUiComponent, useCanvasRender } from '@plume-canvas/canvas-render'
 import { ProseMirrorEditor } from '@plume-canvas/editor'
 import type { ResourceItem } from '@plume-canvas/editor'
 import { useAgent } from '../../plugin/useAgent.js'
+import {
+  loadGenerationActions,
+  loadGenerationDefaults,
+  type GenerationActionView,
+} from '../../model/generationActions.js'
+import {
+  emptyGenerationDefaults,
+  type GenerationDefaults,
+  type GenerationKind,
+} from '../../model/generationDefaults.js'
 import { useStickyScroll } from '../../ui/shared/useStickyScroll.js'
 // ICON_SKILL / ICON_MCP 由模板直接 v-html（@ 下拉里的菜单卡片头图）；解析那一段已搬去 userSegments。
 import { ICON_SKILL, ICON_MCP } from '../../ui/shared/agentResources.js'
@@ -173,6 +183,54 @@ const defaultsOpen = ref(false)
 const plusOpen = ref(false)
 
 /**
+ * 生成默认模型：选模型在下拉里，改参数在对话框里（用户口径 2026-12-10）。
+ *
+ * 为什么对话框放在这一层：下拉菜单一关，菜单里的整棵子树就被卸载，
+ * 对话框放在里面会跟着一起消失 —— 所以它必须和菜单**并列**。
+ */
+const generationDefaults = ref<GenerationDefaults>(emptyGenerationDefaults())
+const generationActions = ref<GenerationActionView[]>([])
+const defaultsDialogOpen = ref(false)
+const defaultsDialogKind = ref<GenerationKind>('image')
+const defaultsDialogActionId = ref('')
+const defaultsDialogAction = computed(() =>
+  generationActions.value.find((action) => action.id === defaultsDialogActionId.value),
+)
+/** 各类型当前默认模型 id：下拉用它点亮选中项 */
+const defaultsCurrentByKind = computed(() => {
+  const out: Partial<Record<GenerationKind, string>> = {}
+  for (const [kind, item] of Object.entries(generationDefaults.value.byType)) {
+    if (item?.actionId) out[kind as GenerationKind] = item.actionId
+  }
+  return out
+})
+
+async function loadDefaultsPanel(): Promise<void> {
+  const [actions, defaults] = await Promise.all([
+    loadGenerationActions(),
+    loadGenerationDefaults(),
+  ])
+  generationActions.value = actions
+  generationDefaults.value = defaults
+}
+
+/** 下拉里选了一个模型：关菜单，弹出参数对话框 */
+function pickDefaultsModel(kind: GenerationKind, actionId: string): void {
+  defaultsDialogKind.value = kind
+  defaultsDialogActionId.value = actionId
+  defaultsOpen.value = false
+  defaultsDialogOpen.value = true
+}
+
+function setDefaultsDialogOpen(open: boolean): void {
+  defaultsDialogOpen.value = open
+}
+
+function onDefaultsSaved(next: GenerationDefaults): void {
+  generationDefaults.value = next
+}
+
+/**
  * 输入区所有下拉的统一位置参数（用户口径 2026-11-02）：
  * 一律从按钮**向上**弹出、水平**居中**，且离按钮的距离一致。
  *
@@ -285,6 +343,11 @@ function onComposerPrefsChanged(e: Event): void {
 }
 onMounted(() => window.addEventListener('plume-canvas:agent-composer-prefs-changed', onComposerPrefsChanged))
 onBeforeUnmount(() => window.removeEventListener('plume-canvas:agent-composer-prefs-changed', onComposerPrefsChanged))
+
+// 生成默认面板的数据：动作清单 + 已保存的默认参数（面板和对话框共用这一份）
+onMounted(() => {
+  void loadDefaultsPanel()
+})
 
 onMounted(() => {
   if (typeof ResizeObserver === 'undefined') return
@@ -684,6 +747,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
     mcpOpen,
     defaultsOpen,
     plusOpen,
+    defaultsCurrentByKind,
+    defaultsDialogOpen,
+    defaultsDialogKind,
+    defaultsDialogAction,
+    generationDefaults,
+    pickDefaultsModel,
+    setDefaultsDialogOpen,
+    onDefaultsSaved,
     COMPOSER_MENU_SIDE,
     COMPOSER_MENU_ALIGN,
     COMPOSER_MENU_OFFSET,

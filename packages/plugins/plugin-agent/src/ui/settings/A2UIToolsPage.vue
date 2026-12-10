@@ -7,7 +7,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
-import { Eye, Plus, RefreshCw, Save, Trash2, WandSparkles, X } from 'lucide-vue-next'
+import { ChevronsUpDown, Eye, Plus, RefreshCw, Save, Trash2, WandSparkles, X } from 'lucide-vue-next'
 import { useAgent } from '../../plugin/useAgent.js'
 import type { McpProbeResult } from '../../service/types.js'
 import { BUILTIN_GENERATION_TOOL, schemaHash, specMatchesSchema, type A2UIToolSpec } from '../../model/a2ui.js'
@@ -38,6 +38,12 @@ const SelectValue = useUiComponent('SelectValue')
  * 标题和说明都被吞掉 —— 用户看到的就是「标题、描述什么都没有，就一个下拉框」。
  */
 const ToolParamPanel = useUiComponent('toolParamGroupPanel')
+const DropdownMenu = useUiComponent('DropdownMenu')
+const DropdownMenuTrigger = useUiComponent('DropdownMenuTrigger')
+const DropdownMenuContent = useUiComponent('DropdownMenuContent')
+const Tabs = useUiComponent('Tabs')
+const TabsList = useUiComponent('TabsList')
+const TabsTrigger = useUiComponent('TabsTrigger')
 const ShadcnSettingsSection = useUiComponent('settingsSection')
 const ShadcnSettingsRow = useUiComponent('settingsRow')
 
@@ -90,12 +96,10 @@ const builtinPreviewOpen = ref(false)
 const builtinActions = ref<GenerationActionView[]>([])
 const builtinKind = ref<GenerationKind>('image')
 const builtinActionId = ref('')
-/*
- * 默认卡片视图：预览区并排后模型列只有 ~310px 宽，分栏的左栏（平台列）会被压扁
- * （实测左栏吃满整列，右侧模型行只剩一条缝）。卡片视图单列，窄列里正好。
- * 用户仍可自己切到分栏。
- */
-const builtinPickerView = ref<'card' | 'split'>('card')
+/** 模型下拉的开合（选完就收，预览卡在下面占满整行） */
+const builtinPickerOpen = ref(false)
+/** 下拉默认分栏：浮层够宽，左栏平台列不会被压扁（用户口径 2026-12-10） */
+const builtinPickerView = ref<'card' | 'split'>('split')
 const canSave = computed(() =>
   Boolean(previewSpec.value) && previewReady.value && !previewError.value && !generating.value,
 )
@@ -117,7 +121,6 @@ const BUILTIN_KINDS: Array<{ key: GenerationKind; label: string }> = [
   { key: 'image', label: '图片' },
   { key: 'video', label: '视频' },
   { key: 'audio', label: '音频' },
-  { key: 'text', label: '文本' },
 ]
 
 function modelValueOf(spec?: A2UIToolSpec): string {
@@ -191,6 +194,8 @@ function pickBuiltinKind(kind: GenerationKind): void {
 
 function pickBuiltinAction(id: string): void {
   builtinActionId.value = id
+  // 选完就收菜单：预览卡在下面占满整行，不需要一直摊着清单
+  builtinPickerOpen.value = false
 }
 
 async function viewBuiltinGeneration(): Promise<void> {
@@ -209,6 +214,7 @@ async function viewBuiltinGeneration(): Promise<void> {
 function closePreview(): void {
   selectedPreviewSpec.value = null
   builtinPreviewOpen.value = false
+  builtinPickerOpen.value = false
   builtinActions.value = []
   builtinActionId.value = ''
 }
@@ -421,29 +427,39 @@ onMounted(async () => {
         </div>
 
         <!--
-          内置生成模型预览：先选类型、再选模型；预览区显示的始终是**选中的那个模型**
-          （用户口径 2026-12-10：以前固定取清单第一个，换个模型就对不上了）。
+          内置生成模型预览（用户口径 2026-12-10）：
+          - 模型选择是一个**下拉菜单**（选左侧预览哪个模型），不常驻在页面里；
+          - 预览的可视化 UI **占满整行宽度**，不再被挤成窄列。
         -->
         <div class="ap-a2ui-preview" v-if="builtinPreviewOpen">
           <div class="ap-a2ui-preview-bar">
-            <div class="ap-a2ui-kinds" role="tablist" aria-label="预览类型">
-              <button v-for="kind in BUILTIN_KINDS" :key="kind.key" type="button" role="tab"
-                class="ap-a2ui-kind" :class="{ 'is-active': builtinKind === kind.key }"
-                :aria-selected="builtinKind === kind.key" @click="pickBuiltinKind(kind.key)">
-                {{ kind.label }}
-              </button>
-            </div>
+            <!-- 类型切换：组件库 Tabs（与主题同款，不再自绘胶囊） -->
+            <Tabs :model-value="builtinKind" @update:model-value="(v: unknown) => pickBuiltinKind(v as GenerationKind)">
+              <TabsList aria-label="预览类型">
+                <TabsTrigger v-for="kind in BUILTIN_KINDS" :key="kind.key" :value="kind.key">
+                  {{ kind.label }}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
             <Button variant="ghost" size="icon-sm" type="button" aria-label="关闭预览" @click="closePreview">
               <X aria-hidden="true" />
             </Button>
           </div>
 
-          <!--
-            左选模型、右看预览：两块并排（用户口径 2026-12-10：以前上下排，
-            选完模型要往下滚才看得到预览，等于「选中后不知道预览的是哪个模型」）。
-          -->
-          <div class="ap-a2ui-preview-body">
-            <div class="ap-a2ui-picker">
+          <!-- 模型下拉：选中后菜单收起，下面的预览卡换成那个模型的参数 -->
+          <DropdownMenu v-model:open="builtinPickerOpen">
+            <DropdownMenuTrigger as-child>
+              <Button variant="outline" type="button" class="ap-a2ui-model-trigger" aria-label="选择要预览的模型">
+                <span class="ap-a2ui-model-trigger-label">{{ builtinSpec?.title || '选择要预览的模型' }}</span>
+                <ChevronsUpDown aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              side="bottom"
+              update-position-strategy="always"
+              class="ap-a2ui-model-menu"
+            >
               <ChoicePicker
                 :items="builtinChoiceItems"
                 :current-id="builtinActionId"
@@ -456,26 +472,26 @@ onMounted(async () => {
                 @update:view="builtinPickerView = $event"
                 @pick="(item) => pickBuiltinAction(item.id)"
               />
-            </div>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-            <!-- 预览卡：标题 + 描述 + 工具名 + 真实参数（每个参数带自己的标题与说明） -->
-            <div v-if="builtinSpec" class="ap-a2ui-card" aria-live="polite">
-              <div class="ap-a2ui-card-head">
-                <div class="ap-a2ui-card-title">
-                  <Badge variant="secondary">{{ builtinSpec.kind === 'html' ? 'HTML' : '组件' }}</Badge>
-                  <span class="ap-a2ui-name">{{ builtinSpec.title }}</span>
-                </div>
-                <p class="ap-a2ui-card-desc">{{ builtinSpec.description }}</p>
-                <p class="ap-a2ui-meta">{{ builtinSpec.toolName }}</p>
+          <!-- 预览卡：标题 + 描述 + 工具名 + 真实参数（每个参数带自己的标题与说明）；占满整行 -->
+          <div v-if="builtinSpec" class="ap-a2ui-card" aria-live="polite">
+            <div class="ap-a2ui-card-head">
+              <div class="ap-a2ui-card-title">
+                <Badge variant="secondary">{{ builtinSpec.kind === 'html' ? 'HTML' : '组件' }}</Badge>
+                <span class="ap-a2ui-name">{{ builtinSpec.title }}</span>
               </div>
-              <ToolParamPanel v-if="builtinSpec.fields?.length"
-                :params="builtinSpec.fields" :values="builtinPreviewValues" id-prefix="a2ui-view" />
-              <p v-else class="ap-empty">这个模型没有额外参数。</p>
+              <p class="ap-a2ui-card-desc">{{ builtinSpec.description }}</p>
+              <p class="ap-a2ui-meta">{{ builtinSpec.toolName }}</p>
             </div>
-            <p v-else class="ap-empty">
-              这个类型还没有可用的生成模型。换个类型，或到「平台」里给这个类型配置一个模型。
-            </p>
+            <ToolParamPanel v-if="builtinSpec.fields?.length"
+              :params="builtinSpec.fields" :values="builtinPreviewValues" id-prefix="a2ui-view" />
+            <p v-else class="ap-empty">这个模型没有额外参数。</p>
           </div>
+          <p v-else class="ap-empty">
+            这个类型还没有可用的生成模型。换个类型，或到「平台」里给这个类型配置一个模型。
+          </p>
         </div>
 
         <!-- 已保存工具的预览：同样要有标题 / 说明 / 参数标题，不再只给一个裸控件 -->
@@ -551,11 +567,10 @@ onMounted(async () => {
 .ap-a2ui-row-desc { margin: 4px 0 0; font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px); line-height: 1.55; color: var(--ui-ink-dim, #6b7280); }
 
 /*
- * 预览区（用户口径 2026-12-10：以前这里只有一个裸下拉，看不懂在表达什么）。
- * 现在分成三段，层级一眼能分清：
- *   1. 顶条：类型切换 + 关闭；
- *   2. 模型选择器（卡片 / 分栏，和底栏同款）；
- *   3. 预览卡：标题 + 一句描述 + 工具名 + 该模型真实的参数（每个参数自带标题与说明）。
+ * 预览区（用户口径 2026-12-10）：
+ *   1. 顶条：类型切换（组件库 Tabs）+ 关闭；
+ *   2. 模型下拉：选预览哪个模型（浮层，不常驻）；
+ *   3. 预览卡：标题 + 一句描述 + 工具名 + 该模型真实的参数，占满整行宽度。
  */
 .ap-a2ui-preview {
   display: flex;
@@ -566,64 +581,36 @@ onMounted(async () => {
   border: 1px solid var(--ui-line-faint, #eef0f4);
   border-radius: var(--plume-control-radius, 8px);
   background: var(--ui-panel-soft, #f8fafc);
-  /* 下面并排两列按**这块的宽度**决定（容器查询），不是按窗口宽度 */
-  container-type: inline-size;
 }
 .ap-a2ui-preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ap-a2ui-preview-hint { font-size: 12px; font-weight: 600; color: var(--ui-ink-dim, #6b7280); }
 
-/* 类型切换：分段胶囊。选中态用强调色描边 + 浅底，与设置页其它选中态一致 */
-.ap-a2ui-kinds { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; background: var(--ui-veil, rgba(0, 0, 0, 0.04)); }
-.ap-a2ui-kind {
-  appearance: none;
-  padding: 3px 12px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ui-ink-dim, #6b7280);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 20px;
-  cursor: pointer;
-}
-.ap-a2ui-kind:hover { color: var(--ui-ink, #18202b); }
-.ap-a2ui-kind.is-active {
-  background: var(--ui-panel, #fff);
-  color: var(--ui-ink, #18202b);
-  box-shadow: 0 1px 3px rgb(15 23 42 / 0.12), 0 0 0 1px var(--ui-line, #e2e5ea);
-}
-.ap-a2ui-kind:focus-visible { outline: 2px solid color-mix(in srgb, var(--ui-accent, #0891b2) 60%, transparent); outline-offset: 1px; }
-
 /*
- * 左选模型、右看预览，两块并排。
- *
- * 为什么并排：上下排时预览卡被挤到折叠线以下，用户选完模型要往下滚才看得到
- * 预览（实测预览卡 top=772、可视区到 742）—— 那就等于「选中后不知道预览的是哪个」。
- * 并排后两块同时在视野里；窄屏（设置面板放不下两列）自动回到上下排。
+ * 模型下拉的触发器与浮层（用户口径 2026-12-10）：
+ * 模型选择是一个下拉菜单，不再常驻在页面里占地方。
+ * 外观交给组件库的 Button / DropdownMenuContent，这里只给宽度与内边距。
  */
-.ap-a2ui-preview-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-}
-/* 设置面板里的预览区实测约 620px 宽：再窄才退回上下排 */
-@container (max-width: 560px) {
-  .ap-a2ui-preview-body { grid-template-columns: minmax(0, 1fr); }
-}
-/* 模型选择器直接内嵌（不套下拉浮层）：设置页里它本来就该一直看得见。
-   ChoicePicker 自带 460px 最小高度（为下拉浮层准备的），内嵌时收一收。 */
-.ap-a2ui-picker {
-  border: 1px solid var(--ui-line, #e2e5ea);
-  border-radius: var(--plume-control-radius, 8px);
-  background: var(--ui-panel, #fff);
-  overflow: hidden;
+.ap-a2ui-model-trigger { width: 100%; justify-content: space-between; gap: 8px; }
+.ap-a2ui-model-trigger-label {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.ap-a2ui-picker :deep(.ac-panel) { min-height: 260px; }
+.ap-a2ui-model-menu {
+  width: min(588px, calc(100vw - 24px));
+  height: min(420px, calc(100dvh - 220px));
+  padding: 0;
+  overflow: hidden;
+}
+.ap-a2ui-model-menu :deep(.ac-panel),
+.ap-a2ui-model-menu :deep(.cp-panel) {
+  height: 100%;
+  min-height: 0 !important;
+  max-height: none;
+}
 
-/* 预览卡：选中哪个模型，下面这张卡就换成哪个模型的参数 */
+/* 预览卡：选中哪个模型，下面这张卡就换成哪个模型的参数；占满整行宽度 */
 .ap-a2ui-card {
   display: flex;
   flex-direction: column;
@@ -632,6 +619,7 @@ onMounted(async () => {
   border: 1px solid var(--ui-line, #e2e5ea);
   border-radius: var(--plume-control-radius, 8px);
   background: var(--ui-panel, #fff);
+  width: 100%;
   min-width: 0;
 }
 .ap-a2ui-card-head { display: flex; flex-direction: column; gap: 4px; }

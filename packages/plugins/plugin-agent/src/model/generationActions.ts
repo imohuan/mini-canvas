@@ -41,9 +41,45 @@ function plainObject(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
+/**
+ * 把 provider 声明的图标归一成**能直接渲染的 HTML**，认不出的就不给。
+ *
+ * 为什么需要（用户 2026-12-10 截图：列表里吐出一长串 `data:image/png;base64,...` 文字）：
+ * 后台的 `providerIcon` 有三种写法，前端以前原样塞进 `v-html`：
+ * - `<svg …>` —— 能渲染；
+ * - `data:image/png;base64,…` —— **不是标签**，v-html 会把它当文字吐出来；
+ * - 图标名（`doubao` / `seedance`）—— 同样被当文字吐出来。
+ *
+ * 现在只放行前两种；写名字的交给面板按平台回落品牌图（`brandSvg`），
+ * 宁可换一张图，也不要再把一串字符画到界面上。
+ */
+export function normalizeActionIcon(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  let s = raw.trim()
+  if (!s) return undefined
+  // 允许带 XML 声明：真正的图形从第一个 <svg 开始
+  const svgAt = s.search(/<svg[\s>]/i)
+  if (svgAt > 0) s = s.slice(svgAt)
+  if (/^<svg[\s>]/i.test(s)) {
+    // 尺寸由面板 CSS 定（.ac-model-brand :deep(svg)），这里只挡掉会执行脚本的写法
+    if (/<script|<foreignObject|javascript:|\son[a-z]+\s*=/i.test(s)) return undefined
+    return s
+  }
+  const m = /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,([A-Za-z0-9+/=\s]+)$/i.exec(s)
+  if (!m) return undefined
+  return (
+    '<img src="data:image/' +
+    m[1]!.toLowerCase() +
+    ';base64,' +
+    m[2]!.replace(/\s+/g, '') +
+    '" alt="" draggable="false">'
+  )
+}
+
 export function choiceItemsFromActions(actions: GenerationActionView[]): ActionChoiceItem[] {
   return actions.map((action) => {
     const count = action.fields.length
+    const svg = normalizeActionIcon(action.providerIcon)
     return {
       id: action.id,
       title: action.title,
@@ -51,7 +87,7 @@ export function choiceItemsFromActions(actions: GenerationActionView[]): ActionC
       ...(action.group ? { group: action.group } : {}),
       ...(action.description ? { desc: action.description } : {}),
       note: count ? `${count} 个参数` : '无额外参数',
-      ...(action.providerIcon ? { svg: action.providerIcon } : {}),
+      ...(svg ? { svg } : {}),
     }
   })
 }
