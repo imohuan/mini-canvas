@@ -11,11 +11,11 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
+import { withAdminToken } from '@plume-canvas/plugin-sdk'
 import type { ApprovalCard } from '../../model/sessionModel.js'
 import { actionToFields, generationEditArgs, mergeApprovalFields, schemaToFields } from '../../model/approvalUi.js'
 import {
   actionById,
-  choiceItemsFromActions,
   defaultValuesOfAction,
   loadCanvasNodeKind,
   loadGenerationActions,
@@ -23,7 +23,6 @@ import {
   loadGenerationLabels,
   type GenerationActionView,
 } from '../../model/generationActions.js'
-import ChoicePicker from './ChoicePicker.vue'
 import HtmlCardFrame from '../render/HtmlCardFrame.vue'
 import { BUILTIN_GENERATION_TOOL, specMatchesSchema } from '../../model/a2ui.js'
 import {
@@ -41,10 +40,10 @@ const emit = defineEmits<{
 
 const Button = useUiComponent('Button')
 const Badge = useUiComponent('Badge')
-const ToolParamGroup = useUiComponent('toolParamGroup')
-const DropdownMenu = useUiComponent('DropdownMenu')
-const DropdownMenuTrigger = useUiComponent('DropdownMenuTrigger')
-const DropdownMenuContent = useUiComponent('DropdownMenuContent')
+/** 参数面板本体：直接铺进卡片，不再套「参数」二级下拉（用户口径 2026-12-11） */
+const ToolParamPanel = useUiComponent('toolParamGroupPanel')
+/** 全屏预览：参考图缩略图点开走主题注册的 MediaViewer（与对话里看大图同一件） */
+const MediaViewer = useUiComponent('mediaViewer')
 
 interface AskArgs {
   title?: string
@@ -103,10 +102,68 @@ const generationDefaults = ref<GenerationDefaults>(emptyGenerationDefaults())
 const actionsLoaded = ref(false)
 const actionId = ref('')
 const prompt = ref('')
-const pickerOpen = ref(false)
-const pickerView = ref<'card' | 'split'>('split')
 const priceText = ref('')
 let priceTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * 参考素材（用户口径 2026-12-11）：
+ *
+ * - 画布上的入边节点 = 这次生成会用的参考图（与 MCP 端 collectReferenceResources 同一口径）；
+ * - 卡片里可以**临时**删掉某张、或临时上传一张新的 —— 都只改这次请求，
+ *   不动画布节点和连线（用户原话：作为临时的使用，不修改画布的任何内容）。
+ */
+type RefKind = 'image' | 'video' | 'audio' | 'text'
+interface RefItem {
+  /** 稳定 key：画布节点用 node:<id>，临时上传用 temp:<n> */
+  key: string
+  nodeId?: string
+  kind: RefKind
+  name: string
+  url?: string
+  text?: string
+}
+const canvasRefs = ref<RefItem[]>([])
+const hiddenRefNodeIds = ref<string[]>([])
+const tempRefs = ref<RefItem[]>([])
+const refsLoaded = ref(false)
+const refBusy = ref(false)
+const refError = ref('')
+const refFileInput = ref<HTMLInputElement | null>(null)
+/** 正在替换哪一条（空 = 新增） */
+const replaceTarget = ref<RefItem | null>(null)
+/** 预览（MediaViewer） */
+const previewUrl = ref<string | null>(null)
+const previewKind = ref<RefKind>('image')
+
+/** 用户有没有动过参考图（删过入边 / 传过临时图）——决定提交时要不要带这两个字段 */
+const refsTouched = ref(false)
+
+const visibleRefs = computed(() => [
+  ...canvasRefs.value.filter((item) => !item.nodeId || !hiddenRefNodeIds.value.includes(item.nodeId)),
+  ...tempRefs.value,
+])
+const previewItem = computed(() =>
+  previewUrl.value
+    ? {
+        name: previewKind.value === 'image' ? '参考图' : previewKind.value === 'video' ? '参考视频' : '参考音频',
+        kind: previewKind.value,
+        url: previewUrl.value,
+      }
+    : null,
+)
+
+const canvasIdOf = computed(() => {
+  const args = parsed.value as Record<string, unknown>
+  return typeof args.canvasId === 'string' && args.canvasId
+    ? args.canvasId
+    : typeof args.canvas_id === 'string' && args.canvas_id
+      ? args.canvas_id
+      : 'default'
+})
+const targetNodeIdOf = computed(() => {
+  const args = parsed.value as Record<string, unknown>
+  return typeof args.nodeId === 'string' ? args.nodeId : typeof args.node_id === 'string' ? args.node_id : ''
+})
 
 const currentAction = computed(() =>
   mode.value === 'generation' ? actionById(actions.value, actionId.value) : undefined,
@@ -267,6 +324,18 @@ function confirm(): void {
       actionId: actionId.value,
       prompt: prompt.value,
       values: { ...values.value },
+      // 参考图的增删只在卡片里做了时才写回（没动过就不带这两个字段）
+      ...(refsTouched.value
+        ? {
+            referenceResources: tempRefs.value.map((r) => ({
+              kind: r.kind,
+              ...(r.name ? { name: r.name } : {}),
+              ...(r.url ? { url: r.url } : {}),
+              ...(r.text && !r.url ? { value: r.text } : {}),
+            })),
+            excludeReferenceNodeIds: hiddenRefNodeIds.value,
+          }
+        : {}),
     }))
     return
   }
@@ -280,18 +349,6 @@ function cancel(): void {
     return
   }
   emit('decide', 'deny')
-}
-
-function pickAction(item: { id: string }): void {
-  actionId.value = item.id
-  pickerOpen.value = false
-  const action = currentAction.value
-  values.value = action
-    ? {
-        ...defaultValuesOfAction(action),
-        ...valuesForAction(generationDefaults.value, action.nodeTypes?.[0] as GenerationKind | undefined, action.id),
-      }
-    : {}
 }
 
 function schedulePrice(): void {
@@ -310,13 +367,161 @@ function schedulePrice(): void {
   }, 220)
 }
 
+function nodeKindOf(type: unknown): RefKind {
+  return type === 'video' ? 'video' : type === 'audio' ? 'audio' : type === 'image' ? 'image' : 'text'
+}
+
+/**
+ * 读画布上的入边参考素材（与 MCP 端 collectReferenceResources 同一口径）：
+ * target = 目标节点的边，其 source 节点的 data.url / data.resourceId 就是素材地址。
+ * 读失败不挡审批卡：参考图区显示「没读到」提示，用户仍能临时上传。
+ */
+async function loadCanvasRefs(): Promise<void> {
+  const nodeId = targetNodeIdOf.value
+  if (!nodeId) return
+  const canvasId = canvasIdOf.value
+  refsLoaded.value = false
+  refError.value = ''
+  try {
+    const res = await fetch('/api/canvases/' + encodeURIComponent(canvasId), {
+      headers: withAdminToken({ accept: 'application/json' }),
+    })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const body = (await res.json()) as Record<string, unknown>
+    const nodes = Array.isArray(body.nodes) ? body.nodes : []
+    const edges = Array.isArray(body.edges) ? body.edges : []
+    const byId = new Map(
+      nodes
+        .filter((n): n is Record<string, unknown> => !!n && typeof n === 'object')
+        .map((n) => [String(n.id), n]),
+    )
+    const out: RefItem[] = []
+    for (const edge of edges) {
+      if (!edge || typeof edge !== 'object') continue
+      if (String(edge.target) !== nodeId) continue
+      const node = byId.get(String(edge.source))
+      if (!node) continue
+      const data = (node.data && typeof node.data === 'object' ? (node.data as Record<string, unknown>) : {})
+      const kind = nodeKindOf(node.type)
+      const rawUrl = data.url
+      const resourceId = data.resourceId
+      const url =
+        typeof rawUrl === 'string' && rawUrl
+          ? rawUrl
+          : typeof resourceId === 'string' && resourceId
+            ? '/api/canvases/' + canvasId + '/resources/' + resourceId.replace(/^[^/]+\//, '')
+            : undefined
+      const text = kind === 'text' && typeof data.text === 'string' ? data.text : undefined
+      const label = typeof data.label === 'string' && data.label.trim() ? data.label : undefined
+      if (!url && !text) continue
+      out.push({
+        key: 'node:' + node.id,
+        nodeId: node.id,
+        kind,
+        name: label || (kind === 'video' ? '视频' : kind === 'audio' ? '音频' : kind === 'image' ? '图片' : '文本'),
+        ...(url ? { url } : {}),
+        ...(text && !url ? { text } : {}),
+      })
+    }
+    canvasRefs.value = out
+    refsLoaded.value = true
+  } catch (err) {
+    refError.value = err instanceof Error ? err.message : String(err)
+    canvasRefs.value = []
+    refsLoaded.value = true
+  }
+}
+
+function removeRef(item: RefItem): void {
+  if (item.nodeId) hiddenRefNodeIds.value = [...hiddenRefNodeIds.value.filter((id) => id !== item.nodeId), item.nodeId]
+  else tempRefs.value = tempRefs.value.filter((r) => r.key !== item.key)
+  refsTouched.value = true
+}
+
+function openReplace(item: RefItem): void {
+  replaceTarget.value = item
+  refFileInput.value?.click()
+}
+
+function openAdd(): void {
+  replaceTarget.value = null
+  refFileInput.value?.click()
+}
+
+function previewRef(item: RefItem): void {
+  if (!item.url) return
+  previewKind.value = item.kind
+  previewUrl.value = item.url
+}
+
+function closePreview(): void {
+  previewUrl.value = null
+}
+
+/**
+ * 临时上传参考图：字节直接 POST 到画布 resources（与 MCP resource_upload 同一条通道）。
+ * 拿到的**同源 URL**只写进这次请求的参数里 —— 不建节点、不连线、不动画布。
+ */
+async function onRefFilesPicked(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement
+  const file = (input.files ?? [])[0]
+  input.value = ''
+  if (!file) return
+  const target = replaceTarget.value
+  if (target?.nodeId) hiddenRefNodeIds.value = [...hiddenRefNodeIds.value.filter((id) => id !== target.nodeId), target.nodeId]
+  const ext = '.' + file.name.split('.').pop()!.replace(/[^A-Za-z0-9]/g, '').toLowerCase()
+  refBusy.value = true
+  refError.value = ''
+  try {
+    const res = await fetch(
+      '/api/canvases/' + encodeURIComponent(canvasIdOf.value) + '/resources?name=' + encodeURIComponent(file.name),
+      {
+        method: 'POST',
+        headers: withAdminToken({ 'content-type': 'application/octet-stream', accept: 'application/json' }),
+        body: file,
+      },
+    )
+    if (!res.ok) {
+      const msg = await res.text().catch(() => 'HTTP ' + res.status)
+      throw new Error(msg || 'HTTP ' + res.status)
+    }
+    const body = (await res.json()) as Record<string, unknown>
+    const url = typeof body.url === 'string' ? body.url : undefined
+    if (!url) throw new Error('上传后没有返回地址')
+    const item: RefItem = {
+      key: 'temp:' + Date.now() + ':' + Math.random().toString(36).slice(2, 6),
+      kind: 'image',
+      name: file.name,
+      url,
+    }
+    if (target?.nodeId) {
+      canvasRefs.value = canvasRefs.value.map((r) => (r.nodeId === target.nodeId ? { ...r, url } : r))
+    } else {
+      tempRefs.value = [...tempRefs.value, item]
+    }
+    replaceTarget.value = null
+    refsTouched.value = true
+  } catch (err) {
+    refError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    refBusy.value = false
+  }
+}
+
 watch(
   () => props.approval.id,
   () => {
     const args = parsed.value as Record<string, unknown>
     actionId.value = typeof args.actionId === 'string' ? args.actionId : ''
+    canvasRefs.value = []
+    hiddenRefNodeIds.value = []
+    tempRefs.value = []
+    refsTouched.value = false
+    refError.value = ''
+    previewUrl.value = null
     resetValues()
     schedulePrice()
+    if (mode.value === 'generation') void loadCanvasRefs()
   },
   { immediate: true },
 )
@@ -378,51 +583,55 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
       </p>
     </div>
 
-    <!-- 生成：模型 / 动作切换。默认是分栏，也可切卡片；带搜索。 -->
+    <!--
+      生成：模型**只读**。
+
+      actionId 是 AI 在生成时已经指定的模型：换模型会让它给的提示词与参数失效，
+      所以这里只展示当前用哪个模型，只允许改参数（用户口径 2026-12-11）。
+    -->
     <div v-if="mode === 'generation'" class="ac-a2ui-generation">
       <div class="ac-a2ui-model-row">
         <span class="ac-a2ui-label">模型</span>
-        <DropdownMenu v-model:open="pickerOpen">
-          <DropdownMenuTrigger as-child>
-            <button type="button" class="ac-a2ui-model-trigger" :aria-expanded="pickerOpen">
-              <span>{{ currentAction?.title || actionId || '选择模型' }}</span>
-              <span class="ac-a2ui-caret" aria-hidden="true">⌄</span>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            side="bottom"
-            class="ac-a2ui-picker p-0"
-            :collision-padding="20"
-            :style="{
-              width: pickerView === 'split' ? 'min(588px, calc(100vw - 40px))' : 'min(380px, calc(100vw - 40px))',
-              minWidth: pickerView === 'split' ? 'min(588px, calc(100vw - 40px))' : 'min(380px, calc(100vw - 40px))',
-              maxHeight: 'min(520px, calc(100dvh - 120px))',
-            }"
-          >
-            <ChoicePicker
-              :items="choiceItems"
-              :current-id="actionId"
-              :view="pickerView"
-              title="选择生成模型"
-              placeholder="搜索模型…"
-              rail-label="类型"
-              group-by="group"
-              @update:view="pickerView = $event"
-              @pick="pickAction"
-            />
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <span v-if="priceText" class="ac-a2ui-price">{{ priceText }}</span>
+        <span class="ac-a2ui-model-readonly" :title="actionId">{{ currentAction?.title || actionId || '未知模型' }}</span>
       </div>
 
       <label class="ac-a2ui-field">
         <span class="ac-a2ui-label">提示词</span>
         <textarea v-model="prompt" class="ac-a2ui-textarea" rows="3" aria-label="生成提示词" placeholder="生成时使用的提示词" />
       </label>
+
+      <!-- 参考图：入边素材缩略图 + 临时替换 / 删除（只改这次请求，不动画布） -->
+      <div v-if="visibleRefs.length" class="ac-a2ui-refs">
+        <div class="ac-a2ui-refs-head">
+          <span class="ac-a2ui-label">参考图</span>
+          <Button variant="outline" size="xs" :disabled="refBusy" @click="openAdd">
+            + 临时添加
+          </Button>
+        </div>
+        <div class="ac-a2ui-ref-list">
+          <div v-for="item in visibleRefs" :key="item.key" class="ac-a2ui-ref">
+            <img
+              v-if="item.url"
+              :src="item.url"
+              class="ac-a2ui-ref-thumb"
+              :alt="item.name"
+              :title="item.name"
+              @click="previewRef(item)"
+            />
+            <span v-else class="ac-a2ui-ref-text">{{ item.name }}</span>
+            <div class="ac-a2ui-ref-name">{{ item.name }}</div>
+            <div class="ac-a2ui-ref-actions">
+              <button v-if="item.url" type="button" class="ac-a2ui-ref-btn" aria-label="全屏预览" @click="previewRef(item)">预览</button>
+              <button type="button" class="ac-a2ui-ref-btn" aria-label="替换参考图" @click="openReplace(item)">替换</button>
+              <button type="button" class="ac-a2ui-ref-btn is-danger" :aria-label="'删除 ' + item.name" @click="removeRef(item)">删除</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p v-if="refError" class="ac-a2ui-error" role="alert">{{ refError }}</p>
     </div>
 
-    <ToolParamGroup
+    <ToolParamPanel
       v-if="!savedHtml && !useJson && fields.length"
       :params="fields as never"
       :values="values"
@@ -467,10 +676,23 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
         {{ saved?.cancelLabel || parsed.cancelLabel || '取消' }}
       </Button>
       <Button size="sm" :disabled="Boolean(jsonError) || (Boolean(savedHtml) && !htmlReady)" @click="confirm">
-        {{ saved?.submitLabel || parsed.submitLabel || (mode === 'generation' ? '确认生成' : '确认') }}
+        <span>{{ saved?.submitLabel || parsed.submitLabel || (mode === 'generation' ? '确认生成' : '确认') }}</span>
+        <span v-if="mode === 'generation' && priceText" class="ac-a2ui-price">{{ priceText }}</span>
       </Button>
     </div>
   </div>
+
+    <!-- 参考图临时上传（只改这次请求，不建节点、不连线） -->
+    <input
+      ref="refFileInput"
+      type="file"
+      accept="image/*"
+      hidden
+      @change="onRefFilesPicked"
+    />
+
+    <!-- 参考图全屏预览：主题注册的 MediaViewer（与对话里看大图同一件） -->
+    <MediaViewer :item="previewItem" @close="closePreview" />
 </template>
 
 <style scoped>
@@ -537,45 +759,105 @@ const choiceItems = computed(() => choiceItemsFromActions(actions.value))
   color: var(--ui-ink-dim, #919191);
 }
 
-.ac-a2ui-model-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.ac-a2ui-model-readonly {
   min-width: 0;
-  max-width: 240px;
   padding: 6px 9px;
   border: 1px solid var(--ui-line, #363636);
   border-radius: 8px;
   background: var(--ui-panel-soft, rgb(255 255 255 / 0.04));
   color: var(--ui-ink, #f7f7f7);
-  font: inherit;
   font-size: 12px;
-  cursor: pointer;
-}
-
-.ac-a2ui-model-trigger > span:first-child {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ac-a2ui-caret {
-  flex: none;
-  color: var(--ui-ink-dim, #919191);
-}
-
-.ac-a2ui-price {
-  margin-left: auto;
-  flex: none;
+/* 价格放在确认按钮文字右侧（用户口径 2026-12-11），不再是模型行里的独立一格 */
+.ac-a2ui-foot .ac-a2ui-price {
+  margin-left: 6px;
   font-size: 12px;
+  font-weight: 400;
   color: var(--ui-accent, #8ab4f8);
 }
 
-.ac-a2ui-picker {
-  width: min(588px, calc(100vw - 24px));
-  max-height: 360px;
-  overflow: auto;
+/* —— 参考图 —— 缩略图 + 名称 + 预览 / 替换 / 删除 */
+.ac-a2ui-refs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ac-a2ui-refs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ac-a2ui-ref-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ac-a2ui-ref {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 116px;
+  padding: 6px;
+  border: 1px solid var(--ui-line, #363636);
+  border-radius: 8px;
+  background: var(--ui-panel-soft, rgb(255 255 255 / 0.04));
+}
+.ac-a2ui-ref-thumb {
+  display: block;
+  width: 100%;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--ui-code-bg, rgb(0 0 0 / 0.2));
+  cursor: zoom-in;
+}
+.ac-a2ui-ref-text {
+  display: block;
+  min-height: 72px;
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--ui-code-bg, rgb(0 0 0 / 0.2));
+  font-size: 11px;
+  color: var(--ui-ink-dim, #919191);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+.ac-a2ui-ref-name {
+  font-size: 11px;
+  color: var(--ui-ink-dim, #919191);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-a2ui-ref-actions {
+  display: flex;
+  gap: 4px;
+}
+.ac-a2ui-ref-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: 1px solid var(--ui-line, #363636);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-ink-dim, #919191);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ac-a2ui-ref-btn:hover {
+  color: var(--ui-ink, #f7f7f7);
+  border-color: var(--ui-ink-dim, #919191);
+}
+.ac-a2ui-ref-btn.is-danger:hover {
+  color: var(--ui-danger, #ef4444);
+  border-color: var(--ui-danger, #ef4444);
 }
 
 .ac-a2ui-field {

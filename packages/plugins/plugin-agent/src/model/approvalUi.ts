@@ -184,11 +184,26 @@ export function mergeApprovalFields(argumentsText: string, values: Record<string
 /** 生成确认卡：模型（actionId）、提示词、参数三者一起回写。 */
 export function generationEditArgs(
   argumentsText: string,
-  edit: { actionId: string; prompt: string; values: Record<string, unknown> },
+  edit: {
+    actionId: string
+    prompt: string
+    values: Record<string, unknown>
+    /**
+     * 审批卡里临时上传的参考素材（不改画布，只影响这次请求）；
+     * 由 MCP 端并进入边收集到的 resources。
+     */
+    referenceResources?: Array<{ kind: string; name?: string; url?: string; value?: string }>
+    /** 审批卡里删掉的入边节点：只影响本次请求，画布与连线都不动 */
+    excludeReferenceNodeIds?: string[]
+  },
 ): string {
   const args = parseArgs(argumentsText)
   args.actionId = edit.actionId
   args.prompt = edit.prompt
   args.values = { ...edit.values }
+  if (edit.referenceResources?.length) args.referenceResources = edit.referenceResources
+  else delete args.referenceResources
+  if (edit.excludeReferenceNodeIds?.length) args.excludedReferenceNodeIds = edit.excludeReferenceNodeIds
+  else delete args.excludedReferenceNodeIds
   return JSON.stringify(args)
 }

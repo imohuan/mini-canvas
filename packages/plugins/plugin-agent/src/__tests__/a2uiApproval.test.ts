@@ -1,8 +1,9 @@
 /**
- * 保存过 A2UI 的工具必须被拦截（用户口径 2026-12-09）。
+ * 审核模式三态（用户口径 2026-12-11）：
  *
- * A2UI 工具标签本身就是「需要确认的清单」：只要保存了界面，运行时就必须弹卡，
- * 不能再依赖审批规则列表里有没有同名规则。
+ * 1. `rules`：按规则清单拦，**A2UI 也拦**；
+ * 2. `a2ui`：只拦 A2UI 与 ask，规则清单不生效；
+ * 3. `off` ：全放行；ask 会被 preToolUse 直接打回并说明原因。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
@@ -35,23 +36,44 @@ const spec: A2UIToolSpec = {
   updatedAt: 1,
 }
 
-function makeSession(decisions: string[]) {
+type Policy = { enabled: boolean; mode?: 'rules' | 'a2ui' | 'off'; rules: Array<Record<string, unknown>> }
+
+/** 记录 approve 与 preToolUse 各自被问到了什么（deny 文案由 SDK 负责，这里只验决策） */
+function makeSession(
+  decisions: string[],
+  hooks: Array<{ name: string; outcome: Record<string, unknown> | null }> = [],
+  toolName = 'mcp__vendor__charge',
+) {
   return {
     sessionId: 's-a2ui',
     provider: 'p',
     modelId: 'm',
     async *run(
       _messages: unknown[],
-      opts: { approve: (c: unknown) => Promise<'allow' | 'deny'> },
+      opts: {
+        approve: (c: unknown) => Promise<'allow' | 'deny'>
+        preToolUse?: (c: unknown) => Promise<Record<string, unknown> | null>
+      },
     ) {
       yield { type: 'session_meta', payload: { session_id: 's-a2ui', model_context_window: 100_000 } }
-      const decision = await opts.approve({
+      const call = {
         payload: {
-          name: 'mcp__vendor__charge',
+          name: toolName,
           arguments: '{"amount":9}',
           tool_call_id: 'call-1',
         },
-      })
+      }
+      if (opts.preToolUse) {
+        const outcome = await opts.preToolUse(call)
+        hooks.push({ name: toolName, outcome })
+        // SDK 语义：deny 时不再问 approve，工具返回里带 reason
+        if (outcome?.decision === 'deny') {
+          decisions.push('hook-deny')
+          yield { type: 'model_msg', payload: { type: 'text', text: '完成', role: 'assistant' } }
+          return
+        }
+      }
+      const decision = await opts.approve(call)
       decisions.push(decision)
       yield { type: 'model_msg', payload: { type: 'text', text: '完成', role: 'assistant' } }
     },
@@ -59,12 +81,14 @@ function makeSession(decisions: string[]) {
 }
 
 async function runOnce(input: {
-  policy: { enabled: boolean; rules: Array<Record<string, unknown>> }
+  policy: Policy
   resolveA2UI?: (toolName: string) => Promise<A2UIToolSpec | undefined>
+  toolName?: string
 }) {
   const decisions: string[] = []
   const approvals: Array<Record<string, unknown>> = []
-  const session = makeSession(decisions)
+  const hooks: Array<{ name: string; outcome: Record<string, unknown> | null }> = []
+  const session = makeSession(decisions, hooks, input.toolName)
   const rt = new AgentRuntime({
     root,
     store,
@@ -94,13 +118,14 @@ async function runOnce(input: {
   )) {
     // 消费生成器，让这一轮跑完
   }
-  return { decisions, approvals }
+  return { decisions, approvals, hooks }
 }
 
-describe('A2UI 工具运行时拦截', () => {
-  it('审批列表没有这条规则、总开关也关着 ⇒ 保存过 A2UI 仍然弹卡并等确认', async () => {
+describe('审核模式三态', () => {
+  /** 模式一：按规则清单拦 —— 清单里没有这条，但保存过 A2UI，仍然要拦 */
+  it('rules：清单里没有这条规则，但保存过 A2UI ⇒ 仍然弹卡并等确认', async () => {
     const { decisions, approvals } = await runOnce({
-      policy: { enabled: false, rules: [] },
+      policy: { enabled: true, mode: 'rules', rules: [] },
       resolveA2UI: async (name) =>
         name === 'mcp__vendor__charge' ? spec : undefined,
     })
@@ -110,13 +135,119 @@ describe('A2UI 工具运行时拦截', () => {
     expect(decisions).toEqual(['allow'])
   })
 
-  it('没有保存 A2UI、也没有规则 ⇒ 直接放行，不弹卡', async () => {
+  /** 模式一：清单命中 ⇒ 拦（与 A2UI 无关） */
+  it('rules：清单里命中这条规则 ⇒ 弹卡', async () => {
+    const { approvals } = await runOnce({
+      policy: {
+        enabled: true,
+        mode: 'rules',
+        rules: [{ id: 'r1', pattern: 'mcp__vendor__charge', ask: true }],
+      },
+      resolveA2UI: async () => undefined,
+    })
+
+    expect(approvals).toHaveLength(1)
+  })
+
+  /** 模式二：只拦 A2UI —— A2UI 拦，规则清单不生效 */
+  it('a2ui：保存过 A2UI ⇒ 弹卡', async () => {
+    const { approvals } = await runOnce({
+      policy: { enabled: false, mode: 'a2ui', rules: [] },
+      resolveA2UI: async (name) =>
+        name === 'mcp__vendor__charge' ? spec : undefined,
+    })
+
+    expect(approvals).toHaveLength(1)
+    expect(approvals[0]).toMatchObject({ ui: spec })
+  })
+
+  it('a2ui：清单命中这条规则、但没保存过 A2UI ⇒ 直接放行（清单不生效）', async () => {
     const { decisions, approvals } = await runOnce({
-      policy: { enabled: false, rules: [] },
+      policy: {
+        enabled: false,
+        mode: 'a2ui',
+        rules: [{ id: 'r1', pattern: 'mcp__vendor__charge', ask: true }],
+      },
       resolveA2UI: async () => undefined,
     })
 
     expect(approvals).toHaveLength(0)
     expect(decisions).toEqual(['allow'])
+  })
+
+  /** 模式三：完全不拦 —— A2UI 也不拦 */
+  it('off：保存过 A2UI ⇒ 也不弹卡，直接放行', async () => {
+    const { decisions, approvals } = await runOnce({
+      policy: { enabled: false, mode: 'off', rules: [] },
+      resolveA2UI: async (name) =>
+        name === 'mcp__vendor__charge' ? spec : undefined,
+    })
+
+    expect(approvals).toHaveLength(0)
+    expect(decisions).toEqual(['allow'])
+  })
+
+  /** 老数据没有 mode：enabled=false 按 off 推（兼容口径） */
+  it('老数据没有 mode、enabled=false ⇒ 按完全不拦处理', async () => {
+    const { decisions, approvals } = await runOnce({
+      policy: { enabled: false, rules: [] },
+      resolveA2UI: async (name) =>
+        name === 'mcp__vendor__charge' ? spec : undefined,
+    })
+
+    expect(approvals).toHaveLength(0)
+    expect(decisions).toEqual(['allow'])
+  })
+
+  it('没有保存 A2UI、也没有规则 ⇒ 直接放行，不弹卡', async () => {
+    const { decisions, approvals } = await runOnce({
+      policy: { enabled: true, mode: 'rules', rules: [] },
+      resolveA2UI: async () => undefined,
+    })
+
+    expect(approvals).toHaveLength(0)
+    expect(decisions).toEqual(['allow'])
+  })
+})
+
+describe('ask 工具', () => {
+  /** 完全不拦时 ask 会阻塞任务：直接打回，并在工具返回里说明原因 */
+  it('off：ask 被 preToolUse 打回，带原因，不弹卡', async () => {
+    const { decisions, approvals, hooks } = await runOnce({
+      policy: { enabled: false, mode: 'off', rules: [] },
+      resolveA2UI: async () => undefined,
+      toolName: 'mcp__canvas__ask',
+    })
+
+    expect(approvals).toHaveLength(0)
+    expect(decisions).toEqual(['hook-deny'])
+    expect(hooks[0]?.outcome).toMatchObject({
+      decision: 'deny',
+      reason: '当前模式下禁止使用 ask',
+    })
+  })
+
+  /** 另外两档照常弹卡，preToolUse 不表态 */
+  it('a2ui：ask 照常弹卡，preToolUse 不拦', async () => {
+    const { decisions, approvals, hooks } = await runOnce({
+      policy: { enabled: false, mode: 'a2ui', rules: [] },
+      resolveA2UI: async () => undefined,
+      toolName: 'mcp__canvas__ask',
+    })
+
+    expect(hooks[0]?.outcome).toBeNull()
+    expect(approvals).toHaveLength(1)
+    expect(decisions).toEqual(['allow'])
+  })
+
+  it('rules：ask 照常弹卡，preToolUse 不拦', async () => {
+    const { approvals, hooks } = await runOnce({
+      policy: { enabled: true, mode: 'rules', rules: [] },
+      resolveA2UI: async () => undefined,
+      toolName: 'mcp__canvas__ask',
+    })
+
+    expect(hooks[0]?.outcome).toBeNull()
+    expect(approvals).toHaveLength(1)
   })
 })

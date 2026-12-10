@@ -183,13 +183,37 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(card).toContain('savedComponent')
     expect(card).toContain('savedHtml')
     expect(card).toContain(':params=')
-    expect(card).toContain('pickerView')
-    expect(card).toContain('588px')
-    expect(card).toContain('collision-padding')
-    expect(card).toContain('@update:view')
     const choicePicker = read('ui/conversation/ChoicePicker.vue')
     expect(choicePicker).toContain("view?: 'card' | 'split'")
     expect(card).toContain('specMatchesSchema')
     expect(card).toContain('A2UI 已过期')
+  })
+
+  /**
+   * 参数要直接铺在卡片里、模型只读、价格在按钮里、参考图可增删（用户口径 2026-12-11）。
+   */
+  it('审批卡：参数用面板直铺、模型只读、价格在按钮内、参考图可增删', () => {
+    const card = read('ui/conversation/A2UIConfirmation.vue')
+    // 参数不再套「参数」二级下拉，直接用面板本体铺在卡片里
+    expect(card).toContain("useUiComponent('toolParamGroupPanel')")
+    expect(card).toContain('<ToolParamPanel')
+    expect(card).not.toContain('<ToolParamGroup')
+    // 模型只读：不再有模型下拉（ChoicePicker 入口已移除）
+    expect(card).not.toContain('<ChoicePicker')
+    expect(card).toContain('ac-a2ui-model-readonly')
+    // 价格移到确认按钮文字右侧
+    expect(card).toMatch(/<Button[^>]*@click="confirm"[\s\S]{0,400}ac-a2ui-price/)
+    // 参考图：缩略图 + 全屏预览 + 替换 + 删除
+    expect(card).toContain('ac-a2ui-ref-thumb')
+    expect(card).toContain('ac-a2ui-ref-btn')
+    expect(card).toContain('@click="previewRef(item)"')
+    expect(card).toContain('@click="openReplace(item)"')
+    expect(card).toContain('@click="removeRef(item)"')
+    // 临时上传只改这次请求，不建节点不连线
+    expect(card).toContain('/resources?name=')
+    expect(card).toContain('<MediaViewer')
+    // 提交时把增删写回 MCP 参数
+    expect(card).toContain('referenceResources')
+    expect(card).toContain('excludeReferenceNodeIds')
   })
 })

@@ -31,7 +31,7 @@ describe('审核模式：对勾只画在选中项上', () => {
 })
 
 describe('创作模式：选中项有对勾，每行有描述', () => {
-  const modeMenu = SRC.slice(SRC.indexOf('aria-label="选择创作模式"'), SRC.indexOf('授权方式：按列表确认'))
+  const modeMenu = SRC.slice(SRC.indexOf('aria-label="选择创作模式"'), SRC.indexOf('审核模式：拦截审核规则'))
 
   it('选中项画对勾', () => {
     expect(modeMenu).toMatch(/v-if="s\.activePromptId === m\.id"[^>]*class="ac-check-mark[^"]*"/)

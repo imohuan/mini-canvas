@@ -1083,7 +1083,9 @@ export function createCanvasMcpServer(
         '参数：canvasId（用户那张画布）、actionId（从 generation_actions 拿）、nodeId（结果写回哪个节点，**必须已存在**）、' +
         'prompt（提示词）、values（动作声明的参数）。' +
         '**参考图**：把参考图节点用 canvas_batch_edges 连到目标节点（source=参考图节点, target=目标节点），' +
-        '后台会自动把入边上的图片/视频当作参考图；也可以用 referenceNodeIds 显式补充',
+        '后台会自动把入边上的图片/视频当作参考图；也可以用 referenceNodeIds 显式补充。' +
+        '审批卡里临时替换 / 删除的参考图通过 referenceResources 与 excludedReferenceNodeIds 传回：' +
+        '前者是这次额外用到的图（通常来自临时上传），后者是用户在卡片里删掉的入边节点',
       {
         actionId: z
           .string()
@@ -1097,6 +1099,21 @@ export function createCanvasMcpServer(
           .array(z.string())
           .optional()
           .describe('额外的参考图节点 id（除入边之外再补几个）；一般不用，连好边就够了'),
+        referenceResources: z
+          .array(
+            z.object({
+              kind: z.string().describe('image / video / audio / text'),
+              name: z.string().optional().describe('给人看的名字'),
+              url: z.string().optional().describe('同源 URL'),
+              value: z.string().optional().describe('文本素材的内容（没有 url 时用）'),
+            }),
+          )
+          .optional()
+          .describe('这次额外用到的参考素材（审批卡里临时上传的图走这条），与入边素材合并'),
+        excludedReferenceNodeIds: z
+          .array(z.string())
+          .optional()
+          .describe('这次不要用的入边节点 id（用户在审批卡里点了删除）；只影响本次请求，不改画布'),
       },
       async (args) => {
         const canvasId = args.canvasId ?? DEFAULT_CANVAS_ID
@@ -1125,6 +1142,31 @@ export function createCanvasMcpServer(
               }
             }
             resources.push(...collectReferenceResources(snap.nodes, snap.edges, args.nodeId, args.referenceNodeIds ?? [], canvasId ?? ''))
+            // 审批卡里删掉的入边节点：只对这次请求生效（画布与连线都不动）
+            const excluded = new Set(Array.isArray(args.excludedReferenceNodeIds) ? args.excludedReferenceNodeIds : [])
+            if (excluded.size) {
+              for (let i = resources.length - 1; i >= 0; i--) {
+                const id = resources[i]?.id
+                if (id && excluded.has(id)) resources.splice(i, 1)
+              }
+            }
+            // 审批卡里临时上传的参考图：追加（同 URL 去重，避免和入边素材重复）
+            const seenUrls = new Set(resources.map((r) => r.url).filter((u): u is string => Boolean(u)))
+            for (const extra of args.referenceResources ?? []) {
+              const kind = String(extra.kind ?? 'image')
+              if (!['image', 'video', 'audio', 'text'].includes(kind)) continue
+              const url = typeof extra.url === 'string' && extra.url ? extra.url : undefined
+              const value = typeof extra.value === 'string' ? extra.value : undefined
+              if (!url && !value) continue
+              if (url && seenUrls.has(url)) continue
+              if (url) seenUrls.add(url)
+              resources.push({
+                kind,
+                ...(typeof extra.name === 'string' && extra.name ? { name: extra.name } : {}),
+                ...(url ? { url } : {}),
+                ...(value && !url ? { value } : {}),
+              })
+            }
           }
         } catch {
           /* 收集参考图失败不该挡下单：缺参考图仍可生成，只是少了参考 */
