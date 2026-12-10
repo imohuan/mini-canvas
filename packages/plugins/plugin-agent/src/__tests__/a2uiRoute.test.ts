@@ -66,6 +66,38 @@ describe('A2UI 路由', () => {
     expect(await store.list()).toEqual([])
   })
 
+  /**
+   * 「AI 翻译文案」开关（用户口径 2026-12-10）。
+   *
+   * 不勾「HTML 整页」时界面直接用 inputSchema，全是给 AI 看的英文。
+   * 开了这个开关就**必须**走模型 —— 没装 SDK 要明确报错，不能悄悄给一份英文界面。
+   */
+  it('组件模式开「AI 翻译文案」但没装 SDK：明确报错，不给英文界面', async () => {
+    const store = new A2UIStore(fakeKv(), () => 'canvas-agent')
+    const app = a2uiRoutes(store, {} as never)
+    const res = await app.request('http://localhost/api/agent/a2ui/generate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ toolName: 'mcp__x__demo', schema, mode: 'component', localize: true }),
+    })
+    expect(res.status).toBe(503)
+    expect(await store.list()).toEqual([])
+  })
+
+  it('组件模式不开「AI 翻译文案」：不调用模型，直接按 schema 生成', async () => {
+    const store = new A2UIStore(fakeKv(), () => 'canvas-agent')
+    const app = a2uiRoutes(store, {} as never)
+    const res = await app.request('http://localhost/api/agent/a2ui/generate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ toolName: 'mcp__x__demo', schema, mode: 'component' }),
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { ok: boolean; spec?: { fields?: unknown[]; title?: string } }
+    expect(body.ok).toBe(true)
+    expect(body.spec?.fields).toHaveLength(2)
+  })
+
   it('生成默认参数可读可写', async () => {
     const store = new A2UIStore(fakeKv(), () => 'canvas-agent')
     const defaults = new GenerationDefaultsStore(fakeKv(), () => 'canvas-agent')

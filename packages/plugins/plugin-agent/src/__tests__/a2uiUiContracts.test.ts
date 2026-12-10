@@ -17,6 +17,33 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(page).not.toContain('GenerationDefaultsPage')
   })
 
+  /**
+   * 「AI 翻译文案」开关（用户口径 2026-12-10）。
+   *
+   * 「HTML 整页」是绝对要 AI 的；不勾它的时候界面直接用 MCP 的 inputSchema，
+   * 全是给 AI 看的英文，所以另外给一个开关，仍然可以让 AI 把文案翻成中文。
+   */
+  it('设置页有独立的「AI 翻译文案」开关，只在不勾 HTML 整页时出现', () => {
+    const page = read('ui/settings/A2UIToolsPage.vue')
+    expect(page).toContain('AI 翻译文案')
+    // 开关只在组件模式出现
+    expect(page).toMatch(/v-if="mode === 'component'"[\s\S]{0,200}AI 翻译文案/)
+    // 开着就走模型；关着就按 schema 直接生成
+    expect(page).toContain('localize: true')
+    expect(page).toMatch(/usesModel\s*=\s*mode\.value === 'html' \|\| localize\.value/)
+    // 路由把开关传下去
+    expect(page).toContain('localize.value')
+  })
+
+  it('后台按开关决定是否让模型翻译文案，翻译失败要报错', () => {
+    const route = read('server/routes/a2ui.ts')
+    expect(route).toContain('localize')
+    expect(route).toContain('localizePrompt')
+    expect(route).toContain('localizeComponentSpec')
+    // 开关关着就不碰模型
+    expect(route).toContain('if (!localize)')
+  })
+
   it('A2UI 保存前必须预览，HTML 只在 iframe 加载成功后允许保存', () => {
     const page = read('ui/settings/A2UIToolsPage.vue')
     expect(page).toContain('canSave')

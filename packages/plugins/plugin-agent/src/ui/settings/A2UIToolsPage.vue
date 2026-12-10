@@ -54,6 +54,14 @@ const probing = ref(false)
 const editing = ref(false)
 const selectedTool = ref('')
 const mode = ref<'component' | 'html'>('component')
+/**
+ * 不勾「HTML 整页」时，是否仍然让 AI 把界面文案翻成中文（用户口径 2026-12-10）。
+ *
+ * 关着的时候界面是直接从 MCP 的 inputSchema 生成的，那些 title / description / enum
+ * 是给 AI 看的英文 —— 用户看到的就是一屏英文。开了之后结构照样由 schema 生成，
+ * 只让模型把给人看的文字改成中文。默认关：多一次模型调用。
+ */
+const localize = ref(false)
 const title = ref('')
 const description = ref('')
 const instruction = ref('')
@@ -236,17 +244,20 @@ async function generate(): Promise<void> {
   previewError.value = ''
   previewReady.value = false
   try {
+    /** 整页 HTML 一定走模型；组件模式只有开了「AI 翻译文案」才走 */
+    const usesModel = mode.value === 'html' || localize.value
     const spec = await agent.generateA2UI({
       toolName: selected.value.fullName,
       schema: selected.value.parameters ?? {},
       mode: mode.value,
       title: title.value.trim() || baseName(selected.value.fullName),
-      ...(mode.value === 'html' ? modelParts() : {}),
+      ...(usesModel ? modelParts() : {}),
       ...(mode.value === 'html' && instruction.value.trim() ? { instruction: instruction.value.trim() } : {}),
+      ...(mode.value === 'component' && localize.value ? { localize: true } : {}),
     })
     const parts = modelParts()
     previewSpec.value =
-      mode.value === 'html' && parts.provider && parts.modelId
+      usesModel && parts.provider && parts.modelId
         ? { ...spec, generator: { provider: parts.provider, modelId: parts.modelId } }
         : spec
     previewReady.value = mode.value === 'component'
@@ -343,7 +354,17 @@ onMounted(async () => {
           <Switch :model-value="mode === 'html'" aria-label="使用 HTML 界面"
             @update:model-value="(v: boolean) => (mode = v ? 'html' : 'component')" />
         </ShadcnSettingsRow>
-        <ShadcnSettingsRow v-if="mode === 'html'" label="生成模型" description="只在设置页生成，运行时不再调用模型">
+        <!--
+          只在「不勾 HTML 整页」时出现（用户口径 2026-12-10）：
+          关着的话界面直接用 MCP 的 inputSchema，标题 / 说明 / 选项全是给 AI 看的英文；
+          开了之后结构照样由 schema 生成，只让模型把这些文字改成中文。
+        -->
+        <ShadcnSettingsRow v-if="mode === 'component'" label="AI 翻译文案"
+          description="开 = 让模型把参数标题、说明、选项翻成中文（会调用一次模型）">
+          <Switch v-model="localize" aria-label="用 AI 把界面文案翻成中文" />
+        </ShadcnSettingsRow>
+        <ShadcnSettingsRow v-if="mode === 'html' || localize" label="生成模型"
+          description="只在设置页生成，运行时不再调用模型">
           <Select v-model="modelRef">
             <SelectTrigger class="ap-a2ui-select" aria-label="选择 UI 生成模型">
               <SelectValue placeholder="选择模型" />

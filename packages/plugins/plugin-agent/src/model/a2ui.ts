@@ -130,6 +130,82 @@ export function buildComponentSpec(
   }
 }
 
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/**
+ * 把模型给的「中文文案」套到 schema 生成的字段上（用户口径 2026-12-10）。
+ *
+ * 为什么不直接用模型返回的字段：模型可能改 key、漏字段、把 option 的 value 翻译掉 ——
+ * 那些都是**工具契约**，改了值就回写不回去。所以结构一律以 `buildComponentSpec`
+ * 的结果为准，模型只被允许改给人看的文字：
+ * - `fields[].label` / `fields[].description`
+ * - `options[].label`（value 原样）
+ * - 顶层 `title` / `description`（只在调用方没给标题时才用模型的）
+ *
+ * 模型没提到、或者给的是空串的字段，保持原样 —— 不丢东西，也不会退回空标题。
+ * 模型一个字段都没对上 → 返回 null，让路由明确报错，而不是悄悄给一份英文界面。
+ */
+export function localizeComponentSpec(
+  base: A2UIToolSpec,
+  raw: unknown,
+): A2UIToolSpec | null {
+  const obj = plainObject(raw)
+  if (!obj) return null
+  const translated = new Map<string, Record<string, unknown>>()
+  for (const item of Array.isArray(obj.fields) ? obj.fields : []) {
+    const p = plainObject(item)
+    if (p && typeof p.key === 'string' && p.key) translated.set(p.key, p)
+  }
+  if (!translated.size) return null
+
+  const fields: ToolParamDef[] = []
+  let applied = 0
+  for (const field of base.fields ?? []) {
+    const hit = translated.get(field.key)
+    if (!hit) {
+      fields.push(field)
+      continue
+    }
+    const next: ToolParamDef = { ...field }
+    const label = textOf(hit.label)
+    if (label) {
+      next.label = label
+      applied++
+    }
+    const description = textOf(hit.description)
+    if (description) next.description = description
+    if (field.options?.length && Array.isArray(hit.options)) {
+      const labels = new Map<string, string>()
+      for (const option of hit.options) {
+        const p = plainObject(option)
+        if (!p || typeof p.value !== 'string') continue
+        const text = textOf(p.label)
+        if (text) labels.set(p.value, text)
+      }
+      if (labels.size) {
+        next.options = field.options.map((option) =>
+          labels.has(option.value) ? { ...option, label: labels.get(option.value)! } : option,
+        )
+        applied++
+      }
+    }
+    fields.push(next)
+  }
+  if (!applied) return null
+
+  const title = textOf(obj.title)
+  const description = textOf(obj.description)
+  return {
+    ...base,
+    // 调用方自己给了标题就以它为准；模型的中文标题只在没有标题时补上
+    ...(!base.title && title ? { title } : {}),
+    ...(description ? { description } : {}),
+    fields,
+  }
+}
+
 /** 保存的界面是否还对得上当前工具 schema。 */
 export function specMatchesSchema(spec: A2UIToolSpec, schema: unknown): boolean {
   return spec.runtimeVersion === A2UI_RUNTIME_VERSION && spec.schemaHash === schemaHash(schema)

@@ -459,6 +459,8 @@ export interface AgentService {
     provider?: string
     modelId?: string
     instruction?: string
+    /** 不勾「HTML 整页」时，是否让模型把界面文案翻成中文 */
+    localize?: boolean
   }): Promise<A2UIToolSpec>
   loadGenerationDefaults(): Promise<void>
   saveGenerationDefaults(defaults: GenerationDefaults): Promise<void>

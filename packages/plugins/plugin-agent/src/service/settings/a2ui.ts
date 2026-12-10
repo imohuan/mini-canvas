@@ -43,6 +43,8 @@ export function createA2UIDomain(ctx: AgentServiceContext) {
     provider?: string
     modelId?: string
     instruction?: string
+    /** 不勾「HTML 整页」时，是否让模型把界面文案翻成中文 */
+    localize?: boolean
   }): Promise<A2UIToolSpec> {
     const r = await api.generateA2UITool(body)
     if (!r.spec) throw new Error('后台没有返回 A2UI 规格')

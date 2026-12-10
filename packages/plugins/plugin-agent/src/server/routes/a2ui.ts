@@ -9,6 +9,7 @@ import type { A2UIStore } from '../agent/a2uiStore.js'
 import {
   A2UI_RUNTIME_VERSION,
   buildComponentSpec,
+  localizeComponentSpec,
   normalizeA2UIToolSpec,
   schemaHash,
   type A2UIToolSpec,
@@ -24,6 +25,43 @@ function fenceText(text: string): string {
     .replace(/^```(?:html)?\s*/i, '')
     .replace(/\s*```\s*$/i, '')
     .trim()
+}
+
+/**
+ * 「AI 本地化」的提示词：只翻译给人看的文字，不许碰工具契约。
+ *
+ * 为什么单独一份（用户口径 2026-12-10）：不勾「HTML 整页」时界面是从 MCP 的
+ * inputSchema 直接生成的，那些 title / description / enum 是**给 AI 看的英文**，
+ * 用户看到的就是一屏英文。所以加一条路：结构照样由 schema 生成（key、类型、取值
+ * 都不会错），只让模型把这些文字改成中文。
+ */
+function localizePrompt(toolName: string, schema: unknown): string {
+  return [
+    '你是界面文案的翻译器。',
+    '下面这个工具的界面文案是英文的（给 AI 看的），请把它们翻译成**简体中文**。',
+    '',
+    '只输出 JSON，不要解释，不要 Markdown 代码围栏。',
+    '结构固定为：',
+    '{',
+    '  "title": "工具的中文标题",',
+    '  "description": "一句中文说明（可选）",',
+    '  "fields": [',
+    '    { "key": "与输入完全一致", "label": "中文标题", "description": "中文说明（可选）",',
+    '      "options": [ { "value": "与输入完全一致", "label": "中文选项名" } ] }',
+    '  ]',
+    '}',
+    '',
+    '硬性规矩：',
+    '- `key` 与 `options[].value` 必须**逐字照抄**输入，一个字符都不能改、不能翻译。',
+    '- 只能填 `label` / `description` / `title` 这三样给人看的文字。',
+    '- 每一个输入里出现的字段都要出现在输出里，不要漏、不要自己加新字段。',
+    '- 专有名词（模型名、平台名、API 名、代码标识符）保持原文，不要硬译。',
+    '- 描述要短，一句话说清这个参数干什么。',
+    '',
+    '工具名：' + toolName,
+    '工具 inputSchema：',
+    JSON.stringify(schema ?? {}, null, 2),
+  ].join('\n')
 }
 
 function generatePrompt(toolName: string, schema: unknown, instruction?: string): string {
@@ -107,8 +145,38 @@ export function a2uiRoutes(
     const schema = body.schema && typeof body.schema === 'object' ? body.schema : {}
     const title = typeof body.title === 'string' ? body.title.trim() : ''
     if (!toolName) return c.json({ ok: false, error: '需要 toolName' }, 400)
+    /** 不勾「HTML 整页」时，是否仍然让 AI 把界面文案翻成中文 */
+    const localize = body.localize === true
     if (mode === 'component') {
-      return c.json({ ok: true, spec: buildComponentSpec(toolName, schema, title || undefined) })
+      const base = buildComponentSpec(toolName, schema, title || undefined)
+      if (!localize) return c.json({ ok: true, spec: base })
+      // 本地化同样需要模型：没装 SDK 就明确报错，不悄悄给一份英文界面
+      if (!loadSdk) {
+        return c.json({ ok: false, error: '这个部署没有装入 Agent SDK，不能用 AI 翻译界面文案' }, 503)
+      }
+      const localized = await createSdkChatRunner({ config, loadSdk }).run(
+        {
+          messages: [{ role: 'user', content: localizePrompt(toolName, schema) }],
+          ...(typeof body.provider === 'string' && body.provider ? { provider: body.provider } : {}),
+          ...(typeof body.modelId === 'string' && body.modelId ? { model: body.modelId } : {}),
+          maxTokens: 4000,
+        },
+        {},
+      )
+      if (localized.status !== 'completed' || !localized.text.trim()) {
+        return c.json({ ok: false, error: localized.errorMessage || '界面文案翻译失败' }, 502)
+      }
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(fenceText(localized.text))
+      } catch {
+        return c.json({ ok: false, error: '模型没有返回合法的 JSON 文案' }, 502)
+      }
+      const spec = localizeComponentSpec(base, parsed)
+      if (!spec) {
+        return c.json({ ok: false, error: '模型返回的文案对不上任何字段，请重试' }, 502)
+      }
+      return c.json({ ok: true, spec })
     }
     if (!loadSdk) return c.json({ ok: false, error: '这个部署没有装入 Agent SDK，不能在线生成 HTML' }, 503)
     const runner = createSdkChatRunner({ config, loadSdk }).run
