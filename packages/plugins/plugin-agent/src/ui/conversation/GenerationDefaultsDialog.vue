@@ -50,7 +50,6 @@ const ToolParamPanel = useUiComponent('toolParamGroupPanel')
 const agent = useAgent()
 const values = ref<Record<string, unknown>>({})
 const busy = ref(false)
-const saved = ref(false)
 
 const KIND_LABELS: Record<GenerationKind, string> = {
   image: '图片',
@@ -68,7 +67,6 @@ function resetValues(): void {
     ...(action ? defaultValuesOfAction(action) : {}),
     ...(props.defaults.byType[props.kind]?.values ?? {}),
   }
-  saved.value = false
 }
 
 watch(
@@ -81,9 +79,14 @@ watch(
 
 function onFieldChange(key: string, value: string | number | boolean): void {
   values.value = { ...values.value, [key]: value }
-  saved.value = false
 }
 
+/**
+ * 保存成功后**直接关掉对话框**（用户口径 2026-12-10）。
+ *
+ * 以前只显示一行「已保存」并把弹窗留着，用户得再点一次「关闭」才走 ——
+ * 保存本身就是最后一步，弹窗留着等于多一次点击。
+ */
 async function save(): Promise<void> {
   const action = props.action
   if (!action) return
@@ -97,8 +100,8 @@ async function save(): Promise<void> {
       },
     }
     await agent.saveGenerationDefaults(next)
-    saved.value = true
     emit('saved', next)
+    emit('update:open', false)
   } finally {
     busy.value = false
   }
@@ -135,7 +138,6 @@ async function save(): Promise<void> {
         <p v-else class="ac-defaults-empty">这个模型没有额外参数。</p>
 
         <DialogFooter class="ac-defaults-foot">
-          <span v-if="saved" class="ac-defaults-saved" role="status">已保存</span>
           <Button variant="outline" type="button" size="sm" @click="emit('update:open', false)">关闭</Button>
           <Button type="button" size="sm" :disabled="busy || !action" @click="save">
             <Save aria-hidden="true" /> 保存默认参数
@@ -170,6 +172,5 @@ async function save(): Promise<void> {
   min-width: 0;
 }
 .ac-defaults-empty { margin: 0; font-size: 12px; color: var(--ui-ink-dim, #919191); }
-.ac-defaults-saved { margin-right: auto; font-size: 12px; color: var(--ui-accent, #8ab4f8); }
 .ac-defaults-foot { align-items: center; }
 </style>

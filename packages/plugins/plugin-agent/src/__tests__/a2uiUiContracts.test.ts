@@ -57,6 +57,99 @@ describe('A2UI 设置页与 HTML 桥', () => {
     expect(config).toContain('cached ??')
   })
 
+  /**
+   * 生成的 HTML 必须能用宿主的组件库，而不是原生控件（用户口径 2026-12-10）。
+   *
+   * 以前模型只知道自己写 <select> / <input type="range">，画出来的界面和宿主
+   * 主题完全不匹配。现在 iframe 里注册了组件库外壳，模型写标签就行。
+   */
+  it('iframe 里注册组件库外壳：下拉 / 滑块 / 开关 / 输入 / 按钮', () => {
+    const runtime = read('ui/render/a2uiRuntime.ts')
+    for (const tag of ['plume-select', 'plume-slider', 'plume-switch', 'plume-input', 'plume-button']) {
+      expect(runtime, '运行时没有注册 ' + tag).toContain(tag)
+    }
+    // 样式要跟宿主的 --ui-* 走：Shadow DOM 会把外部样式表挡在外面
+    expect(runtime).toContain('shadowRoot: false')
+
+    const select = read('ui/render/A2UISelectElement.vue')
+    expect(select).toContain('SelectTrigger')
+    expect(select).toContain('setValues')
+    const slider = read('ui/render/A2UISliderElement.vue')
+    expect(slider).toContain('Slider')
+    expect(slider).toContain('setValues')
+  })
+
+  /**
+   * `<plume-button>` 的文字必须落在按钮**里面**（用户口径 2026-12-10 实测）。
+   *
+   * 自定义元素在 `shadowRoot: false` 下，Vue 不会把宿主的子节点投影进 `<slot>`，
+   * 文字会留在宿主里、排在按钮外面。所以外壳要自己把子节点搬进组件库按钮本体，
+   * 并且宿主必须在 `onMounted` 里取 —— MutationObserver 回调里 `getCurrentInstance()`
+   * 是 null，搬运函数会直接 return。
+   */
+  it('plume-button 自己把子节点搬进按钮本体，宿主在 onMounted 里取', () => {
+    const button = read('ui/render/A2UIButtonElement.vue')
+    // 模板里不能靠 <slot />：文字会留在宿主里、落在按钮外面（注释里提到它是允许的）
+    const template = button.slice(button.indexOf('<template>'))
+    expect(template, '模板里不能再写 <slot />').not.toContain('<slot')
+    expect(button).toContain('projectChildren')
+    expect(button).toContain("querySelector(':scope > [data-slot=\"button\"]')")
+    // 宿主要在 onMounted 里捕获，MutationObserver 回调里取不到实例
+    expect(button).toMatch(/onMounted\(\(\) => \{[\s\S]{0,200}getCurrentInstance\(\)\?\.ce/)
+    expect(button).toContain('MutationObserver')
+  })
+
+  /**
+   * 外壳要有真样式：运行时必须走**带 Tailwind 入口**的那份 CSS。
+   *
+   * 以前直接 `import '@plume-canvas/ui-kit/styles.css'`，而 host.css 里没有
+   * `@import "tailwindcss"` —— 打包出来的 CSS 一个工具类都没有（实测 `.h-8` /
+   * `.bg-popover` / `.flex` 全缺），组件库外壳在卡片里就是一堆裸控件。
+   */
+  it('运行时样式走 Tailwind 入口，组件库外壳不是裸控件', () => {
+    const runtime = read('ui/render/a2uiRuntime.ts')
+    expect(runtime).toContain('./a2uiRuntime.css')
+    expect(runtime).not.toContain("import '@plume-canvas/ui-kit/styles.css'")
+
+    const css = read('ui/render/a2uiRuntime.css')
+    // 必须自己开 Tailwind 入口
+    expect(css).toMatch(/@import\s+"tailwindcss"/)
+    // 仍然要引组件库的语义色映射（--ui-* → shadcn token）
+    expect(css).toContain('@plume-canvas/ui-kit/styles.css')
+    // 关掉自动扫描并显式登记源码，否则工具类不会被生成
+    expect(css).toContain('source(none)')
+    expect(css).toContain('libs/ui-kit/src')
+    // dark 变体由本入口自己声明（host.css 明确要求宿主入口提供）
+    expect(css).toContain('@custom-variant dark')
+  })
+
+  it('宿主把主题变量同步进 iframe，页面不写死颜色', () => {
+    const frame = read('ui/render/HtmlCardFrame.vue')
+    expect(frame).toContain('readHostTheme')
+    expect(frame).toContain('--ui-ink')
+    expect(frame).toContain('--ui-panel')
+    // 组件库自己会读的几档也要同步，否则掉进浅色兜底（圆角 / 字体 / 聚焦环）
+    expect(frame).toContain('--plume-radius')
+    expect(frame).toContain('--plume-font-body')
+    expect(frame).toContain('--ui-accent-ring')
+    // 桥接脚本要真的把变量写到 iframe 的根上
+    expect(frame).toContain('applyTheme')
+    expect(frame).toContain("classList.add('dark')")
+    // 宿主换主题要重发，不能只发一次
+    expect(frame).toContain('onHostThemeChange')
+  })
+
+  it('生成提示词要求用组件库标签、禁止原生控件', () => {
+    const route = read('server/routes/a2ui.ts')
+    expect(route).toContain('plume-select')
+    expect(route).toContain('plume-slider')
+    expect(route).toContain('plume-switch')
+    expect(route).toContain('禁止')
+    expect(route).toContain('var(--ui-ink)')
+    // 不能再让模型自由发挥原生下拉
+    expect(route).toMatch(/禁止[\s\S]{0,200}<select>/)
+  })
+
   it('保存过的 A2UI 规格优先于 schema 自动表单', () => {
     const card = read('ui/conversation/A2UIConfirmation.vue')
     expect(card).toContain('props.approval.ui')

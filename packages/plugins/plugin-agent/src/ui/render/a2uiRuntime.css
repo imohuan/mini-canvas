@@ -1,0 +1,26 @@
+/*
+ * iframe 运行时的样式入口（用户口径 2026-12-10）。
+ *
+ * 为什么必须单独一份：以前运行时只 `import '@plume-canvas/ui-kit/styles.css'`，
+ * 而那份 host.css **没有 `@import "tailwindcss"`** —— 它只是「宿主入口的一部分」。
+ * 结果打包出来的 CSS 里只有 host.css 的几条规则，一个工具类都没有
+ * （实测：`.h-8` / `.bg-popover` / `.flex` 全部缺失），
+ * 组件库外壳在卡片里就是一堆没样式的裸控件 —— 正是用户看到的「完全原生效果」。
+ *
+ * 这里补上 Tailwind 入口，并**关掉自动扫描**（source(none)）：
+ * 自动扫描会按项目根目录把整个仓库扫一遍，运行时 bundle 会被撑到几 MB。
+ * 只登记真正用到工具类的两处源码。
+ */
+@import "tailwindcss" source(none);
+@import "@plume-canvas/ui-kit/styles.css";
+
+/* 组件库自己的源码（Button / Select / Slider / Switch / Input 里的类名都在这） */
+@source "../../../../../libs/ui-kit/src";
+/* 本目录的外壳组件 */
+@source "./";
+
+/*
+ * dark 变体必须自己声明：host.css 明确写了「由宿主 Tailwind 入口声明」。
+ * 宿主同步进来的明暗状态是 `<html class="dark">`，与 apps/web/src/app.css 同一条。
+ */
+@custom-variant dark (&:where(.dark, .dark *));

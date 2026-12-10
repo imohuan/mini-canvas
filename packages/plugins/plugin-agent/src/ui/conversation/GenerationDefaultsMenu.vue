@@ -66,19 +66,12 @@ onMounted(async () => {
 
 <template>
   <!--
-    整个面板就是模型选择器本身（用户口径 2026-12-10）：
-    不再自绘头部 / 类型 pills / 当前模型卡 —— 那些是我自己画的，和主题不匹配又臃肿。
-    类型切换用组件库的 Tabs（与主题同款），其余全部由 ChoicePicker 自己画。
+    整个面板就是模型选择器本身（用户口径 2026-12-10）。
+
+    类型页签放在**面板头部右上角**（原来「卡片 / 分栏」那一格）：
+    给了 head 插槽后 ChoicePicker 就不画视图切换，视图固定分栏。
   -->
   <div class="ac-defaults">
-    <Tabs :model-value="activeKind" @update:model-value="(v: unknown) => pickKind(v as GenerationKind)">
-      <TabsList class="ac-defaults-kinds" aria-label="生成类型">
-        <TabsTrigger v-for="kind in KINDS" :key="kind.key" :value="kind.key">
-          {{ kind.label }}
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
-
     <ChoicePicker
       :items="choiceItems"
       :current-id="currentId"
@@ -88,9 +81,18 @@ onMounted(async () => {
       rail-label="平台"
       group-by="platform"
       :empty-text="'还没有可用的' + activeKindLabel + '模型'"
-      @update:view="pickerView = $event"
       @pick="(item) => emit('pick', activeKind, item.id)"
-    />
+    >
+      <template #head>
+        <Tabs :model-value="activeKind" @update:model-value="(v: unknown) => pickKind(v as GenerationKind)">
+          <TabsList class="ac-defaults-kinds" aria-label="生成类型">
+            <TabsTrigger v-for="kind in KINDS" :key="kind.key" :value="kind.key">
+              {{ kind.label }}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </template>
+    </ChoicePicker>
   </div>
 </template>
 
@@ -100,5 +102,6 @@ onMounted(async () => {
  * 用户口径 2026-12-10：以前这里自绘了一整套颜色，和主题完全不匹配。
  */
 .ac-defaults { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.ac-defaults-kinds { width: 100%; }
+/* 类型页签：占头部右上角那一格，不要撑满（撑满会把标题挤掉） */
+.ac-defaults-kinds { width: auto; }
 </style>

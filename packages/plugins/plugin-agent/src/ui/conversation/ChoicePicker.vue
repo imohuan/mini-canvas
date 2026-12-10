@@ -402,6 +402,11 @@ defineExpose({ refreshLayout })
           <span class="ac-panel-title">{{ title }}</span>
           <span class="ac-panel-count">{{ items.length }}</span>
         </div>
+        <!--
+          调用方自己的头部内容（类型页签等）。给了就不画「卡片 / 分栏」切换：
+          那一格归它，视图由调用方用 view 定死。
+        -->
+        <slot v-if="$slots.head" name="head" />
         <!-- 卡片 / 分栏：Agent 模型下拉的同一套交互，图片 / 视频也用它 -->
         <!--
           与 ModelPicker 同一条规矩：页签只走 update:model-value 一条通道，
@@ -414,7 +419,7 @@ defineExpose({ refreshLayout })
           长期不同步（连续反馈 5+ 次）。自定义版的高亮直接绑在本组件的 view 上，
           类一变立刻重渲染，不存在第二份状态。
         -->
-        <div class="ac-view-tabs" role="tablist" aria-label="面板布局">
+        <div v-else class="ac-view-tabs" role="tablist" aria-label="面板布局">
           <button
             type="button"
             class="ac-view-tab"

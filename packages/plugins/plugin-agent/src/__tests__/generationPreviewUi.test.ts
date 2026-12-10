@@ -167,6 +167,21 @@ describe('生成默认面板', () => {
     expect(dialog).toContain('saveGenerationDefaults')
   })
 
+  /**
+   * 保存成功 = 弹窗直接关掉（用户口径 2026-12-10）。
+   *
+   * 以前保存后只显示一行「已保存」并把弹窗留着，用户得再点一次「关闭」才走。
+   */
+  it('保存成功后直接关闭对话框，不再留着「已保存」', () => {
+    const save = dialog.slice(dialog.indexOf('async function save'), dialog.indexOf('</script>'))
+    expect(save, '找不到 save()').toContain('saveGenerationDefaults')
+    // 保存成功后关掉
+    expect(save).toContain("emit('update:open', false)")
+    // 不再有「已保存」提示状态
+    expect(dialog).not.toContain('ac-defaults-saved')
+    expect(dialog).not.toContain("const saved = ref")
+  })
+
   it('对话框渲染在下拉菜单外面（菜单一关子树就被卸载）', () => {
     expect(composer).toContain('<GenerationDefaultsDialog')
     const menuClose = composer.indexOf('</DropdownMenuContent>', composer.indexOf('<GenerationDefaultsMenu'))
