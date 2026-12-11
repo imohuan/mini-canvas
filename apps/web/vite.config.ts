@@ -102,14 +102,14 @@ export default defineConfig({
       '@plume-canvas/plugin-theme-components > @ckpack/vue-color',
       // 3D 节点（plugin-node-3d-preview）
       '@plume-canvas/plugin-node-3d-preview > three',
-      // 富文本编辑器（prosemirror-editor-bundle）
-      'prosemirror-editor-bundle > prosemirror-view',
-      'prosemirror-editor-bundle > prosemirror-state',
-      'prosemirror-editor-bundle > prosemirror-model',
-      'prosemirror-editor-bundle > prosemirror-commands',
-      'prosemirror-editor-bundle > prosemirror-history',
-      'prosemirror-editor-bundle > prosemirror-keymap',
-      'prosemirror-editor-bundle > prosemirror-schema-basic',
+      // 富文本编辑器（@plume-canvas/editor）
+      '@plume-canvas/editor > prosemirror-view',
+      '@plume-canvas/editor > prosemirror-state',
+      '@plume-canvas/editor > prosemirror-model',
+      '@plume-canvas/editor > prosemirror-commands',
+      '@plume-canvas/editor > prosemirror-history',
+      '@plume-canvas/editor > prosemirror-keymap',
+      '@plume-canvas/editor > prosemirror-schema-basic',
     ],
     exclude: [
     '@plume-canvas/canvas-data',
