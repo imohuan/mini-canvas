@@ -48,6 +48,20 @@ describe('输入区下拉：向上 / 居中 / 统一偏移', () => {
     expect(controller).toMatch(/COMPOSER_MENU_ALIGN = 'center'/)
     expect(controller).toMatch(/COMPOSER_MENU_OFFSET = \d+/)
   })
+
+  /**
+   * 菜单离视口边缘要留距离（用户口径 2026-12-11）。
+   *
+   * 没有 collision-padding 时 reka 只保证菜单不被裁掉，边缘会**贴着**可视化页面
+   * （截图里菜单外框与页面边缘完全重合）。
+   */
+  it('菜单统一留出边缘距离，不贴着页面边缘', () => {
+    const contents = toolbar.match(/<DropdownMenuContent[\s\S]*?>/g) ?? []
+    for (const tag of contents) {
+      expect(tag, '菜单没有引用统一的边缘留白').toContain('COMPOSER_MENU_COLLISION_PADDING')
+    }
+    expect(controller).toMatch(/COMPOSER_MENU_COLLISION_PADDING = \d+/)
+  })
 })
 
 describe('输入区菜单同一时刻只开一个', () => {

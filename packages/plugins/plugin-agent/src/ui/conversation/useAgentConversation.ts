@@ -243,6 +243,14 @@ const COMPOSER_MENU_ALIGN = 'center' as const
 const COMPOSER_MENU_OFFSET = 10
 
 /**
+ * 菜单离视口边缘的最小留白（用户口径 2026-12-11）。
+ *
+ * 没有它时 reka 只保证菜单不被视口裁掉，边缘会**贴着**可视化页面（截图里菜单外框
+ * 与页面边缘完全重合）。这里留 12px，让菜单四周都有一点呼吸。
+ */
+const COMPOSER_MENU_COLLISION_PADDING = 12
+
+/**
  * 输入区菜单「同一时刻只开一个」。
  *
  * 每个 DropdownMenu 各自 v-model:open，reka 只保证点到外面会关，不会替你关掉
@@ -758,6 +766,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
     COMPOSER_MENU_SIDE,
     COMPOSER_MENU_ALIGN,
     COMPOSER_MENU_OFFSET,
+    COMPOSER_MENU_COLLISION_PADDING,
     COMPOSER_MENU_FLAGS,
     composerMenuOpen,
     setComposerMenuOpen,

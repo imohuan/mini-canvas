@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createModelIconService } from '../ui/render/modelIconService.js'
 import {
   actionsForKind,
   builtinGenerationSpec,
@@ -221,5 +222,34 @@ describe('动作图标归一化', () => {
     ])
     expect(items[0]?.svg).toContain('<img')
     expect(items[1]?.svg).toBeUndefined()
+  })
+})
+
+/**
+ * 列表图标必须认得出平台（用户口径 2026-12-11）。
+ *
+ * 底栏模型选择能显示品牌图标、设置页与输入框却全是占位图，
+ * 根因是 ChoicePicker 只用 detectPlatform（认 modelId），认不出人写的中文标题。
+ */
+describe('模型列表图标：按标题认平台', () => {
+  const icons = createModelIconService()
+
+  it('中文标题能认出对应平台', () => {
+    expect(icons.platformOfName('豆包 Seedream 4.5')).toBe('doubao')
+    expect(icons.platformOfName('Dola Seedream 5.0 Pro')).toBe('dola')
+    expect(icons.platformOfName('GPT Image 2.6 Flare')).toBe('openai')
+  })
+
+  it('ChoicePicker 用标题认平台，认不出才退到 modelId 规则', () => {
+    const picker = read('ui/conversation/ChoicePicker.vue')
+    expect(picker).toContain('platformOfName(item.title)')
+    // 认不出的 'custom' 不能直接当结果，要继续试 detectPlatform
+    expect(picker).toMatch(/byName\s*!==\s*'custom'/)
+  })
+
+  it('提供自定义图标插槽，调用方可自己渲染', () => {
+    const picker = read('ui/conversation/ChoicePicker.vue')
+    expect(picker).toContain('<slot name="icon"')
+    expect(picker).toContain(':item="item"')
   })
 })

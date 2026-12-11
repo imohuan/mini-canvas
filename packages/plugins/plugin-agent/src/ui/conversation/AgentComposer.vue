@@ -5,7 +5,7 @@
  * 纯拆分：模板与 class / 文案 / 事件原样保留；状态来自同一个
  * useAgentConversation 控制器（入口 provide）。
  */
-import { computed, inject } from 'vue'
+import { computed, inject, unref, type Component } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import { ProseMirrorEditor } from '@plume-canvas/editor'
 import { X, Plus, Upload, Target, Minimize2, Search, Check, Layers, WandSparkles, SlidersHorizontal, Plug, RefreshCw, BellRing, GripVertical, CornerUpRight, Trash2, MoreHorizontal, Pencil, Play, Pause, ChevronDown, ArrowUp, Box, Sparkles, ListOrdered } from 'lucide-vue-next'
@@ -32,7 +32,8 @@ const {
   editingKind, editingKindText, scrollToEditing,
   toggleQueuePause, cancelEditing, removeAttachment, editorResources,
   onEditorKeydown, onPaste, composerMenuOpen, setComposerMenuOpen, plusOpen,
-  COMPOSER_MENU_ALIGN, COMPOSER_MENU_SIDE, COMPOSER_MENU_OFFSET, addGoalMark, pickImages,
+  COMPOSER_MENU_ALIGN, COMPOSER_MENU_SIDE, COMPOSER_MENU_OFFSET, COMPOSER_MENU_COLLISION_PADDING,
+  addGoalMark, pickImages,
   compactNow, onFilesPicked, modeOpen, modeLabel, pickMode, AUTH_MODES, authMode, setAuthMode, defaultsOpen,
   defaultsCurrentByKind, defaultsDialogOpen, defaultsDialogKind, defaultsDialogAction, generationDefaults,
   pickDefaultsModel, setDefaultsDialogOpen, onDefaultsSaved,
@@ -62,7 +63,11 @@ const attached = computed(() => {
 })
 
 /** 审核模式触发器显示的图标：跟随当前模式（三档各一个，能区分） */
-const authIcon = computed(() => AUTH_MODES.find((m) => m.value === authMode)?.icon)
+const authIcon = computed(() => {
+  const mode = unref(authMode) as string
+  return (AUTH_MODES as ReadonlyArray<{ value: string; icon: Component }>)
+    .find((m) => m.value === mode)?.icon
+})
 
 const Button = useUiComponent('Button')
 const Badge = useUiComponent('Badge')
@@ -334,7 +339,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                 <Plus :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :style="{ minWidth: '180px' }">
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :collision-padding="COMPOSER_MENU_COLLISION_PADDING" :style="{ minWidth: '180px' }">
               <!-- 简洁模式（用户口径 2026-11-04）：只留「图标 + 标题」一行，说明文案不再展示 ——
                    文字说明改为 title 提示（鼠标悬停可见），菜单也更矮更干净。
                    图标与标题同行靠 ac-ddmenu-row 的网格排布。 -->
@@ -369,7 +374,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
             </DropdownMenuTrigger>
             <!-- 位置：与输入区其它菜单同一套参数（向上 / 居中 / 统一偏移），
                  见 COMPOSER_MENU_OFFSET 的注释。 -->
-            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :style="{ minWidth: '240px' }">
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :collision-padding="COMPOSER_MENU_COLLISION_PADDING" :style="{ minWidth: '240px' }">
                 <!-- 每套模式两行：名字 + 对勾，下面一句它干什么（用户 2026-11-21：
                      只有一个名字看不出区别；选中项还要能一眼认出来）。 -->
                 <DropdownMenuItem v-for="m in promptPresets" :key="m.id" class="ac-mode-item"
@@ -401,7 +406,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                 <SlidersHorizontal :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET"
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :collision-padding="COMPOSER_MENU_COLLISION_PADDING"
               :style="{ width: '588px', maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(520px, calc(100dvh - 120px))' }">
               <GenerationDefaultsMenu :current-by-kind="defaultsCurrentByKind" @pick="pickDefaultsModel" />
             </DropdownMenuContent>
@@ -431,7 +436,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                 <component :is="authIcon" :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :style="{ width: '360px' }">
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :collision-padding="COMPOSER_MENU_COLLISION_PADDING" :style="{ width: '360px' }">
               <div class="ac-review-panel" role="listbox" aria-label="选择授权方式">
                 <div class="ac-panel-head">
                   <div class="ac-panel-head-top ac-panel-head-top--review">
@@ -478,7 +483,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                 <Box :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET"
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :collision-padding="COMPOSER_MENU_COLLISION_PADDING"
               :style="{ width: modelView === 'split' ? '588px' : '340px', maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(520px, calc(100dvh - 120px))' }">
               <ModelPicker
                 :models="s.models"
@@ -518,7 +523,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
               （点卡片没反应）；现在尺寸变化只发生在**切换之后**，页签位置由
               .ac-panel.is-split 与卡片共用同一高度稳住，实测连续切换不会丢点击。
             -->
-            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET"
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :collision-padding="COMPOSER_MENU_COLLISION_PADDING"
               :style="{ width: skillView === 'split' && s.skills.length ? '588px' : '340px', maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(520px, calc(100dvh - 120px))' }">
               <div class="ac-panel ac-skill-panel" :class="{ 'is-split': skillView === 'split' && !!s.skills.length }"
                 role="listbox" aria-label="选择技能">
@@ -686,7 +691,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
                 <Plug :size="16" class="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET"
+            <DropdownMenuContent arrow :align="COMPOSER_MENU_ALIGN" :side="COMPOSER_MENU_SIDE" :side-offset="COMPOSER_MENU_OFFSET" :collision-padding="COMPOSER_MENU_COLLISION_PADDING"
               :style="{ width: '400px', maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(520px, calc(100dvh - 120px))' }">
               <div class="ac-panel ac-mcp-panel" role="listbox" aria-label="选择 MCP">
                 <div class="ac-panel-head">

@@ -19,6 +19,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useUiComponent } from '@plume-canvas/canvas-render'
 import { Check, Layers, Search, X } from 'lucide-vue-next'
 import { brandName, brandSvg, detectPlatform } from '../render/modelBrandIcons.js'
+import { createModelIconService } from '../render/modelIconService.js'
 import { scrollTopForVisibleItem } from '../shared/selectionScroll.js'
 import AgentScrollArea from './AgentScrollArea.vue'
 
@@ -136,8 +137,17 @@ function setView(value: string | number): void {
   emit('update:view', next)
 }
 
+const iconService = createModelIconService()
+
 function platformOf(item: ChoiceItem): string {
-  return item.platform || detectPlatform(item.title, '')
+  // 调用方给了 platform 就用它；否则先按**标题**认（人写的中文名，「豆包 Seedream 4.5」
+  // 能认出豆包），认不出再按 modelId 的规则认，最后才落到自建网关。
+  // 只用 detectPlatform 时中文标题一律认不出，列表里全是占位图标（用户 2026-12-11 截图）。
+  // platformOfName 认不出时返回 'custom'，所以要把它当「没认出」继续往后试。
+  const byName = iconService.platformOfName(item.title)
+  if (item.platform) return item.platform
+  if (byName && byName !== 'custom') return byName
+  return detectPlatform(item.title, '')
 }
 
 function groupOf(item: ChoiceItem): string {
@@ -523,8 +533,10 @@ defineExpose({ refreshLayout })
               </DropdownMenuSub>
               <Button v-else variant="ghost" size="sm" class="ac-model-entry ac-model-hit"
                 role="option" :aria-selected="item.id === currentId" :disabled="item.disabled" @click="pick(item)">
-                <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
-                  v-html="item.svg || brandSvg(platformOf(item))"></span>
+                <slot name="icon" :item="item" :platform="platformOf(item)">
+                  <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
+                    v-html="item.svg || brandSvg(platformOf(item))"></span>
+                </slot>
                 <span class="ac-model-copy">
                   <span class="ac-model-card-top">
                     <span class="ac-model-id">{{ item.title }}</span>
@@ -584,8 +596,10 @@ defineExpose({ refreshLayout })
                       :text-value="item.title"
                       @mouseenter="keepAccountMenu"
                       @click="pick(item)">
-                      <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
-                        v-html="item.svg || brandSvg(platformOf(item))"></span>
+                      <slot name="icon" :item="item" :platform="platformOf(item)">
+                        <span class="ac-model-brand" :title="brandName(platformOf(item))" aria-hidden="true"
+                          v-html="item.svg || brandSvg(platformOf(item))"></span>
+                      </slot>
                       <span class="ac-model-copy">
                         <span class="ac-model-id">{{ item.title }}</span>
                         <span class="ac-model-meta">
