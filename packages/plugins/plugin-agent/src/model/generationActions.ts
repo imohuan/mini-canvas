@@ -79,7 +79,6 @@ export function normalizeActionIcon(raw: unknown): string | undefined {
 export function choiceItemsFromActions(actions: GenerationActionView[]): ActionChoiceItem[] {
   return actions.map((action) => {
     const count = action.fields.length
-    const svg = normalizeActionIcon(action.providerIcon)
     return {
       id: action.id,
       title: action.title,
@@ -87,7 +86,6 @@ export function choiceItemsFromActions(actions: GenerationActionView[]): ActionC
       ...(action.group ? { group: action.group } : {}),
       ...(action.description ? { desc: action.description } : {}),
       note: count ? `${count} 个参数` : '无额外参数',
-      ...(svg ? { svg } : {}),
     }
   })
 }

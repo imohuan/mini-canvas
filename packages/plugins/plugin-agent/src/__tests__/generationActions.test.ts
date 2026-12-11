@@ -40,7 +40,6 @@ describe('生成动作', () => {
         group: '图片',
         desc: '高清图片',
         note: '2 个参数',
-        svg: '<svg></svg>',
       },
       {
         id: 'video-a',

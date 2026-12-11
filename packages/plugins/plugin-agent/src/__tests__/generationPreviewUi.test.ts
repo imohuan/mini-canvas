@@ -215,12 +215,19 @@ describe('动作图标归一化', () => {
     expect(normalizeActionIcon('<svg onload="x()"></svg>')).toBeUndefined()
   })
 
-  it('条目里只带归一化后的图标', () => {
+  /**
+   * 动作清单**不再**塞 provider 的通用图标（用户口径 2026-12-11）。
+   *
+   * provider 给的是「web2api」这类渠道字母块，不是模型品牌图标；塞进列表会把
+   * 面板按标题认出来的豆包 / Dola 品牌盖掉（左栏是品牌、右栏全是字母块）。
+   * 现在一律交给面板按标题认平台。
+   */
+  it('条目不带 provider 图标，交给面板按标题认平台', () => {
     const items = choiceItemsFromActions([
-      { id: 'a', title: 'A', fields: [], providerIcon: 'data:image/png;base64,iVBORw0KGgo=' },
-      { id: 'b', title: 'B', fields: [], providerIcon: 'doubao' },
+      { id: 'a', title: '豆包 Seedream 4.5', fields: [], providerIcon: 'data:image/png;base64,iVBORw0KGgo=' },
+      { id: 'b', title: 'Dola Seedream 5.0 Pro', fields: [], providerIcon: '<svg></svg>' },
     ])
-    expect(items[0]?.svg).toContain('<img')
+    expect(items[0]?.svg).toBeUndefined()
     expect(items[1]?.svg).toBeUndefined()
   })
 })

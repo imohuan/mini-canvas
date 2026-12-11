@@ -35,8 +35,8 @@ import ToolParamHint from './ToolParamHint.vue'
 const props = withDefaults(
   defineProps<{
     param: ToolParamDef
-    /** 当前值（字符串化前的原值） */
-    modelValue?: string | number | boolean
+    /** 当前值（字符串化前的原值；多选控件是字符串数组） */
+    modelValue?: string | number | boolean | string[]
     disabled?: boolean
     /** 唯一 id 前缀（同一面板里多份参数时保证 label/for 唯一） */
     idPrefix?: string
@@ -82,6 +82,15 @@ const columns = computed(() => gridColumns(props.param, props.param.options?.len
 
 /** 控件收到的 props（统一形状：param / modelValue / disabled / columns） */
 const controlProps = computed(() => ({
+  param: props.param,
+  // 基础控件（按钮网格等）只认标量；多选那种数组值走下面的 presetProps
+  modelValue: props.modelValue as string | number | boolean,
+  disabled: props.disabled,
+  columns: columns.value,
+}))
+
+/** 专属 UI 收到的 props（多选是数组值，不能按标量收窄） */
+const presetProps = computed(() => ({
   param: props.param,
   modelValue: props.modelValue,
   disabled: props.disabled,
@@ -247,8 +256,8 @@ const sliderHint = computed(() => (props.hideHint ? '' : hintText.value))
   <component
     :is="preset"
     v-if="preset && !custom"
-    v-bind="controlProps"
-    @update:model-value="(v: string | number | boolean) => emit('update:modelValue', v)"
+    v-bind="presetProps"
+    @update:model-value="(v: string | number | boolean | string[]) => emit('update:modelValue', v)"
   />
 
   <!-- 自定义组件优先：作者自带 UI 时完全交给他，本组件只接值 -->

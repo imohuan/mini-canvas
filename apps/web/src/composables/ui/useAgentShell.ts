@@ -58,7 +58,7 @@ export function createAgentShellScope(state: UiState) {
       if (svc) svc.state.docked = v
     },
     get width(): number {
-      return agentSvc()?.state.width ?? 400
+      return agentSvc()?.state.width ?? 435
     },
     set width(v: number) {
       const svc = agentSvc()

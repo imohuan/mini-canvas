@@ -427,7 +427,7 @@ async function loadCanvasRefs(): Promise<void> {
       if (!url && !text) continue
       out.push({
         key: 'node:' + node.id,
-        nodeId: node.id,
+        nodeId: String(node.id),
         kind,
         name: label || (kind === 'video' ? '视频' : kind === 'audio' ? '音频' : kind === 'image' ? '图片' : '文本'),
         ...(url ? { url } : {}),
@@ -578,7 +578,6 @@ onMounted(async () => {
   schedulePrice()
 })
 
-const choiceItems = computed(() => choiceItemsFromActions(actions.value))
 </script>
 
 <template>

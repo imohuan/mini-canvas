@@ -25,7 +25,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  change: [key: string, value: string | number | boolean]
+  change: [key: string, value: string | number | boolean | string[]]
 }>()
 
 const isPreset = (p: ToolParamDef): boolean => drawsOwnTitle(p)
@@ -42,11 +42,11 @@ const isPreset = (p: ToolParamDef): boolean => drawsOwnTitle(p)
           </div>
           <ToolParamField
             :param="p"
-            :model-value="(props.values?.[p.key] as string | number | boolean) ?? ''"
+            :model-value="(props.values?.[p.key] as string | number | boolean | string[]) ?? ''"
             :disabled="props.disabled"
             :id-prefix="props.idPrefix + '-b'"
             hide-hint
-            @update:model-value="(v: string | number | boolean) => emit('change', p.key, v)"
+            @update:model-value="(v: string | number | boolean | string[]) => emit('change', p.key, v)"
           />
         </div>
         <div v-if="props.params.length === 0" class="tpg-empty">该动作没有额外参数</div>

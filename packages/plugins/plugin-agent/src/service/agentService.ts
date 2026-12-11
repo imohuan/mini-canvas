@@ -66,7 +66,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
   const state: AgentServiceState = reactive({
     open: false,
     docked: false,
-    width: 400,
+    width: 435,
     sessionId: null,
     draft: false,
     title: '新会话',

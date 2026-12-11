@@ -69,6 +69,13 @@ const authIcon = computed(() => {
     .find((m) => m.value === mode)?.icon
 })
 
+/** 触发器读屏文案里用的当前模式名 */
+const authModeLabel = computed(() => {
+  const mode = unref(authMode) as string
+  return (AUTH_MODES as ReadonlyArray<{ value: string; label: string }>)
+    .find((m) => m.value === mode)?.label
+})
+
 const Button = useUiComponent('Button')
 const Badge = useUiComponent('Badge')
 const DropdownMenu = useUiComponent('DropdownMenu')
@@ -431,7 +438,7 @@ const HoverCardContent = useUiComponent('HoverCardContent')
           <DropdownMenu :open="composerMenuOpen('auth')" @update:open="(v: boolean) => setComposerMenuOpen('auth', v)">
             <DropdownMenuTrigger as-child>
               <Button variant="ghost" size="icon-sm" :aria-expanded="authOpen"
-                :aria-label="'审核模式：' + (AUTH_MODES.find((m) => m.value === authMode)?.label ?? '拦截审核规则')"
+                :aria-label="'审核模式：' + (authModeLabel ?? '拦截审核规则')"
                 :class="{ 'is-auto-auth': authMode === 'off' }">
                 <component :is="authIcon" :size="16" class="size-4" />
               </Button>

@@ -49,7 +49,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  change: [key: string, value: string | number | boolean]
+  change: [key: string, value: string | number | boolean | string[]]
 }>()
 
 /**
@@ -216,10 +216,10 @@ onBeforeUnmount(() => {
   <div v-if="inlineParam" class="tpg-inline">
     <ToolParamField
       :param="inlineParam"
-      :model-value="(values?.[inlineParam.key] as string | number | boolean) ?? ''"
+      :model-value="(values?.[inlineParam.key] as string | number | boolean | string[]) ?? ''"
       :disabled="disabled"
       :id-prefix="idPrefix + '-inline'"
-      @update:model-value="(v: string | number | boolean) => emit('change', inlineParam!.key, v)"
+      @update:model-value="(v: string | number | boolean | string[]) => emit('change', inlineParam!.key, v)"
     />
   </div>
 
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
         :values="values"
         :disabled="disabled"
         :id-prefix="idPrefix"
-        @change="(key: string, value: string | number | boolean) => emit('change', key, value)"
+        @change="(key: string, value: string | number | boolean | string[]) => emit('change', key, value)"
       />
     </PopoverContent>
   </Popover>
