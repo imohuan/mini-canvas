@@ -115,12 +115,22 @@ describe('T08 · canvas-base 保持纯作者入口', () => {
 describe('T08 · 组件库只由默认主题登记', () => {
   it('业务插件生产源码不直接 import @plume-canvas/ui-kit', () => {
     const offenders: string[] = []
+    /**
+     * 例外：A2UI / render_ui 的 **iframe 运行时**。
+     *
+     * `src/ui/render/a2uiRuntime.ts` 会被 vite.a2ui.ts 打成一份**独立的 IIFE bundle**
+     * 内联进卡片 srcdoc（见该文件头）。iframe 里没有宿主、也没有主题插件的组件目录，
+     * 这几个 `<plume-*>` 外壳必须自带组件库才能渲染 —— 与「业务插件绕过 UI 目录
+     * 直接引组件库」是两回事。只放行这一条入口，不放行整个插件。
+     */
+    const IFRAME_RUNTIME = /[\\/]ui[\\/]render[\\/](a2uiRuntime|A2UI\w+Element)\.(ts|vue)$/
     for (const dir of pluginDirs()) {
       const pkg = readPkg(dir)
       if (THEME_PACKAGES.has(pkg.name)) continue
       const root = join(dir, 'src')
       if (!existsSync(root)) continue
       for (const file of collectSources(root)) {
+        if (IFRAME_RUNTIME.test(file)) continue
         for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
           if (/^\s*import\b/.test(line) && line.includes('@plume-canvas/ui-kit')) {
             offenders.push(file.replace(packagesDir, '') + ' :: ' + line.trim())

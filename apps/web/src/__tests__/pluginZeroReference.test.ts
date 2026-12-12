@@ -132,7 +132,14 @@ describe('业务插件零引用', () => {
         for (const m of imports) {
           if (isLibrary(m[1])) continue
           if (isExemptEdge(dir, m[1])) continue
-          if (m[1] === self) continue
+          /**
+           * 自己包**以及它的子路径**都不算跨插件。
+           *
+           * `@plume-canvas/plugin-agent/server/agent/runtime.js` 是 plugin-agent 自己的
+           * server 半边入口（插件包靠 `plume.server.entry` 把后台半挂成子路径），
+           * 早先只判全等会把它误报成"跨插件"，把真正的问题淹掉。
+           */
+          if (m[1] === self || m[1].startsWith(self + '/')) continue
           offenders.push(path.relative(PLUGINS_DIR, file) + ' :: ' + m[1])
         }
       }
