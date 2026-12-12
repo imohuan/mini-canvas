@@ -100,6 +100,39 @@ describe('videoCropFlow：真裁剪', () => {
     expect(notices[0]).toContain('ffmpeg')
   })
 
+  /**
+   * 探测后台能力（ping）挂住时不能永久转圈（用户 2026-12-12「点了没反应」同类问题）。
+   *
+   * 旧实现这条 fetch 没有超时：后台半死（连得上但迟迟不回包）时永远不结束，
+   * 用户点裁剪就一直卡住，只能刷新页面。现在到点就当"没有"，走回落。
+   */
+  it('★ 后台 ping 挂住 → 按时判为不可用并回落，不会永久卡住', async () => {
+    const env = boot()
+    const id = addVideo(env.nodeStore)
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal?: AbortSignal }) => {
+        if (!String(url).includes('/ping')) return Promise.resolve(new Response('{}', { status: 404 }))
+        // 永不返回：只有 abort 才会结束
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('aborted')
+            err.name = 'AbortError'
+            reject(err)
+          })
+        })
+      }))
+      const pending = cropNodeWithBackend(env.ctx, createVideoOps(env.ctx), id, { x: 0, y: 0, width: 10, height: 10 })
+      // 探测超时（5 秒）到点 → abort → 判为不可用 → 返回 null
+      await vi.advanceTimersByTimeAsync(6_000)
+      expect(await pending).toBeNull()
+      // 没有先建一个注定失败的占位节点
+      expect(env.nodeStore.getNodes()).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('后台报错 → 占位节点标失败，原视频不动', async () => {
     const env = boot()
     const id = addVideo(env.nodeStore)

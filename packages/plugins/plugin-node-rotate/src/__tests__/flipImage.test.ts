@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardSizePatch, defaultFlipIO, flipImageNode, readFitLimits, type FlipBitmapIO } from '../flipImage'
 import { Context } from '@plume-canvas/canvas-data'
 import {
@@ -165,5 +165,64 @@ describe('defaultFlipIO（生产实现：node 环境安全返回 null，不抛�
 
   it('paint 在非浏览器环境返回 null', async () => {
     expect(await defaultFlipIO.paint(100, 80, 'horizontal', {})).toBeNull()
+  })
+})
+
+/**
+ * 读源图要有时限（用户 2026-12-12「点了没反应」同类问题）。
+ *
+ * 两条路原来都不设时限：图片地址挂住时永远不结束，翻转 / 旋转就一直"处理中"。
+ * 这里在浏览器环境里把 fetch 换成"永不返回"，钉住"到点按读不出来收场"。
+ */
+describe('defaultFlipIO.load：源图挂住不能永久卡住', () => {
+  const g = globalThis as unknown as {
+    document?: unknown
+    createImageBitmap?: unknown
+    fetch?: unknown
+    Image?: unknown
+  }
+  const saved = {
+    document: g.document,
+    createImageBitmap: g.createImageBitmap,
+    fetch: g.fetch,
+    Image: g.Image,
+  }
+
+  afterEach(() => {
+    g.document = saved.document
+    g.createImageBitmap = saved.createImageBitmap
+    g.fetch = saved.fetch
+    g.Image = saved.Image
+  })
+
+  it('★ fetch 与 <img> 都永不返回 → 到点返回 null，不永久 pending', async () => {
+    g.document = {}
+    g.createImageBitmap = () => Promise.resolve({ width: 1, height: 1 })
+    // fetch 永不返回（只有 abort 才会结束）
+    g.fetch = (_url: string, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('aborted')
+          err.name = 'AbortError'
+          reject(err)
+        })
+      })
+    // <img> 也永不触发 onload / onerror
+    g.Image = class {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      naturalWidth = 0
+      naturalHeight = 0
+      set src(_v: string) { /* 永不加载 */ }
+    }
+
+    // 把 setTimeout 换成"立刻到点"，不用假时钟（它与真实 await 混用推不动）
+    const realSetTimeout = globalThis.setTimeout
+    vi.stubGlobal('setTimeout', ((fn: () => void) => realSetTimeout(fn, 0)) as typeof setTimeout)
+    try {
+      expect(await defaultFlipIO.load('https://x/hang.png')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

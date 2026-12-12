@@ -20,6 +20,7 @@ import {
   DUBBING_LANGUAGES,
   STEM_LABELS,
   dubVideo,
+  notifyUser,
   separateAudio,
   type DialogueEnhancement,
   type OpsCtx,
@@ -117,9 +118,7 @@ function readConfig(): { apiKey: string; baseUrl: string; model: string; uploadU
   }
   const apiKey = read('apiKey').trim()
   if (!apiKey) {
-    ctx.tryGet<Record<string, (msg: string, opts?: unknown) => void>>('notify')?.error(
-      '还没填方舟 API Key：设置 → 火山音频工具',
-    )
+    notifyUser(ctx as unknown as OpsCtx, 'error', '还没填方舟 API Key：设置 → 火山音频工具')
     return null
   }
   return {
@@ -136,6 +135,7 @@ async function runWithProgress(
   title: string,
   fn: (onProgress: (p: Progress) => void) => Promise<string>,
 ): Promise<void> {
+  const ops = ctx as unknown as OpsCtx
   const notify = ctx.tryGet<Record<string, (msg: string, opts?: unknown) => void>>('notify')
   const id = notify?.loading?.(title, { duration: Infinity })
   const docs = ctx.tryGet<{
@@ -159,11 +159,11 @@ async function runWithProgress(
   running.value = true
   try {
     const summary = await fn(onProgress)
-    notify?.success?.(summary, id ? { id } : undefined)
+    notifyUser(ops, 'success', summary, id ? { id } : undefined)
     docs?.updateNodeRuntime?.(nodeId.value, { data: { runState: { status: 'done', progress: 100 } } })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    notify?.error?.('处理失败：' + message, id ? { id } : undefined)
+    notifyUser(ops, 'error', '处理失败：' + message, id ? { id } : undefined)
     docs?.updateNodeRuntime?.(nodeId.value, {
       data: { runState: { status: 'error', label: '处理失败', message, reason: message } },
     })
@@ -176,7 +176,7 @@ async function runSeparate(): Promise<void> {
   const cfg = readConfig()
   if (!cfg || running.value) return
   if (stems.value.length === 0) {
-    ctx.tryGet<Record<string, (msg: string, opts?: unknown) => void>>('notify')?.warning?.('至少选一条轨道')
+    notifyUser(ctx as unknown as OpsCtx, 'warning', '至少选一条轨道')
     return
   }
   const picked = [...stems.value]

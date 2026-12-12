@@ -35,10 +35,66 @@ export function currentCanvasId(): string {
 }
 
 /** 把一段可访问地址读成 Blob（同源资源会自动带 cookie） */
-export async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
-  const res = await fetch(url, { signal })
-  if (!res.ok) throw new Error('读取素材失败（HTTP ' + res.status + '）')
-  return res.blob()
+/**
+ * 下载结果文件（方舟生成的音视频 / 字幕）的整体超时。
+ *
+ * 为什么要有（用户 2026-12-12「点了没反应」同类问题）：下载只有外部 signal，
+ * 上游 CDN 挂住时 `fetch` 永远不结束 → 顶栏一直停在「正在翻译视频…」，用户只能刷新。
+ * 视频翻配的结果文件可能上百 MB，所以给到 5 分钟。
+ */
+export const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
+
+/**
+ * 把一段可访问地址读成 Blob（同源资源会自动带 cookie）。
+ *
+ * 自带超时闸：到点就 abort，并按超时给一句人话（与 arkClient 同一口径），
+ * 免得调用方只能看到浏览器那句冷冰冰的 AbortError。
+ */
+export async function fetchBlob(url: string, signal?: AbortSignal, timeoutMs = DOWNLOAD_TIMEOUT_MS): Promise<Blob> {
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), timeoutMs)
+  const onAbort = (): void => ac.abort()
+  signal?.addEventListener('abort', onAbort)
+  try {
+    const res = await fetch(url, { signal: ac.signal })
+    if (!res.ok) throw new Error('读取素材失败（HTTP ' + res.status + '）')
+    return await res.blob()
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      if (signal?.aborted) throw new Error('已取消')
+      throw new Error('下载结果超时（超过 ' + Math.round(timeoutMs / 1000) + ' 秒），可以重试')
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+/**
+ * 下载一段文本（字幕文件）。
+ *
+ * 与 fetchBlob 同一套超时口径 —— 字幕很小，调用方给的时限更短。
+ */
+export async function fetchText(url: string, signal?: AbortSignal, timeoutMs = 60_000): Promise<string> {
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), timeoutMs)
+  const onAbort = (): void => ac.abort()
+  signal?.addEventListener('abort', onAbort)
+  try {
+    const res = await fetch(url, { signal: ac.signal })
+    if (!res.ok) throw new Error('读取字幕失败（HTTP ' + res.status + '）')
+    return await res.text()
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      if (signal?.aborted) throw new Error('已取消')
+      throw new Error('下载字幕超时（超过 ' + Math.round(timeoutMs / 1000) + ' 秒），可以重试')
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
 }
 
 /** 资源服务里本文件用到的部分 */

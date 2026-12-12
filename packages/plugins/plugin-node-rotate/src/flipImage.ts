@@ -30,6 +30,33 @@ export interface FlipBitmapIO {
 /** 读不到配置时的兜底值（与图片插件同一份来源，经 canvas-base 共享） */
 const FALLBACK_LIMITS: MediaCardLimits = DEFAULT_IMAGE_CARD_LIMITS
 
+/**
+ * 读源图片的等待上限。
+ *
+ * 为什么要有（用户 2026-12-12「点了没反应」同类问题）：翻转 / 旋转要先读回原图，
+ * 两条路（fetch + createImageBitmap、<img>）原来都没有时限 —— 图片地址挂住时
+ * 永远不结束，用户点了按钮就一直"处理中"，只能刷新页面。
+ * 本地资源几毫秒就回，给 30 秒足够。
+ */
+const LOAD_TIMEOUT_MS = 30_000
+
+/**
+ * 带时限的 fetch：到点 abort 并按"读不出来"收场。
+ *
+ * 不用 `AbortSignal.timeout()`：它走的是宿主自己的时钟，单测用假时钟时推不动，
+ * 也就钉不住"到点一定结束"这条契约。自己管 setTimeout 更可控。
+ */
+async function fetchWithTimeout(url: string): Promise<Response> {
+  if (typeof AbortController === 'undefined') return fetch(url)
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), LOAD_TIMEOUT_MS)
+  try {
+    return await fetch(url, { signal: ac.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** 本文件用到的 doc / resources / settings 最小形状（按名字取服务，不认具体实现） */
 interface DocPort {
   getNode(id: string): { type: string; data: Record<string, unknown> } | undefined
@@ -191,7 +218,7 @@ export const defaultFlipIO: FlipBitmapIO = {
     // 主路：fetch + createImageBitmap（跨域 blob 更稳）；失败（CSP/网络/dataURL 限制）退回 <img> 解码
     if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
       try {
-        const res = await fetch(url)
+        const res = await fetchWithTimeout(url)
         if (res.ok) {
           const blob = await res.blob()
           const bitmap = await createImageBitmap(blob)
@@ -203,8 +230,25 @@ export const defaultFlipIO: FlipBitmapIO = {
     }
     return new Promise((resolve) => {
       const img = new Image()
-      img.onload = () => resolve({ source: img, width: img.naturalWidth, height: img.naturalHeight })
-      img.onerror = () => resolve(null)
+      /**
+       * <img> 退路同样要有时限（用户 2026-12-12「点了没反应」同类问题）：
+       * 图片地址挂住（CDN 半死 / 跨域卡住）时 onload / onerror 都不触发，
+       * 翻转 / 旋转就永远停在"处理中"，用户只能刷新页面。
+       * 到点按"读不出来"收场，调用方本来就有对应提示。
+       */
+      const timer = setTimeout(() => {
+        img.onload = null
+        img.onerror = null
+        resolve(null)
+      }, LOAD_TIMEOUT_MS)
+      img.onload = () => {
+        clearTimeout(timer)
+        resolve({ source: img, width: img.naturalWidth, height: img.naturalHeight })
+      }
+      img.onerror = () => {
+        clearTimeout(timer)
+        resolve(null)
+      }
       img.src = url
     })
   },

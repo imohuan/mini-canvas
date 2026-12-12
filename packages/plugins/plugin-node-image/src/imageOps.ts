@@ -412,7 +412,16 @@ export async function uploadImage(
 ): Promise<boolean> {
   const current = ctx.read(nodeId)
   if (!current) return false
-  if (!ctx.persistImage) return false
+  /**
+   * 没有资源库就不可能持久化 —— 但**必须把原因写到节点上**（用户 2026-12-12「点了没反应」同类问题）。
+   * 以前直接 return false：节点停在"上传中"的遮罩上，用户只能刷新页面。
+   */
+  if (!ctx.persistImage) {
+    ctx.writeRuntime?.(nodeId, {
+      runState: failedRunState('上传失败：画布没有资源服务，存不进这张图', '换一张图或重启画布后再试'),
+    })
+    return false
+  }
   /*
    * 上传分两段（用户 2026-12-03）：① 把字节交给资源库（上传）；② 读这个地址拿尺寸（加载）。
    * 以前只有第二段有反馈，大图上传时界面完全不动。现在两段都写进 runState，
@@ -457,7 +466,16 @@ export async function uploadImage(
     })
     return false
   }
-  if (!persisted) return false
+  /**
+   * 资源库没返回可用引用（没装 / 写入后 resolve 不出地址）——同样要写失败态。
+   * 以前直接 return false：节点永远停在"上传中"，用户以为还在传，其实早就失败了。
+   */
+  if (!persisted) {
+    ctx.writeRuntime?.(nodeId, {
+      runState: failedRunState('上传失败：资源库没有返回可用地址', '可以重新选择文件再试'),
+    })
+    return false
+  }
   ctx.writeRuntime?.(nodeId, {
     runState: uploadRunState('loading', fileName),
   })

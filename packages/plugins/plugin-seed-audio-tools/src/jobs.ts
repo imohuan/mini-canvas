@@ -14,6 +14,7 @@ import { placeAdjacent } from '@plume-canvas/canvas-render'
 import {
   audioFileName,
   fetchBlob,
+  fetchText,
   preparePublicVideo,
   saveMedia,
   subtitleFileName,
@@ -349,7 +350,7 @@ export async function dubVideo(
   ]
   for (let i = 0; i < subs.length; i++) {
     const { sub, tag } = subs[i]
-    const text = await (await fetch(sub.url, { signal: input.signal })).text()
+    const text = await fetchText(sub.url, input.signal)
     if (!text.trim()) continue
     const id = createDownstream(ctx, input.nodeId, 'text', {
       text: '【' + baseName + ' · ' + tag + '字幕 · ' + sub.format.toUpperCase() + '】\n' + text,
@@ -368,7 +369,31 @@ export async function dubVideo(
 
 /** 顶部提示：一条成功 / 一条失败，文案短 */
 export function toast(ctx: OpsCtx, kind: 'success' | 'error', text: string): void {
+  notifyUser(ctx, kind, text)
+}
+
+/**
+ * 给用户一条**看得见**的提示（成功 / 失败）。
+ *
+ * 为什么不能只写 `tryGet('notify')?.[kind]?.()`（用户 2026-12-12「点了没反应」同类问题）：
+ * `notify` 由主题插件提供 —— 主题组件没装 / 没装载时 `?.` 直接把结果**静默吞掉**，
+ * 用户点了按钮什么都没发生，连失败原因都看不到。
+ * 这里两条路都走：全局通知优先，拿不到就退到画布浮字（跟随鼠标）。
+ */
+export function notifyUser(
+  ctx: OpsCtx,
+  kind: 'success' | 'error' | 'warning',
+  text: string,
+  opts?: unknown,
+): void {
   const svc = ctx.tryGet<Record<string, (msg: string, opts?: unknown) => void>>('notify')
-  svc?.[kind]?.(text)
+  const fn = svc?.[kind]
+  if (typeof fn === 'function') {
+    fn.call(svc, text, opts)
+    return
+  }
+  ctx
+    .tryGet<{ notify(m: string, o?: { source?: string; followPointer?: boolean; durationMs?: number }): unknown }>('canvas')
+    ?.notify(text, { source: 'seed-audio-tools', followPointer: true, durationMs: kind === 'error' ? 8000 : 4000 })
 }
 

@@ -458,18 +458,37 @@ export function apply(ctx: Context) {
   }
 
   /**
+   * 导出失败必须**看得见**（用户 2026-12-12「点了没反应，失败也不弹任何提示」同类问题）。
+   *
+   * 以前这些分支只 `console.warn` / `console.error` 就 return：用户点「导出画布」
+   * → 遮罩消失 → 没有图、也没有任何提示，只能打开控制台才知道原因。
+   * 两条路都走：全局通知优先（主题插件提供），拿不到就退到画布浮字（跟随鼠标）。
+   */
+  function tellExportFailed(message: string): void {
+    console.warn('[canvas-export] ' + message)
+    const notify = ctx.tryGet<{ error?(m: string): unknown }>('notify')
+    if (typeof notify?.error === 'function') {
+      notify.error('导出失败：' + message)
+      return
+    }
+    ctx
+      .tryGet<{ notify?(m: string, o?: object): unknown }>('canvas')
+      ?.notify?.('导出失败：' + message, { source: 'canvas-export', followPointer: true, durationMs: 8000 })
+  }
+
+  /**
    * 导出主流程。
    * @param type full = 全画布内容；selected = 仅选中节点
    */
   async function exportCanvas(type: ExportType): Promise<void> {
     if (type === 'selected' && selection.ids.size === 0) {
-      console.warn('[canvas-export] 没有选中节点')
+      tellExportFailed('没有选中节点：先框选要导出的节点，或改用「导出画布」。')
       return
     }
     const vp = ctx.tryGet('view')
     const el = getFlowEl(ctx)
     if (!el || !vp) {
-      console.warn('[canvas-export] 未找到画布元素 (.vue-flow__viewport)')
+      tellExportFailed('未找到画布元素（画布可能还没加载完），稍后再试一次。')
       return
     }
 
@@ -509,26 +528,25 @@ export function apply(ctx: Context) {
       fallbackRect,
     })
     if (!plan) {
-      console.warn(
-        type === 'selected' ? '[canvas-export] 选中节点不在画布上，无法导出' : '[canvas-export] 画布上没有内容',
-      )
+      tellExportFailed(type === 'selected' ? '选中的节点不在画布上，无法导出。' : '画布上没有内容可以导出。')
       return
     }
 
     // 范围取整到整数像素：块坐标与贴图偏移全是整数，拼缝才不会有半像素模糊线
     const rect = roundRectOutward(plan.rect)
     if (!(rect.w > 0) || !(rect.h > 0)) {
-      console.warn('[canvas-export] 导出范围为空')
+      tellExportFailed('导出范围为空，没有可以导出的内容。')
       return
     }
     const tiles = planTiles(rect, paneW, paneH)
     if (tiles.length === 0) {
-      console.warn('[canvas-export] 导出范围为空')
+      tellExportFailed('导出范围为空，没有可以导出的内容。')
       return
     }
     if (tiles.length > MAX_EXPORT_TILES) {
-      console.warn(
-        '[canvas-export] 需要切 ' + tiles.length + ' 块，超出上限（' + MAX_EXPORT_TILES + ' 块），无法一次导出。',
+      tellExportFailed(
+        '需要切 ' + tiles.length + ' 块，超出上限（' + MAX_EXPORT_TILES + ' 块），无法一次导出。' +
+          '可以先框选一部分节点，用「导出选中节点」导出。',
       )
       return
     }
@@ -542,15 +560,16 @@ export function apply(ctx: Context) {
     const fitted = fitScale(rect, desired)
     const scale = fitted === null ? null : clampScaleForPane(fitted, paneW, paneH)
     if (scale === null || scale < EXPORT_SCALE_MIN) {
-      console.warn(
-        '[canvas-export] 内容过大（' + rect.w + '×' + rect.h + '），最小的 1 倍也超出单张图上限，无法导出。',
+      tellExportFailed(
+        '内容过大（' + rect.w + '×' + rect.h + '），最小的 1 倍也超出单张图上限，无法导出。' +
+          '可以先框选一部分节点，用「导出选中节点」导出。',
       )
       return
     }
 
     const size = outputSize(rect, scale)
     if (exceedsMaxDimension(size)) {
-      console.warn('[canvas-export] 导出图尺寸 ' + size.w + '×' + size.h + ' 超过上限，无法导出。')
+      tellExportFailed('导出图尺寸 ' + size.w + '×' + size.h + ' 超过上限，无法导出。可以先框选一部分节点再导出。')
       return
     }
 
@@ -559,7 +578,7 @@ export function apply(ctx: Context) {
     out.height = size.h
     const octx = out.getContext('2d')
     if (!octx) {
-      console.warn('[canvas-export] 无法创建导出画布')
+      tellExportFailed('无法创建导出画布（浏览器拒绝了画布创建）。')
       return
     }
 
@@ -640,6 +659,8 @@ export function apply(ctx: Context) {
 
       if (failedTiles > 0) {
         console.warn('[canvas-export] 有 ' + failedTiles + '/' + tiles.length + ' 块没截成功，导出图可能不完整。')
+        // 缺块也要说一句：否则用户拿到一张缺内容的图，不知道是导出坏了还是画布本来就这样
+        tellExportFailed('有 ' + failedTiles + '/' + tiles.length + ' 块没截成功，导出图可能不完整（常见原因：画布里有跨域图片）')
       }
 
       const dataUrl = out.toDataURL('image/png')
@@ -652,6 +673,7 @@ export function apply(ctx: Context) {
     } catch (err) {
       // 常见原因：画布里有跨域图片把 canvas 污染了，导致导出（toDataURL）被浏览器拒绝
       console.error('[canvas-export] 导出失败:', err)
+      tellExportFailed((err instanceof Error ? err.message : String(err)) + '（常见原因：画布里有跨域图片）')
     } finally {
       // 无论如何都要还原：视口回原位、标题色覆盖摘掉、遮罩摘掉（出错也不能把用户画布卡在临时状态）
       restoreTitleColors()

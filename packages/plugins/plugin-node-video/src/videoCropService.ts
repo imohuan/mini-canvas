@@ -30,6 +30,15 @@ const AUDIO_ENDPOINT = '/api/video-audio'
 const PING_ENDPOINT = '/api/video-crop/ping'
 /** 单次请求的等待上限（大视频转码要时间；超过就放弃并回落） */
 const CROP_TIMEOUT_MS = 120_000
+/**
+ * 探测后台能力（`/api/video-crop/ping`）的等待上限。
+ *
+ * 为什么必须很短（用户 2026-12-12「点了没反应」同类问题）：
+ * 这条探测没有超时 —— 后台半死（连得上但迟迟不回包）时 `fetch` 永远不结束，
+ * 用户点「裁剪 / 切段 / 抽音轨」就一直转圈，只能刷新页面。
+ * 探测只是问"有没有"，正常几毫秒就回，给 5 秒足够。
+ */
+const PING_TIMEOUT_MS = 5_000
 /** 源视频超过这个大小就不走后台（几十兆以上的转码要很久，阻塞体验） */
 const MAX_SOURCE_BYTES = 200 * 1024 * 1024
 
@@ -111,11 +120,16 @@ let backendAvailable: boolean | null = null
 
 export async function canCropOnBackend(): Promise<boolean> {
   if (backendAvailable !== null) return backendAvailable
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), PING_TIMEOUT_MS) : null
   try {
-    const res = await fetch(PING_ENDPOINT, { method: 'GET' })
+    const res = await fetch(PING_ENDPOINT, { method: 'GET', ...(controller ? { signal: controller.signal } : {}) })
     backendAvailable = res.ok
   } catch {
+    // 超时 / 连不上 / 404 都算"没有"：调用点各自有回落（取景式裁剪等），不会卡住用户
     backendAvailable = false
+  } finally {
+    if (timer) clearTimeout(timer)
   }
   return backendAvailable
 }

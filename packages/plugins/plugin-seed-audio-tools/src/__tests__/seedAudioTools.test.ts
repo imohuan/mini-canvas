@@ -8,7 +8,8 @@ import {
   translateArkError,
   DUBBING_LANGUAGES,
 } from '../index'
-import type { OpsCtx } from '../jobs'
+import { notifyUser, type OpsCtx } from '../jobs'
+import { fetchBlob, fetchText } from '../mediaSource'
 
 describe('分轨提示词', () => {
   it('按勾选的轨道拼成一句能照做的话', () => {
@@ -109,6 +110,104 @@ describe('分轨业务：节点不存在要有清晰错误', () => {
     await expect(
       separateAudio(ctx, { apiKey: 'k', baseUrl: '', model: '' }, { nodeId: 'n1', stems: ['speaker'] }),
     ).rejects.toThrow('找不到这个音频节点')
+  })
+})
+
+/**
+ * 失败必须**看得见**（用户 2026-12-12「点了没反应，失败也不弹任何提示」同类问题）。
+ *
+ * 旧写法只有 `tryGet('notify')?.[kind]?.()` 一条路，而 notify 由主题插件提供 ——
+ * 主题组件没装/没装载时 `?.` 直接把结果静默吞掉。
+ */
+describe('通知降级：notify 缺失时也不能静默', () => {
+  it('有 notify 服务时走 notify', () => {
+    const calls: Array<[string, string, unknown]> = []
+    const notify = {
+      success: (m: string, o?: unknown) => calls.push(['success', m, o]),
+      error: (m: string, o?: unknown) => calls.push(['error', m, o]),
+      warning: (m: string, o?: unknown) => calls.push(['warning', m, o]),
+    }
+    const ctx = {
+      tryGet: (name: string) => (name === 'notify' ? notify : undefined),
+    } as unknown as OpsCtx
+    notifyUser(ctx, 'error', '处理失败：boom')
+    expect(calls).toEqual([['error', '处理失败：boom', undefined]])
+  })
+
+  it('★ 没有 notify 服务时退到画布浮字，而不是什么都不发生', () => {
+    const notes: Array<[string, unknown]> = []
+    const canvas = { notify: (m: string, o?: unknown) => notes.push([m, o]) }
+    const ctx = {
+      tryGet: (name: string) => (name === 'canvas' ? canvas : undefined),
+    } as unknown as OpsCtx
+    notifyUser(ctx, 'error', '处理失败：boom')
+    expect(notes).toHaveLength(1)
+    expect(notes[0][0]).toBe('处理失败：boom')
+    expect(notes[0][1]).toMatchObject({ source: 'seed-audio-tools', followPointer: true })
+  })
+
+  it('两种服务都没有时也不抛错（调用方不必到处 try）', () => {
+    const ctx = { tryGet: () => undefined } as unknown as OpsCtx
+    expect(() => notifyUser(ctx, 'error', 'x')).not.toThrow()
+  })
+})
+
+/**
+ * 下载结果文件要有自己的超时（上游 CDN 挂住时，顶栏会永远停在「正在翻译视频…」）。
+ */
+describe('下载超时：上游挂住不能永久卡住', () => {
+  it('fetchBlob 超时后抛人话，而不是永远 pending', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = ((_url: string, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('aborted')
+          err.name = 'AbortError'
+          reject(err)
+        })
+      })) as typeof fetch
+    try {
+      await expect(fetchBlob('https://x/a.mp4', undefined, 30)).rejects.toThrow('下载结果超时')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('fetchText 超时后抛人话', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = ((_url: string, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('aborted')
+          err.name = 'AbortError'
+          reject(err)
+        })
+      })) as typeof fetch
+    try {
+      await expect(fetchText('https://x/a.srt', undefined, 30)).rejects.toThrow('下载字幕超时')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('用户手动取消时说的是「已取消」，不是超时', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = ((_url: string, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('aborted')
+          err.name = 'AbortError'
+          reject(err)
+        })
+      })) as typeof fetch
+    const ac = new AbortController()
+    try {
+      const p = fetchBlob('https://x/a.mp4', ac.signal, 60_000)
+      ac.abort()
+      await expect(p).rejects.toThrow('已取消')
+    } finally {
+      globalThis.fetch = original
+    }
   })
 })
 

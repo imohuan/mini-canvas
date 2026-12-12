@@ -156,6 +156,46 @@ describe('uploadImage：上传写回（字节进资源库，不写 base64）', (
     /* 完成帧与作品字段一起提交（一次写回，不会出现“图有了、遮罩还在”） */
     expect((base.nodeStore.getNode(base.id)!.data.runState as { status?: string }).status).toBe('done')
   })
+  /**
+   * 失败必须写到节点上（用户 2026-12-12「点了没反应」同类问题）。
+   *
+   * 旧实现这两条分支直接 `return false`：节点永远停在"上传中"的遮罩上，
+   * 用户以为还在传，其实早就失败了，只能刷新页面。
+   */
+  it('★ 没有资源库（persistImage 缺失）→ 节点写失败态，不是停在上传中', async () => {
+    const base = boot()
+    const frames: Array<Record<string, unknown>> = []
+    const ops = {
+      ...base.ops,
+      persistImage: undefined,
+      writeRuntime: (_id: string, data: Record<string, unknown>) => {
+        if (data.runState) frames.push(data.runState as Record<string, unknown>)
+      },
+    } as unknown as typeof base.ops
+    const ok = await uploadImage(ops, base.id, new File(['x'], 'photo.png', { type: 'image/png' }), fakeTransform())
+    expect(ok).toBe(false)
+    const last = frames[frames.length - 1]!
+    expect(last.status).toBe('error')
+    expect(String(last.message ?? last.reason ?? '')).toContain('资源服务')
+  })
+
+  it('★ 资源库没返回可用引用 → 节点写失败态，不是停在上传中', async () => {
+    const base = boot()
+    const frames: Array<Record<string, unknown>> = []
+    const ops = {
+      ...base.ops,
+      persistImage: async () => undefined,
+      writeRuntime: (_id: string, data: Record<string, unknown>) => {
+        if (data.runState) frames.push(data.runState as Record<string, unknown>)
+      },
+    } as unknown as typeof base.ops
+    const ok = await uploadImage(ops, base.id, new File(['x'], 'photo.png', { type: 'image/png' }), fakeTransform())
+    expect(ok).toBe(false)
+    const last = frames[frames.length - 1]!
+    expect(last.status).toBe('error')
+    expect(String(last.message ?? last.reason ?? '')).toContain('资源库')
+  })
+
   it('写 resourceId + 资源库地址 + 文件名 + 尺寸 + 字节数，全部进节点 data', async () => {
     const { nodeStore, ops, id } = boot()
     const file = new File(['x'], 'photo.png', { type: 'image/png' })

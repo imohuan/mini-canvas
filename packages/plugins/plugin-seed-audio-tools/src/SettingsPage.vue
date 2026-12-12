@@ -11,6 +11,7 @@
 import { computed, ref } from 'vue'
 import { useCanvasRender, useUiComponent } from '@plume-canvas/canvas-render'
 import { ARK_DEFAULT_BASE, ARK_DEFAULT_MODEL } from './config'
+import { notifyUser, type OpsCtx } from './jobs'
 
 const { ctx } = useCanvasRender()
 const Input = useUiComponent('Input')
@@ -46,6 +47,7 @@ const maskedKey = computed(() => {
 
 function save(): void {
   if (!settings) return
+  const ops = ctx as unknown as OpsCtx
   try {
     settings.set('apiKey', apiKey.value.trim())
     settings.set('baseUrl', baseUrl.value.trim() || ARK_DEFAULT_BASE)
@@ -53,11 +55,9 @@ function save(): void {
     settings.set('tosUploadUrl', uploadUrl.value.trim())
     settings.set('tosUploadToken', uploadToken.value.trim())
     saved.value = true
-    ctx.tryGet<Record<string, (msg: string, opts?: unknown) => void>>('notify')?.success?.('已保存')
+    notifyUser(ops, 'success', '已保存')
   } catch (err) {
-    ctx.tryGet<Record<string, (msg: string, opts?: unknown) => void>>('notify')?.error?.(
-      '保存失败：' + (err instanceof Error ? err.message : String(err)),
-    )
+    notifyUser(ops, 'error', '保存失败：' + (err instanceof Error ? err.message : String(err)))
   }
 }
 </script>
