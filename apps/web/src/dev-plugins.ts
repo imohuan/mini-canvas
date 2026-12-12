@@ -21,6 +21,7 @@ import { nodeAudioPlugin } from '@plume-canvas/plugin-node-audio'
 import { seedAudioToolsPlugin } from '@plume-canvas/plugin-seed-audio-tools'
 import { miniMapPlugin } from '@plume-canvas/plugin-mini-map'
 import { autoLayoutPlugin } from '@plume-canvas/plugin-auto-layout'
+import { alignArrangePlugin } from '@plume-canvas/plugin-align-arrange'
 import { pluginBottomBar } from '@plume-canvas/plugin-bottom-bar'
 import { clipboardPlugin } from '@plume-canvas/plugin-clipboard'
 import { contextMenuPlugin } from '@plume-canvas/plugin-context-menu'
@@ -80,6 +81,9 @@ export const DEV_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [
   // `auto-layout:run`。做成可装卸件时发行版里根本没装，按钮就成了无声的空操作。
   { plugin: miniMapPlugin, kind: 'canvas', reason: '状态栏小地图开关（外壳按钮依赖它的槽与设置项）' },
   { plugin: autoLayoutPlugin, kind: 'canvas', reason: '整理画布 / 聚焦 / 适应视图命令（外壳与底栏依赖）' },
+  // 开发期静态装配：发布版里它是可以从市场安装的可装卸件；dev 下直接读源码，
+  // 改完立刻热更，也方便在 Chrome 里实测 Ctrl+方向键的紧凑排列。
+  { plugin: alignArrangePlugin, kind: 'canvas', reason: '对齐 / 等距 / Ctrl+方向键紧凑排列' },
 ] as const
 
 /** 应用级插件（dev） */

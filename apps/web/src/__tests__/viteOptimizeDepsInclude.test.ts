@@ -40,13 +40,18 @@ describe('dev 代理的来源边界（多 Agent 端口）', () => {
   })
 
   /**
-   * 实时通道（SSE）**不能**交给 vite 内置代理：2026-11-10 实测，后台 6ms 回 200，
+   * 流式长响应**不能**交给 vite 内置代理：2026-11-10 实测，后台 6ms 回 200，
    * 经代理 4 秒都拿不到响应头 → 页面 EventSource 永远 CONNECTING，生成进度不刷新
    * （用户报的「一直卡在 0%」）。所以必须是自己的插件，且挂的是同一条路径。
+   *
+   * 2026-12-12 追加第二条：底栏 AI 按钮的 `/api/agent/chat/completion` 也是流式，
+   * 走内置代理同样挂住 —— 用户报的「AI 按钮点了没有任何效果」就是它。
    */
-  it('★ /api/kv/events 走独立转发插件，不落在内置 proxy 的 /api 上', () => {
+  it('★ 流式路径（kv/events + AI completion）走独立转发插件，不落在内置 proxy 的 /api 上', () => {
     const sse = readFileSync(path.join(UI, 'sseProxyPlugin.mjs'), 'utf8')
-    expect(sse).toMatch(/SSE_PATH\s*=\s*'\/api\/kv\/events'/) 
+    expect(sse).toContain("'/api/kv/events'")
+    expect(sse).toContain("'/api/agent/chat/completion'")
+    expect(sse).toMatch(/STREAM_PATHS/)
     expect(sse).toMatch(/res\.flushHeaders\?\.\(\)/)
     expect(sse).toMatch(/upRes\.pipe\(res\)/)
     // 必须在 configureServer 里前置挂载：排在 vite 内置代理之后就等于没拦
