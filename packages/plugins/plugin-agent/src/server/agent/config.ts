@@ -26,6 +26,7 @@ import {
 import { GenerativeModel } from '@prismshadow/penguin-core'
 import { userText } from '@prismshadow/penguin-core'
 import { AGENT_PROJECT_ID } from './agentPaths.js'
+import { TEST_PROVIDER } from './testModel.js'
 import { AgentConfigBase } from './configShared.js'
 import { AGENT_PROMPTS_KV_TYPE, AGENT_TITLE_MODEL_KEY } from './configTypes.js'
 import type {
@@ -150,6 +151,7 @@ export class AgentConfigService extends AgentConfigBase {
         isDefault: same(cfg.default_model, m),
         isVision: same(cfg.vision_model, m),
         envKeys,
+        ...(m.provider === TEST_PROVIDER ? { builtin: true } : {}),
       }
     })
     return {
@@ -220,6 +222,79 @@ export class AgentConfigService extends AgentConfigBase {
   /** deleteModel 的实现（调用方已持配置写锁） */
   private async writeDeleteModel(provider: string, modelId: string): Promise<void> {
     await removeModel(this.sdkRoot, AGENT_PROJECT_ID, { provider, model_id: modelId })
+  }
+
+  /**
+   * **删除整个渠道**（用户 2026-12-12：设置里的模型列表没有删除按钮，渠道实际删不掉）。
+   *
+   * 为什么不能由界面循环调 deleteModel：一个渠道动辄几十个模型（实测 magpie 51 个），
+   * N 次 HTTP + N 次读改写同一份配置，中途失败就留下**半个渠道**；而且删掉最后一个模型后
+   * `default_model` 还指着这个渠道，Agent 直接变成「没有可用模型」。这里一次持锁做完。
+   *
+   * 返回被删掉的模型 id 列表（界面用它提示删了几个）。
+   */
+  async deleteProvider(provider: string): Promise<{ removed: string[] }> {
+    const name = provider.trim()
+    /**
+     * 自带渠道不删（不只是界面不给按钮，后端也拦住）：
+     * cloud-server 每次启动都会 ensureTestModel 把它重新登记回去，
+     * 删了只是「这次看不到」，重启又回来 —— 还不如明确告诉用户删不掉。
+     */
+    if (name === TEST_PROVIDER) {
+      throw new Error('「' + name + '」是随智能助手自带的渠道，不能删除')
+    }
+    return this.withConfigLock(() => this.writeDeleteProvider(name))
+  }
+
+  /** deleteProvider 的实现（调用方已持配置写锁） */
+  private async writeDeleteProvider(provider: string): Promise<{ removed: string[] }> {
+    const name = provider.trim()
+    if (!name) throw new Error('provider 不能为空')
+    const cfg = await loadProjectConfig(this.sdkRoot, AGENT_PROJECT_ID)
+    const removed: string[] = []
+    for (const m of cfg.models) {
+      if (m.provider !== name) continue
+      await this.writeDeleteModel(name, m.model_id)
+      removed.push(m.model_id)
+    }
+    /**
+     * 默认模型 / 视觉模型还指着这个渠道 → 落到**还活着的**第一条上。
+     *
+     * 为什么要补这一段：SDK 的 removeModel 删到那一条时会 `delete cfg.default_model`，
+     * 但删的是「一条」；这里删的是**整个渠道**，默认模型可能指向本渠道的**另一条**模型，
+     * 那条被删后 default_model 仍指着一个已经不在 models 里的 ref →
+     * resolveModel() 拿到 ref 却找不到 entry，`configured:false` → 界面上「没有可用模型」。
+     *
+     * 只能落到还存在的条目上：setDefaultModel / setVisionModel 都会自证 ref 在 models 里，
+     * 指向已删的模型会直接抛错（把一次正常的删除变成 400）。
+     */
+    const left = cfg.models.filter((m) => m.provider !== name)
+    const dangling = (ref?: { provider: string; model_id: string }): boolean =>
+      !!ref && ref.provider === name
+    const next = left[0]
+    if (next && dangling(cfg.default_model)) {
+      await setDefaultModel(this.sdkRoot, AGENT_PROJECT_ID, {
+        provider: next.provider,
+        model_id: next.model_id,
+      })
+    }
+    // 视觉模型要求目标支持图片：落点不支持就干脆不设（SDK 会抛错），让它回到「没配」。
+    if (next && next.vision !== false && dangling(cfg.vision_model)) {
+      await setVisionModel(this.sdkRoot, AGENT_PROJECT_ID, {
+        provider: next.provider,
+        model_id: next.model_id,
+      })
+    }
+    /**
+     * 「标题模型」也指着这个渠道 → 清掉（回落会话默认模型）。
+     * 不清的后果：generateSessionTitle 里 resolveModel 返回 configured:false，
+     * 自动命名**静默失效**（不报错，标题永远是首句截断），用户查不出原因。
+     */
+    const title = await this.titleModel()
+    if (title.provider === name) {
+      await this.promptKv.set(AGENT_PROMPTS_KV_TYPE, AGENT_TITLE_MODEL_KEY, {})
+    }
+    return { removed }
   }
 
   /**

@@ -20,6 +20,27 @@ export function createModelDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     await deps.refresh()
   }
 
+  /**
+   * 删除**整个渠道**（用户 2026-12-12：设置里的模型列表没有删除按钮）。
+   *
+   * 删完做两件事：
+   * 1. 重新拉清单（refresh）—— 界面上那一行要立刻消失；
+   * 2. 当前会话钉的模型如果就在被删的渠道里，要**重新落到还活着的模型**上。
+   *    不做第 2 步的后果：输入区还显示着一个已经不存在的模型，
+   *    用户以为没删掉，要到下一次发消息才报错。
+   */
+  async function deleteProvider(provider: string): Promise<{ removed: string[] }> {
+    const r = await api.deleteProvider(provider)
+    const removed = Array.isArray(r?.removed) ? r.removed : []
+    await deps.refresh()
+    if (state.model?.provider === provider) {
+      const usable = state.models.filter((m) => m.hasKey)
+      const next = usable.find((m) => m.isDefault) ?? usable[0]
+      state.model = next ? { provider: next.provider, modelId: next.modelId } : null
+    }
+    return { removed }
+  }
+
   async function setDefaultModel(provider: string, modelId: string): Promise<void> {
     await api.setDefaultModel(provider, modelId)
     state.model = { provider, modelId }
@@ -65,6 +86,7 @@ export function createModelDomain(ctx: AgentServiceContext, deps: AgentServiceDe
     saveModel,
     saveModelsBulk,
     deleteModel,
+    deleteProvider,
     setDefaultModel,
     probeModel,
   }

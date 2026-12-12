@@ -326,6 +326,7 @@ export function createAgentService(opts: { baseUrl?: string } = {}): AgentServic
     saveModel: models.saveModel,
     saveModelsBulk: models.saveModelsBulk,
     deleteModel: models.deleteModel,
+    deleteProvider: models.deleteProvider,
     setDefaultModel: models.setDefaultModel,
     probeModel: models.probeModel,
     loadPrompts: prompts.loadPrompts,

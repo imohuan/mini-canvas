@@ -215,3 +215,59 @@ describe('模型 / MCP 的检测与自定义模型（用户 2026-11-11 续）', 
     expect(models).not.toMatch(/for\s*\(const modelId of ids\)\s*\{\s*await/)
   })
 })
+
+/**
+ * 渠道必须能删（用户 2026-12-12：设置里的模型列表没有删除按钮，
+ * 而「配置 → 清空 → 保存」那条路前后端都拦着「至少勾选一个模型」，渠道实际删不掉）。
+ */
+describe('模型接入页：渠道能删（用户 2026-12-12）', () => {
+  const page = read('../ui/settings/ModelsPage.vue')
+
+  it('列表行有删除按钮，并且用的是危险样式', () => {
+    expect(page).toContain("'删除渠道 ' + g.provider")
+    expect(page).toContain('variant="destructive"')
+    expect(page).toContain('Trash2')
+    expect(page).toContain('@click="removeGroup(g)"')
+  })
+
+  it('删除前必须确认（一个渠道带着密钥和几十个模型，误点没法撤销）', () => {
+    expect(page).toContain('feedback?.confirm')
+    expect(page).toContain('不能撤销')
+  })
+
+  it('走的是「一次删完整个渠道」的接口，不在界面里循环删模型', () => {
+    expect(page).toContain('agent.deleteProvider(g.provider)')
+    expect(page).not.toMatch(/for\s*\([^)]*of\s+g\.models[^)]*\)\s*\{[^}]*deleteModel/)
+  })
+
+  it('自带渠道不给删除按钮（删了后台重启又会登记回来）', () => {
+    expect(page).toContain('v-if="!g.builtin"')
+    expect(page).toContain('builtin: m.builtin === true')
+  })
+})
+
+describe('删除渠道的后端能力（配套）', () => {
+  it('配置层有原子删除，并救回悬空的默认 / 视觉 / 标题模型', () => {
+    const cfg = read('../server/agent/config.ts')
+    expect(cfg).toContain('async deleteProvider(provider: string)')
+    expect(cfg).toContain('writeDeleteProvider')
+    // 默认 / 视觉模型指向被删渠道时要改到还活着的模型上，否则 Agent 变成「没有可用模型」
+    expect(cfg).toContain('dangling(cfg.default_model)')
+    expect(cfg).toContain('dangling(cfg.vision_model)')
+    // 标题模型也要清，否则自动命名静默失效
+    expect(cfg).toContain('title.provider === name')
+    // 自带渠道后端也拦住（不只靠界面）
+    expect(cfg).toContain('不能删除')
+  })
+
+  it('路由、API、service 三层都接上了', () => {
+    const route = read('../server/routes/agent.ts')
+    expect(route).toContain("app.delete('/api/agent/models/provider'")
+    const api = read('../api/agentApi.ts')
+    expect(api).toContain('deleteProvider(provider: string)')
+    const svc = read('../service/settings/models.ts')
+    expect(svc).toContain('async function deleteProvider')
+    // 删完要把当前会话钉的模型换掉，否则输入区还显示一个不存在的模型
+    expect(svc).toContain('state.model?.provider === provider')
+  })
+})

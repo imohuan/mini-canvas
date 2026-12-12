@@ -173,4 +173,41 @@ describe('align-arrange 配置改动实时生效', () => {
     const after = nodeStore.getNode(a)!.position.x - nodeStore.getNode(b)!.position.x - 100
     expect(after).toBe(before)
   })
+
+  /**
+   * 选中不足 2 个时 Ctrl+方向键必须**让位**（2026-12-12 用户报「Ctrl+方向键没反应」的配套修复）。
+   *
+   * 为什么要有 when：宿主按 keys 找命令时（findCommandByKeys），when 不满足的命令会被跳过，
+   * 交给同键的其它命令。没有 when 时本命令会「命中即吃掉」这个键 —— 少选时按 Ctrl+方向键
+   * 什么都不发生，别人（同键）的命令也永远轮不到。
+   */
+  it('选中不足 2 个时 Ctrl+方向键命令让位（when 不满足）', async () => {
+    const { ctx, nodeStore, selection, command } = makeCtx()
+    const a = addNode(nodeStore, 0, 0, 100, 100)
+    addNode(nodeStore, 300, 0, 100, 100)
+    await ctx.start()
+
+    const ids = [
+      'align-arrange:compact-arrowleft',
+      'align-arrange:compact-arrowright',
+      'align-arrange:compact-arrowup',
+      'align-arrange:compact-arrowdown',
+    ]
+
+    // 没选 / 只选 1 个：when 为假，execute 直接不执行（返回 undefined），节点不动
+    for (const id of ids) {
+      const def = command.get(id)
+      expect(def?.when, `${id} 应当声明 when`).toBeTypeOf('function')
+      expect(def!.when!(ctx), `${id} 无选中时应让位`).toBe(false)
+      expect(command.execute(id)).toBeUndefined()
+    }
+    expect(nodeStore.getNode(a)!.position).toEqual({ x: 0, y: 0 })
+
+    // 选满 2 个：when 为真，命令照常执行
+    selection.set([...nodeStore.getNodes().map((n) => n.id)])
+    for (const id of ids) {
+      const def = command.get(id)
+      expect(def!.when!(ctx), `${id} 选中 2 个时应可用`).toBe(true)
+    }
+  })
 })

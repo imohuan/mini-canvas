@@ -273,6 +273,17 @@ export class AgentApi {
     return this.json('/api/agent/models', { method: 'DELETE', body: JSON.stringify({ provider, modelId }) })
   }
 
+  /**
+   * 删除**整个渠道**（连同它下面的全部模型与密钥）。
+   *
+   * 与 deleteModel 的区别：那是删一条模型；这是把一个渠道一次删干净。
+   * 后端一次持锁做完，并顺手把 default / vision / 标题模型从悬空引用里救回来
+   * （详见 AgentConfigService.deleteProvider）。
+   */
+  deleteProvider(provider: string): Promise<{ ok?: boolean; removed?: string[] }> {
+    return this.json('/api/agent/models/provider', { method: 'DELETE', body: JSON.stringify({ provider }) })
+  }
+
   setDefaultModel(provider: string, modelId: string): Promise<unknown> {
     return this.json('/api/agent/models/default', { method: 'POST', body: JSON.stringify({ provider, modelId }) })
   }

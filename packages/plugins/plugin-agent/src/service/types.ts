@@ -70,6 +70,8 @@ export interface ModelRow {
   isVision: boolean
   contextWindow?: number
   displayName?: string
+  /** 自带渠道（后台每次启动都会重新登记）：界面上标「自带」，不给删除按钮 */
+  builtin?: boolean
 }
 
 export interface ProviderRow {
@@ -525,6 +527,13 @@ export interface AgentService {
     clientType?: string
   }): Promise<ModelProbeView>
   deleteModel(provider: string, modelId: string): Promise<void>
+  /**
+   * 删除**整个渠道**（连同它下面全部模型与密钥）。
+   *
+   * 后端一次持锁删完，并把悬空的默认 / 视觉 / 标题模型引用救回来；
+   * 这里删完还会把当前会话钉的模型重新落到还活着的模型上。
+   */
+  deleteProvider(provider: string): Promise<{ removed: string[] }>
   setDefaultModel(provider: string, modelId: string): Promise<void>
   /** 拉一次模式提示词清单（打开面板 / 进设置页时调） */
   loadPrompts(): Promise<void>

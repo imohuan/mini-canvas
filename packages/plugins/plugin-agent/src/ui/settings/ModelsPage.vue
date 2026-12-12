@@ -17,8 +17,9 @@
  * 密钥只写不回读：服务端只给 hasKey / apiKeyMask；留空或保留掩码 = 不改。
  */
 import { computed, onMounted, ref } from 'vue'
-import { CheckCircle2, Plus, XCircle } from 'lucide-vue-next'
-import { useUiComponent } from '@plume-canvas/canvas-render'
+import { CheckCircle2, Plus, Trash2, XCircle } from 'lucide-vue-next'
+import { useCanvasContextOrRender, useUiComponent } from '@plume-canvas/canvas-render'
+import type { FeedbackService } from '@plume-canvas/canvas-render'
 import { useAgent } from '../../plugin/useAgent.js'
 import type { ModelProbeView } from '../../api/agentApi.js'
 import SettingsDetailHeader from './components/SettingsDetailHeader.vue'
@@ -41,6 +42,9 @@ const ShadcnSettingsSection = useUiComponent('settingsSection')
 const agent = useAgent()
 const s = agent.state
 const busy = ref(false)
+const feedback = useCanvasContextOrRender().ctx.tryGet<FeedbackService>('feedback')
+/** 正在删除的渠道（同一时刻只删一个，按钮据此禁用，避免连点删两次） */
+const deleting = ref('')
 
 /**
  * 接入协议。
@@ -113,6 +117,8 @@ interface ProviderGroup {
   apiKeyMask: string
   models: string[]
   defaultModel?: string
+  /** 自带渠道（后台每次启动都会重新登记）：不给删除按钮 */
+  builtin: boolean
 }
 
 const groups = computed<ProviderGroup[]>(() => {
@@ -128,6 +134,7 @@ const groups = computed<ProviderGroup[]>(() => {
         hasKey: true,
         apiKeyMask: m.apiKeyMask ?? '',
         models: [],
+        builtin: m.builtin === true,
       }
       map.set(m.provider, g)
     }
@@ -373,6 +380,37 @@ async function save(): Promise<void> {
     busy.value = false
   }
 }
+
+/**
+ * 删除**整个渠道**（用户 2026-12-12：模型列表没有删除按钮，渠道实际删不掉）。
+ *
+ * 先确认再删：一个渠道带着密钥和几十个模型，误点一下没法撤销。
+ * 走 agent.deleteProvider（后端一次持锁删完 + 救回悬空的默认/视觉/标题模型引用），
+ * 不在界面里循环调 deleteModel —— 那会留下半个渠道。
+ */
+async function removeGroup(g: ProviderGroup): Promise<void> {
+  const ok = await feedback?.confirm({
+    title: '删除渠道「' + g.provider + '」？',
+    description:
+      '这个渠道下的 ' +
+      g.models.length +
+      ' 个模型和密钥会一起删掉，不能撤销。' +
+      (g.defaultModel ? '它现在是默认模型，删除后会自动换成还活着的模型。' : ''),
+    confirmText: '删除',
+    cancelText: '取消',
+  })
+  if (!ok) return
+  deleting.value = g.provider
+  s.error = ''
+  try {
+    const r = await agent.deleteProvider(g.provider)
+    notice.value = '已删除「' + g.provider + '」：' + r.removed.length + ' 个模型'
+  } catch (err) {
+    s.error = err instanceof Error ? err.message : String(err)
+  } finally {
+    deleting.value = ''
+  }
+}
 </script>
 
 <template>
@@ -399,6 +437,19 @@ async function save(): Promise<void> {
             <div class="ap-list-meta">{{ g.models.length }} 个模型 · {{ g.clientType }}</div>
           </div>
           <Button variant="outline" type="button" :aria-label="'配置 ' + g.provider" @click="editGroup(g)">配置</Button>
+          <Button
+            v-if="!g.builtin"
+            variant="destructive"
+            type="button"
+            :disabled="!!deleting"
+            :aria-label="'删除渠道 ' + g.provider"
+            @click="removeGroup(g)"
+          >
+            <Trash2 aria-hidden="true" /> {{ deleting === g.provider ? '删除中…' : '删除' }}
+          </Button>
+          <Badge v-else variant="outline" class="ap-readonly" title="随智能助手自带：后台每次启动都会重新登记，删不掉">
+            自带
+          </Badge>
         </li>
       </ul>
       <p v-if="!groups.length" class="ap-empty">还没有渠道 —— 点右上「添加渠道」，填地址、拉模型、勾选后保存</p>

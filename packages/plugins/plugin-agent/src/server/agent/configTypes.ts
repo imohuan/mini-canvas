@@ -52,6 +52,14 @@ export interface AgentModelView {
   isDefault: boolean
   isVision: boolean
   envKeys: string[]
+  /**
+   * 自带渠道（后台每次启动都会重新登记）：**不能删**。
+   *
+   * 为什么要有它：`test` 渠道由 cloud-server 启动时 `ensureTestModel` 登记，
+   * 用户删掉后**重启后台就会自己长回来** —— 界面上「删掉了」是假象。
+   * 与 MCP 的 `builtin` 同一套口径：面板上显示「自带」，不给删除按钮。
+   */
+  builtin?: boolean
 }
 
 export interface AgentCatalogEntry {

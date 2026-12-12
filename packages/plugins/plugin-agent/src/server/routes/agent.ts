@@ -165,6 +165,24 @@ export function agentRoutes(
   })
 
   /**
+   * 删除**整个渠道**（用户 2026-12-12：模型列表没有删除按钮，渠道实际删不掉）。
+   *
+   * 为什么单独开一个口：界面循环调 N 次 DELETE /api/agent/models 的话，
+   * 一次删几十个模型就是几十次读改写配置，中途失败会留下半个渠道；
+   * 而且默认模型可能仍指着这个渠道，Agent 会变成「没有可用模型」。
+   * 后端一次持锁删完，并顺手把悬空的默认 / 视觉 / 标题模型引用救回来。
+   */
+  app.delete('/api/agent/models/provider', async (c) => {
+    const body = await safeJson(c)
+    if (!body) return c.json({ ok: false, error: 'body 不是合法 JSON' }, 400)
+    const provider = String(body.provider ?? '').trim()
+    if (!provider) return c.json({ ok: false, error: '需要 provider' }, 400)
+    const r = await guard(() => config.deleteProvider(provider))
+    if (!r.ok) return c.json({ ok: false, error: r.message }, 400)
+    return c.json({ ok: true, removed: r.value?.removed ?? [], models: (await config.models()).models })
+  })
+
+  /**
    * 批量写一个渠道的模型（界面「编辑 Provider」的落点）。
    *
    * 与逐个 POST /api/agent/models 的区别见 AgentConfigService.upsertModels 的注释：

@@ -302,6 +302,12 @@ export function apply(ctx: Context, rawConfig?: Partial<AlignArrangeConfigFromSc
     keys: ['ctrl+arrowleft'],
     group: 'align-arrange',
     order: 30,
+    /**
+     * 选中不足 2 个时**让位**（不是吃掉这个键）：findCommandByKeys 见到 when 不满足会跳过本命令，
+     * 交给同键的其它命令 / 平台原生行为。少选时按 Ctrl+方向键应当什么都不发生，
+     * 而不是命令被命中、execute 里再悄悄 return（那种写法会把别人的快捷键挤没）。
+     */
+    when: () => selection.ids.size >= 2,
     run: () => runCompact('ArrowLeft'),
   })
   ctx.commands.register({
@@ -310,6 +316,7 @@ export function apply(ctx: Context, rawConfig?: Partial<AlignArrangeConfigFromSc
     keys: ['ctrl+arrowright'],
     group: 'align-arrange',
     order: 31,
+    when: () => selection.ids.size >= 2,
     run: () => runCompact('ArrowRight'),
   })
   ctx.commands.register({
@@ -318,6 +325,7 @@ export function apply(ctx: Context, rawConfig?: Partial<AlignArrangeConfigFromSc
     keys: ['ctrl+arrowup'],
     group: 'align-arrange',
     order: 32,
+    when: () => selection.ids.size >= 2,
     run: () => runCompact('ArrowUp'),
   })
   ctx.commands.register({
@@ -326,6 +334,7 @@ export function apply(ctx: Context, rawConfig?: Partial<AlignArrangeConfigFromSc
     keys: ['ctrl+arrowdown'],
     group: 'align-arrange',
     order: 33,
+    when: () => selection.ids.size >= 2,
     run: () => runCompact('ArrowDown'),
   })
 }

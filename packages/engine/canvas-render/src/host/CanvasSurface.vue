@@ -523,6 +523,16 @@ defineExpose({
 
 <template>
   <div ref="rootEl" class="csurface">
+    <!--
+      键盘无障碍整个关掉（2026-12-12 用户报「Ctrl+方向键没反应 / 多选边框慢半拍」的根因）：
+      VueFlow 的 a11y 在**元素**上监听 keydown（冒泡时先于宿主的 window 监听执行），
+      对方向键无条件 preventDefault 并把节点挪 1px —— 不区分有没有 Ctrl，
+      而且只改 VueFlow 内部渲染态、**不回写 store**，宿主也没有任何订阅把它落盘。
+      两个后果：① 插件的 Ctrl+方向键命令（对齐排列的紧凑排列）每次都被它抢先；
+      ② 多选边框读的是 store 权威位置，节点被 a11y 挪走它却原地不动 → 「慢半拍」。
+      画布的选中/删除/撤销/布局快捷键全部由宿主 useCanvasKeyboard 经命令分发，
+      Enter/空格选中也已由宿主 selection 接管，关掉 a11y 不丢任何功能。
+    -->
     <VueFlow
       :key="nodeEpoch"
       :nodes="nodes"
@@ -550,6 +560,7 @@ defineExpose({
       :max-zoom="interactionSettings.maxZoom"
       :selection-key-code="null"
       :multi-selection-key-code="null"
+      :disable-keyboard-a11y="true"
       @connect="onConnect"
       @connect-start="onConnectStart"
       @connect-end="onConnectEnd"
