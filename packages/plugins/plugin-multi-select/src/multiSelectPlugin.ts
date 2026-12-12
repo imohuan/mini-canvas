@@ -38,6 +38,8 @@ export interface MultiSelectService {
   selectAll(): void
   /** 清空选中（节点与边） */
   clearSelection(): void
+  /** 画布内是否一个节点都没有（Ctrl/Cmd+A 命令的 when 判据） */
+  hasNoNodes(): boolean
 }
 
 declare module '@plume-canvas/canvas-data' {
@@ -105,6 +107,9 @@ class MultiSelectServiceImpl extends Service implements MultiSelectService {
   clearSelection(): void {
     this.selection.clear()
   }
+  hasNoNodes(): boolean {
+    return this.doc.getNodes().length === 0
+  }
 }
 
 export function apply(ctx: Context) {
@@ -146,6 +151,14 @@ export function apply(ctx: Context) {
     title: '全选节点',
     keys: ['mod+a'],
     order: 10,
+    /**
+     * 画布里一个节点都没有 → **让位**（2026-12-12 修）。
+     *
+     * 内核 findCommandByKeys 的口径：when 为假就跳过本命令、交给同键的其它命令；
+     * 而没有 when 的命令会「命中即吃掉」—— 宿主先 preventDefault() 再 runCommand，
+     * 哪怕 run 里无事可做，Ctrl/Cmd+A 也已经被吃掉（浏览器原生的全选不再发生）。
+     */
+    when: () => !svc.hasNoNodes(),
     run: () => svc.selectAll(),
   })
   ctx.commands.register({
@@ -153,6 +166,17 @@ export function apply(ctx: Context) {
     title: '清除选中',
     keys: ['Escape'],
     order: 20,
+    /**
+     * 没有选中 → **让位**（2026-12-12 修）。
+     *
+     * 原来没有 when：没选中时按 Esc 也会被宿主 preventDefault 并空跑一遍 run，
+     * 把同键的其它 Esc 消费者一起挤掉 —— 3D 全景的「Esc 退全屏 / 退交互」、
+     * 菜单与弹窗的 Esc 关闭都受影响。
+     *
+     * 判据与 handleMultiSelectKey 里 `if (actions.hasSelection())` 那一层完全一致
+     * （那个纯函数是本命令的原始设计，只是从没被接上，见它的注释）。
+     */
+    when: () => svc.hasSelection(),
     run: () => svc.clearSelection(),
   })
 }

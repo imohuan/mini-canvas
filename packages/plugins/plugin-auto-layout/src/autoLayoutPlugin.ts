@@ -405,6 +405,14 @@ export function apply(ctx: Context, rawConfig?: AutoLayoutConfigFromSchema) {
     keys: ['mod+l'],
     group: 'auto-layout',
     order: 10,
+    /**
+     * 空画布 → **让位**（2026-12-12 修）。
+     *
+     * run() 在没有节点时会直接 return false，但那时键已经被宿主 preventDefault 吃掉了
+     * （useCanvasKeyboard：命中命令就 preventDefault + runCommand）。
+     * 有 when 才能真正让位：内核 findCommandByKeys 见到 when 为假就跳过本命令。
+     */
+    when: () => doc.getNodes().length > 0,
     run: () => run(),
   })
   ctx.commands.register({
@@ -413,6 +421,15 @@ export function apply(ctx: Context, rawConfig?: AutoLayoutConfigFromSchema) {
     keys: ['f'],
     group: 'auto-layout',
     order: 20,
+    /**
+     * 没选中任何节点 → **让位**（2026-12-12 修）。
+     *
+     * 与 G（focus-content）同一条口径：focusSelected() 内部在没选中时 return false，
+     * 但没有 when 就会先把 f 吃掉。3D 预览插件的 f（全屏）靠 when 让位给这里，
+     * 反过来这里也该在无事可做时让位，而不是占着键空跑。
+     */
+    when: () =>
+      [...selection.ids].some((id) => Boolean(doc.getNode(id))),
     run: () => focusSelected(),
   })
   ctx.commands.register({

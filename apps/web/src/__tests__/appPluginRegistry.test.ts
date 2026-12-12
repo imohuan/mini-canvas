@@ -19,11 +19,14 @@ const PLUGINS_DIR = path.resolve(HERE, '../../../../packages/plugins')
  * - hot-reload：发布版从市场装；仓库 dev 直接装源码，改一行就热更，省一次构建安装。
  * - mini-map：状态栏「切换小地图」依赖它注册的槽与设置项，发行版里没装按钮就是空操作
  *   （见 dev-plugins.ts 里的说明），所以 dev 静态装配保留。
+ * - align-arrange：发布版从市场装；dev 静态装配是为了改完立刻热更、
+ *   能在 Chrome 里实测 Ctrl+方向键的紧凑排列（2026-12-12 用户报「快捷键没反应」时，
+ *   插件没进 dev 清单就根本没法在本地复现和验证）。
  *
  * 两者都不进 build 产物（build 只走 cloud-server 清单），所以不会双份加载。
  * 新增名单项必须在这里写清「为什么两边都要」，否则守卫就形同虚设。
  */
-const DEV_STATIC_INSTALLABLE = new Set(['hot-reload', 'mini-map', 'seed-audio-tools'])
+const DEV_STATIC_INSTALLABLE = new Set(['hot-reload', 'mini-map', 'seed-audio-tools', 'align-arrange'])
 
 interface Pkg {
   name?: string

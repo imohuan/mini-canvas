@@ -522,6 +522,21 @@ export function apply(ctx: Context) {
     id: 'group:create',
     title: '创建分组',
     keys: ['ctrl+g'],
+    /**
+     * 选中不足 2 个**存活**节点 → **让位**（2026-12-12 修）。
+     *
+     * run 里本来就有 `if (ids.length >= 2)` 的判断，但那时键已经被宿主 preventDefault
+     * 吃掉了（useCanvasKeyboard：命中命令就 preventDefault + runCommand）。
+     * 提到 when 上之后，无事可做时是真正**让位**给同键的其它命令，而不是「吃掉键再空跑」。
+     *
+     * 判据与 run 完全同源（存活节点数 ≥2），不预判「能不能一起装进新组」——
+     * 那是 createGroup 自己的事（见 run 里 2026-10-08 的注释）。
+     */
+    when() {
+      const selection = ctx.get('selection')
+      const doc = ctx.get('doc')
+      return [...selection.ids].filter((id) => Boolean(doc.getNode(id))).length >= 2
+    },
     run() {
       const selection = ctx.get('selection')
       const doc = ctx.get('doc')
@@ -541,6 +556,14 @@ export function apply(ctx: Context) {
     id: 'group:ungroup',
     title: '解散分组',
     keys: ['ctrl+shift+g'],
+    /**
+     * 选中的里没有组节点 → **让位**（2026-12-12 修）。理由同 group:create。
+     */
+    when() {
+      const selection = ctx.get('selection')
+      const doc = ctx.get('doc')
+      return [...selection.ids].some((id) => doc.getNode(id)?.type === GROUP_NODE_TYPE)
+    },
     run() {
       const selection = ctx.get('selection')
       const doc = ctx.get('doc')
