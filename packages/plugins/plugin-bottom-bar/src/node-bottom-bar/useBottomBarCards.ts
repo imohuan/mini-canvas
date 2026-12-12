@@ -231,7 +231,6 @@ export function useBottomBarCards(deps: CardDeps) {
     removeCard(tile.nodeId)
   }
   function onCardsClickCapture(ev: MouseEvent): void {
-    ;(window as any).__capDbg = { target: (ev.target as HTMLElement)?.className?.toString().slice(0, 40), t: Date.now() }
     if (Date.now() - removeViaPointerAt < 600) {
       ev.stopPropagation()
       ev.preventDefault()
@@ -575,7 +574,6 @@ export function useBottomBarCards(deps: CardDeps) {
   function refreshSlotChips(): void {
     try {
       if (typeof window === 'undefined') return
-      ;(window as any).__chipRuns = ((window as any).__chipRuns || 0) + 1
       if (typeof document === 'undefined') return
       if (!deps.editorComponentRef.value) return
       for (const tile of refTiles.value) {
@@ -639,12 +637,12 @@ export function useBottomBarCards(deps: CardDeps) {
             name: tile.label,
           })
         } catch (err) {
-          ;(window as any).__chipErr = { tile: tile.key, msg: String(err), stack: (err as Error)?.stack?.slice(0, 500) }
+          /* 单张卡注册失败不影响其它卡：跳过这一张，下一帧还会再试 */
         }
       }
       deps.editorComponentRef.value?.refreshChips?.()
     } catch (err) {
-      ;(window as any).__chipErr = { tile: '(outer)', msg: String(err), stack: (err as Error)?.stack?.slice(0, 500) }
+      /* 编辑器还没准备好等情况：整批跳过，下一帧还会再试 */
     }
   }
 

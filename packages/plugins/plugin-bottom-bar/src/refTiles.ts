@@ -8,7 +8,10 @@
  *   - 待绑定卡片（空壳）显示名称 + 「待添加」，拖入节点即**添加**；
  *   - 有内容的卡片拖入节点即**替换**（换绑，标签名跟着新节点走）；
  *   - 序号角标只用来观察当前顺序，不参与任何判定（用户 2026-10-28 明确要求保留）；
- *   - 绑定失效（节点被删 / 连线断开 / 老格式）→ 卡片与标签显示失效，**禁止发送**。
+ *   - 绑定失效（节点被删 / 连线断开）→ 卡片与标签显示失效，**禁止发送**；
+ *   - 老格式标签（`ref-slot:`）先按**名称**认回真实节点，认得上就是普通卡片
+ *     （2026-12-12 用户报「卡片列表里多了两张失败的图片」：一律标失效会让同一个节点
+ *     同时出一张失效卡 + 一张真卡），认不上才标失效。
  */
 
 import { refNodeChipId, refNameChipId, nodeIdOfChip, nameOfChip, normalizeRefName, type RefChip } from './refSlots'
@@ -78,6 +81,44 @@ export function mergeRefTiles(
     if (seenKeys.has(chip.id)) continue
     seenKeys.add(chip.id)
     if (chip.legacy) {
+      /**
+       * 老格式标签（`ref-slot:<kind>:<N>`）：**先按名称认回真实节点**，
+       * 认得上就当普通已绑定卡片，认不上才标失效。
+       *
+       * 为什么改（用户 2026-12-12：「左上角卡片列表里多了两张失败的图片」）：
+       * 老格式一律标失效后，同一个节点会被画**两遍** —— 一张失效卡（来自老标签）+
+       * 一张真卡（来自「连了线就补一张卡」规则）。用户看到的就是「莫名多出两张失败的图片」，
+       * 而且那两张卡片还把发送拦住了（失效引用禁止发送）。
+       *
+       * 名称唯一是本模块的既定口径（见 refSlots.ts 第 3 条），所以按名称认是安全的；
+       * 认不上仍然标失效 —— 不猜它原来指向谁。
+       */
+      const name = normalizeRefName(chip.name)
+      const card = name ? cards.find((c) => normalizeRefName(c.name) === name) : undefined
+      /**
+       * 这个节点已经被别的标签（真标签 / 另一颗老标签）认领过 → 这颗老标签直接不画卡。
+       * 不去重的话同一个节点会出两张卡：一颗老标签认回的 + 一颗真标签的。
+       */
+      if (card && !usedCards.has(card.id)) {
+        usedCards.add(card.id)
+        // 这张卡的 key 与真标签一致：登记进 seenKeys，后面的真标签 / 补卡规则就不会再画一遍
+        seenKeys.add(refNodeChipId(card.id))
+        tiles.push({
+          key: refNodeChipId(card.id),
+          index: 0,
+          label: card.name,
+          pending: false,
+          invalid: false,
+          nodeId: card.id,
+          kind: card.kind,
+          url: card.url,
+          value: card.value,
+          ...(card.duration ? { duration: card.duration } : {}),
+        })
+        continue
+      }
+      // 已被认领：老标签是历史残留，节点本身已经有卡了，不再多画一张失效卡
+      if (card) continue
       tiles.push({
         key: chip.id,
         index: 0,
@@ -117,6 +158,11 @@ export function mergeRefTiles(
       })
       continue
     }
+    /**
+     * 这个节点已经出过卡了（一颗老格式标签按名称认回过）→ 不再画第二张。
+     * 老标签与真标签指向同一个节点时只留一张，用户看到的卡片数才是对的。
+     */
+    if (usedCards.has(nodeId)) continue
     usedCards.add(nodeId)
     tiles.push({
       key: chip.id,

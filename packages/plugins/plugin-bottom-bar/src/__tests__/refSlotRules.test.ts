@@ -102,6 +102,50 @@ describe('失效引用：禁止发送（用户 2026-10-28：不做兼容）', ()
     expect(tiles[0]).toMatchObject({ invalid: true, pending: false })
   })
 
+  /**
+   * 老格式标签按**名称**认回真实节点（用户 2026-12-12：「左上角卡片列表里多了两张失败的图片」）。
+   *
+   * 修复前：一律标失效 → 同一个节点出两张卡（一张失效卡 + 一张「连了线就补」的真卡），
+   * 而且失效卡会把发送拦住。
+   */
+  it('老格式标签按名称认回真实节点：只出一张正常卡，不再多一张失效卡', () => {
+    const tiles = mergeRefTiles(
+      [{ id: 'ref-slot:image:7', name: '图片7', nodeId: null, pendingName: null, legacy: true }],
+      [card('n7', '图片7', 'image', 'a.png')],
+    )
+    expect(tiles).toHaveLength(1)
+    expect(tiles[0]).toMatchObject({
+      key: 'ref-node:n7',
+      label: '图片7',
+      nodeId: 'n7',
+      kind: 'image',
+      invalid: false,
+    })
+    expect(invalidRefTiles(tiles)).toEqual([])
+  })
+
+  it('老格式标签与真标签同时存在时，同一个节点仍然只出一张卡', () => {
+    const tiles = mergeRefTiles(
+      [
+        { id: 'ref-slot:image:7', name: '图片7', nodeId: null, pendingName: null, legacy: true },
+        bound('n7', '图片7'),
+      ],
+      [card('n7', '图片7', 'image', 'a.png')],
+    )
+    expect(tiles).toHaveLength(1)
+    expect(invalidRefTiles(tiles)).toEqual([])
+  })
+
+  it('老格式标签名称对不上任何节点 → 仍然失效（不乱认）', () => {
+    const tiles = mergeRefTiles(
+      [{ id: 'ref-slot:image:9', name: '不存在的图', nodeId: null, pendingName: null, legacy: true }],
+      [card('n7', '图片7')],
+    )
+    const bad = invalidRefTiles(tiles)
+    expect(bad).toHaveLength(1)
+    expect(bad[0].key).toBe('ref-slot:image:9')
+  })
+
   it('待绑定卡不算失效（只是还没拖东西进来）', () => {
     const tiles = mergeRefTiles([pending('雨声')], [])
     expect(invalidRefTiles(tiles)).toEqual([])

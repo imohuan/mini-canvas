@@ -17,8 +17,28 @@ describe('AI 按钮失败的提示通道', () => {
   const actions = read('BottomBarActions.vue')
   const css = readFileSync(fileURLToPath(new URL('../node-bottom-bar/bottom-bar-cards.css', import.meta.url)), 'utf8')
 
-  it('失败走 ctx 的 notify.error，不再只在底栏里显示', () => {
-    expect(logic).toMatch(/tryGet<NotifyContract>\('notify'\)\?\.error\(/)
+  /**
+   * 失败必须**看得见**（用户 2026-12-12：点了 AI 按钮「没有任何效果」，失败时也不弹东西）。
+   *
+   * 旧写法只有 `tryGet('notify')?.error(...)` 一条路，而 notify 由主题插件提供 ——
+   * 主题组件没装时 `?.` 把失败**静默吞掉**。所以现在要求：notify 拿不到时有降级通道。
+   */
+  it('失败走 ctx 的 notify.error，并且 notify 缺失时有降级通道', () => {
+    expect(logic).toContain("tryGet<NotifyContract>('notify')")
+    expect(logic).toContain('notify.error(message)')
+    // 降级：全局通知不在时，退到画布浮字（跟随鼠标），保证屏幕上有反馈
+    expect(logic).toContain("source: 'bottom-bar'")
+    expect(logic).toContain('followPointer: true')
+    // 不允许回到「只有 ?.error 一条路」的写法
+    expect(logic).not.toMatch(/tryGet<NotifyContract>\('notify'\)\?\.error\(/)
+  })
+
+  it('请求有整体超时：上游挂住时按钮不会永久转圈', () => {
+    expect(logic).toContain('AI_TIMEOUT_MS')
+    expect(logic).toContain('timedOut = true')
+    expect(logic).toContain('clearTimeout(timeoutTimer)')
+    // 超时和用户手动取消要分开记，否则超时会被当成「已取消」不提示
+    expect(logic).toContain('AI 响应超时')
   })
 
   it('底栏里没有可见的错误小字（只留 sr-only 播报）', () => {

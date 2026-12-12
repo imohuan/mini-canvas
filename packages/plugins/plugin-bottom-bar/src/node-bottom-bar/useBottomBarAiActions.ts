@@ -23,6 +23,15 @@ import type { BottomBarEditorHandle } from './types'
 import { readAgentModels } from './modelPickerBridge'
 import type { NotifyContract } from '@plume-canvas/plugin-sdk'
 
+/**
+ * AI 请求的整体超时（用户 2026-12-12：点了 AI 按钮「没有任何效果」）。
+ *
+ * 原来的实现没有超时：上游挂住（网关不响应 / 连接被中间设备吃掉）时 promise 永远不结束，
+ * 按钮就一直转圈、输入框一直锁死 —— 用户只能刷新页面。
+ * 取 90 秒：正常的长文本生成能过，挂了也不会让界面卡到需要刷新。
+ */
+const AI_TIMEOUT_MS = 90_000
+
 interface AiDeps {
   ctx: CanvasRenderContext['ctx']
   props: { id: string; data: Record<string, unknown> }
@@ -167,6 +176,16 @@ export function useBottomBarAiActions(deps: AiDeps) {
     aiRunningId.value = action.id
     aiError.value = ''
     aiAbort = new AbortController()
+    /**
+     * 超时闸：到点就 abort，requestAiText 会按「已取消」收场。
+     * 用户点「取消」也会 abort —— 所以要把两种原因分开记，
+     * 否则超时会被当成「用户自己取消了」，连提示都不弹。
+     */
+    let timedOut = false
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true
+      aiAbort?.abort()
+    }, AI_TIMEOUT_MS)
     aiPhase.value = 'starting'
     aiEditorLocked.value = true
     deps.editorComponentRef.value?.setEditable?.(false)
@@ -213,13 +232,29 @@ export function useBottomBarAiActions(deps: AiDeps) {
           deps.promptDoc.value = undefined
         }
         flushAiPrompt()
-        aiError.value = res.error
-        // 用户 2026-11-20 口径：失败用全局 notify，不在底栏里塞一行小字
-        deps.ctx.tryGet<NotifyContract>('notify')?.error(res.error || 'AI 请求失败')
+        const message = timedOut ? 'AI 响应超时（超过 ' + Math.round(AI_TIMEOUT_MS / 1000) + ' 秒），已自动停止' : res.error || 'AI 请求失败'
+        aiError.value = message
+        /**
+         * 失败必须**看得见**（用户 2026-12-12：点了没反应，失败时也不弹任何东西）。
+         *
+         * 原来只有 `tryGet('notify')?.error(...)` 一条路，而 notify 由主题插件提供 ——
+         * 主题组件没装/没装载时 `?.` 直接把失败**静默吞掉**，用户什么都看不到。
+         * 这里两条路都走：全局通知优先，拿不到就退到画布浮字（跟随鼠标），
+         * 再不行才落回底栏自己的错误行。哪条路都保证屏幕上有反馈。
+         */
+        const notify = deps.ctx.tryGet<NotifyContract>('notify')
+        if (notify) {
+          notify.error(message)
+        } else {
+          deps.ctx
+            .tryGet<{ notify(m: string, opts?: { source?: string; followPointer?: boolean; durationMs?: number }): unknown }>('canvas')
+            ?.notify(message, { source: 'bottom-bar', followPointer: true, durationMs: 6000 })
+        }
         // sr-only 播报只留一会儿：读屏念完后清掉，别让旧错误一直挂在 DOM 里
-        setTimeout(() => { if (aiError.value === res.error) aiError.value = '' }, 4000)
+        setTimeout(() => { if (aiError.value === message) aiError.value = '' }, 4000)
       }
     } finally {
+      clearTimeout(timeoutTimer)
       aiRunningId.value = null
       aiAbort = null
       aiPhase.value = 'idle'
