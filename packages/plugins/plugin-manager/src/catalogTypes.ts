@@ -165,6 +165,18 @@ export function defaultInstalledIds(entries: CatalogEntry[]): string[] {
  *
  * 规则：**有存档就用存档**（用户上次卸过的不再自动装回来）；**没存档（首次）就默认全装**。
  * 存档里的 id 也可能已经不在清单里了（后台撤了某插件）—— 按清单过滤，只留还在的。
+ *
+ * ## 存档 id 的两种形态（用户 2026-12-18 实测的 bug）
+ *
+ * 同一个插件在清单里有两种 id：仓库目录名 `plugin-align-arrange`，与 NPM 安装副本的目录名
+ * `plume-canvas__plugin-align-arrange`（包名去 @ 后把 / 换成 __）。用户从市场装过之后，
+ * 清单里就变成带前缀那份；而**存档是装之前写的**，记的是不带前缀的旧 id。
+ *
+ * 原来这里是精确匹配（`ids.has(id)`），旧 id 一个都命中不上 → 用户明明装好的插件被当成
+ * 「从没装过」，前端不再加载它。表现就是「插件装了、快捷键却完全没反应」。
+ *
+ * 所以匹配要按「去掉 scope 前缀后的名字」认，并且**返回清单里的真实 id**
+ * （后续 install / persist 都按清单 id 走，不能把旧 id 原样带出去）。
  */
 export function resolveDesiredIds(
   entries: CatalogEntry[],
@@ -173,7 +185,23 @@ export function resolveDesiredIds(
   initialIds?: readonly string[],
 ): string[] {
   // 只对"可装卸"的插件算意图；自带插件永不进这套（避免被当成待装项）。
-  const ids = new Set(entries.filter((e) => e.builtin !== true).map((e) => e.id))
+  const installable = entries.filter((e) => e.builtin !== true)
+  const ids = new Set(installable.map((e) => e.id))
+  /** 去掉 `scope__` 前缀后的名字 → 清单里的真实 id（同名的取第一条，清单顺序稳定） */
+  const byBareName = new Map<string, string>()
+  for (const e of installable) {
+    const bare = e.id.replace(/^[a-z0-9-]+__/, '')
+    if (!byBareName.has(bare)) byBareName.set(bare, e.id)
+  }
   const source = saved === undefined ? (initialIds && initialIds.length ? initialIds : defaultInstalledIds(entries)) : saved
-  return source.filter((id) => ids.has(id))
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const id of source) {
+    // 先按原样认；认不出再按「去掉 scope 前缀」认（存档可能是另一种形态）
+    const real = ids.has(id) ? id : byBareName.get(id.replace(/^[a-z0-9-]+__/, ''))
+    if (real === undefined || seen.has(real)) continue
+    seen.add(real)
+    out.push(real)
+  }
+  return out
 }

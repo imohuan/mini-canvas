@@ -187,6 +187,44 @@ describe('plugin-manager 服务：装 / 卸 / 重装 / 默认策略', () => {
     expect(host.installed.has('plugin-b')).toBe(false)
   })
 
+  /**
+   * 磁盘上已从 NPM 装好、但存档里没有的插件，前端半必须自动加载。
+   *
+   * 用户 2026-12-18 实测：「对齐排列」明明装着，Ctrl+方向键却完全没反应。
+   * 根因：存档被写坏后只剩一条，页面按存档装前端半 → 这个插件不加载；
+   * 而市场页又按「磁盘上装没装」判定为已安装、不给安装按钮 —— 用户无路可走。
+   * 磁盘上有包就等于用户要它，前端半不该等存档点头。
+   */
+  it('磁盘上已 NPM 安装的插件，即使存档里没有也要把前端半装上', async () => {
+    const catalog = {
+      ok: true,
+      plugins: [
+        { id: 'plume-canvas__plugin-a', name: 'a', title: 'A', url: '/plugins/plume-canvas__plugin-a/a.js', npmInstalled: true },
+        { id: 'plugin-b', name: 'b', title: 'B', url: '/plugins/plugin-b/b.js' },
+      ],
+    }
+    // 存档是空的（被写坏成这样的），插件 a 只在磁盘上
+    const { svc, host } = boot({ catalog, savedInstalled: [] })
+    await svc.refresh()
+    expect(
+      [...host.installed.keys()],
+      '磁盘上装着的必须加载前端半（假 DOM 按脚本地址里的目录名挂全局）',
+    ).toContain('plume-canvas__plugin-a')
+    expect(host.installed.has('b'), '磁盘上没有、存档里也没有的不装').toBe(false)
+  })
+
+  it('磁盘上已装的插件装上后，存档也补上（下次刷新不会再丢）', async () => {
+    const catalog = {
+      ok: true,
+      plugins: [
+        { id: 'plume-canvas__plugin-a', name: 'a', title: 'A', url: '/plugins/plugin-a/a.js', npmInstalled: true },
+      ],
+    }
+    const { svc, kv } = boot({ catalog, savedInstalled: [] })
+    await svc.refresh()
+    expect(kv.get(INSTALLED_KEY)).toContain('plume-canvas__plugin-a')
+  })
+
   it('有存档 → 只装存档里、此刻未装的（用户卸过的不自动回来）', async () => {
     const { svc, host } = boot({
       catalog: CATALOG,

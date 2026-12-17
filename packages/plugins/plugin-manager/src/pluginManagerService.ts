@@ -966,7 +966,21 @@ export function createPluginManagerService(
 
       // 读存档（未存过 = undefined → 首次按宿主给的「自带插件」清单装）
       const saved = await readSavedIntent()
+      /**
+       * 磁盘上**已经 NPM 装好**的插件，前端半无条件要装（用户 2026-12-18 实测的 bug）。
+       *
+       * 为什么不能只看存档：存档可能被写坏 / 是另一种 id 形态，页面就当它没装过，
+       * 前端半不加载 —— 而市场页又按「磁盘上装没装」显示成已安装、不给安装按钮，
+       * 用户在界面上**没有任何办法**把它加载起来（对齐排列的 Ctrl+方向键就是这么没反应的）。
+       *
+       * 磁盘上有包 = 用户装过它 = 他要它。前端半不该再等存档点头。
+       * 注意这不等于「替用户做主」：只有用户自己从市场装过的才会落盘。
+       */
+      const onDisk = entries
+        .filter((e) => e.builtin !== true && e.npmInstalled === true)
+        .map((e) => e.id)
       const desired = resolveDesiredIds(entries, saved, initialInstallIds)
+      for (const id of onDisk) if (!desired.includes(id)) desired.push(id)
       state.intent = [...desired]
 
       // 复核行（**原地**对齐，不整批换新对象）——这样即便本函数与另一趟 refresh 交叠，
@@ -994,6 +1008,9 @@ export function createPluginManagerService(
           return row && !row.installed
         })
         await installMany(missing)
+        // 磁盘上装着的补装完，存档也要补上 —— 否则下次刷新又得靠这条兜底，
+        // 而且用户在面板里看到的「已装」名单会一直缺着它们。
+        if (missing.length > 0 && !state.installingAll) persistIntent()
       }
     } catch (err) {
       state.error = err instanceof Error ? err.message : String(err)

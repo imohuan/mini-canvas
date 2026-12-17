@@ -90,6 +90,41 @@ describe('resolveDesiredIds —— 「这次该装哪些」', () => {
     expect(resolveDesiredIds(withBuiltin, ['b'])).toEqual([])
   })
 
+  /**
+   * 存档里的 id 是**旧格式**（不带 scope 前缀），清单里现在是 NPM 副本形态。
+   *
+   * 用户 2026-12-18 实测：装好的「对齐排列」刷新后插件管理当它没装过，
+   * 前端不加载它 → Ctrl+方向键排版完全没反应。
+   * 根因就是这里：存档 `['plugin-align-arrange']` 与清单 id
+   * `plume-canvas__plugin-align-arrange` 精确匹配不上，被整条过滤掉。
+   */
+  it('存档里的旧格式 id（无 scope 前缀）仍要认，不能把已装插件丢掉', () => {
+    const npmCopies = [
+      { id: 'plume-canvas__plugin-align-arrange', name: 'align-arrange', url: '/a.js' },
+      { id: 'plume-canvas__plugin-mini-map', name: 'mini-map', url: '/m.js' },
+    ]
+    expect(resolveDesiredIds(npmCopies, ['plugin-align-arrange'])).toEqual([
+      'plume-canvas__plugin-align-arrange',
+    ])
+    // 反过来也要认：存档记的是带前缀的，清单里是裸目录名
+    const bare = [{ id: 'plugin-align-arrange', name: 'align-arrange', url: '/a.js' }]
+    expect(resolveDesiredIds(bare, ['plume-canvas__plugin-align-arrange'])).toEqual([
+      'plugin-align-arrange',
+    ])
+  })
+
+  it('旧格式 id 认回来时用清单里的真实 id（不是存档里那个）', () => {
+    const entries = [
+      { id: 'plume-canvas__plugin-a', name: 'a', url: '/a.js' },
+      { id: 'plugin-b', name: 'b', url: '/b.js' },
+    ]
+    // 两个都该留下，且都是清单里的 id
+    expect(resolveDesiredIds(entries, ['plugin-a', 'plugin-b'])).toEqual([
+      'plume-canvas__plugin-a',
+      'plugin-b',
+    ])
+  })
+
   it('normalizeCatalog 保留 builtin 标记', () => {
     const out = normalizeCatalog({ plugins: [{ id: 'x', url: '/x.js', builtin: true }] })
     expect(out[0]?.builtin).toBe(true)
