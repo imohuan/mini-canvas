@@ -11,13 +11,14 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer, type CloudServerOptions } from '../server.js'
+import { rmTempDir } from './helpers/rmTempDir'
 
 let dir: string
 let srv: CloudServer
 
 afterEach(async () => {
   await srv?.shutdown()
-  if (dir) await fs.rm(dir, { recursive: true, force: true })
+  if (dir) await rmTempDir(dir)
 })
 
 const TOKEN = 'f'.repeat(64)

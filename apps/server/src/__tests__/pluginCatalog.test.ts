@@ -11,6 +11,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer } from '../server'
+import { rmTempDir } from './helpers/rmTempDir'
 import { KNOWN_GLOBALS, parseModuleExport, parseNodeTypes } from '../plugins/catalog'
 
 describe('parseModuleExport —— 从 UMD 全局里找出插件模块（2026-11-11 白屏的根因）', () => {
@@ -142,9 +143,9 @@ describe('插件管理清单 /plugin-catalog.json', () => {
         version: '1.2.3',
       })
     } finally {
-      s.stop()
-      await fs.rm(dir, { recursive: true, force: true })
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await s.shutdown()
+      await rmTempDir(dir)
+      await rmTempDir(pluginsDir)
     }
   })
 
@@ -176,9 +177,9 @@ describe('插件管理清单 /plugin-catalog.json', () => {
       expect(json.plugins.find((p) => p.id === 'plugin-cold')?.format).toBe('umd')
       expect(json.skipped.some((x) => x.file === 'plugin-bare')).toBe(true)
     } finally {
-      s.stop()
-      await fs.rm(dir, { recursive: true, force: true })
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await s.shutdown()
+      await rmTempDir(dir)
+      await rmTempDir(pluginsDir)
     }
   })
 
@@ -207,9 +208,9 @@ describe('插件管理清单 /plugin-catalog.json', () => {
       expect(byId.get('plugin-node-text')?.builtin).toBe(true)
       expect(byId.get('plugin-claims-builtin')?.builtin).toBeUndefined()
     } finally {
-      s.stop()
-      await fs.rm(dir, { recursive: true, force: true })
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await s.shutdown()
+      await rmTempDir(dir)
+      await rmTempDir(pluginsDir)
     }
   })
 
@@ -230,9 +231,9 @@ describe('插件管理清单 /plugin-catalog.json', () => {
       expect(manifest.plugins.map((p) => p.id)).toEqual(['plugin-esm'])
       expect(catalog.plugins.map((p) => p.id)).toEqual(['plugin-umd'])
     } finally {
-      s.stop()
-      await fs.rm(dir, { recursive: true, force: true })
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await s.shutdown()
+      await rmTempDir(dir)
+      await rmTempDir(pluginsDir)
     }
   })
 
@@ -256,9 +257,9 @@ describe('插件管理清单 /plugin-catalog.json', () => {
       // 项目内置的两个都不列；普通 ESM 插件照列
       expect(manifest.plugins.map((p) => p.id)).toEqual(['plugin-ext-esm'])
     } finally {
-      s.stop()
-      await fs.rm(dir, { recursive: true, force: true })
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await s.shutdown()
+      await rmTempDir(dir)
+      await rmTempDir(pluginsDir)
     }
   })
 })
@@ -343,7 +344,7 @@ describe('前后端成对插件（Task 7）', () => {
       expect(await res.text()).not.toContain('Old=1')
     } finally {
       await srv.shutdown()
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await rmTempDir(pluginsDir)
     }
   })
 
@@ -395,9 +396,9 @@ describe('插件资源投放：不只发 js', () => {
       expect(svg.status).toBe(200)
       expect(svg.headers.get('content-type')).toContain('image/svg+xml')
     } finally {
-      s.stop()
-      await fs.rm(dir, { recursive: true, force: true })
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await s.shutdown()
+      await rmTempDir(dir)
+      await rmTempDir(pluginsDir)
     }
   })
 
@@ -415,9 +416,9 @@ describe('插件资源投放：不只发 js', () => {
       // 归一化后变成 /package.json → 落到静态层的 SPA 回落（index.html），绝不是插件目录里那个文件
       expect(await evil.text()).not.toContain('@plume-canvas/plugin-demo')
     } finally {
-      s.stop()
-      await fs.rm(dir, { recursive: true, force: true })
-      await fs.rm(pluginsDir, { recursive: true, force: true })
+      await s.shutdown()
+      await rmTempDir(dir)
+      await rmTempDir(pluginsDir)
     }
   })
 
