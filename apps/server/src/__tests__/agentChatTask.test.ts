@@ -82,9 +82,17 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
       canvasId,
       nodeId,
       actionId: AGENT_CHAT_ACTION_ID,
-      prompts: [{ type: 'prompt', value: '数到五' }],
-      // test 模型：让它慢慢吐字，好观察「边生成边写」
-      values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test', duration: 1500 },
+      /**
+       * test 模型：让它慢慢吐字，好观察「边生成边写」。
+       *
+       * 时长指令必须写在**提示词里**（`::test 时长=…::`）：`values` 只透传
+       * agentModel / agentProvider，写在那里的 duration 根本不会被识别，
+       * 流一眨眼就跑完，「生成中」那一拍抓不到。
+       *
+       * 6 秒：后台 1 秒轮询一拍，要稳定抓到好几拍「running + 正文 + stats + tail 同帧」。
+       */
+      prompts: [{ type: 'prompt', value: '::test 时长=6s:: 数到五' }],
+      values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test' },
     })
     expect(r.status).toBe(200)
     expect(typeof r.json.jobId).toBe('string')
@@ -115,32 +123,52 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
     expect(rsMid.status).toBe('running')
     expect(rsMid.progress!).toBeGreaterThan(0)
 
-    // ③ 正文流式写进 data.text（生成中就应该已经有内容，不用等终态）
+    /**
+     * ③⑤ 正文流式写进 data.text，**而且同一帧**就要带上加载 UI 要的展示字段。
+     *
+     * 这一条曾经长期红着（`expected undefined to be 'tokens'`）。根因不在测试：
+     * 宿主的「provider 请求记录器」包装了全局 fetch，对每个响应都 `await res.clone().text()`
+     * 之后才返回 —— 对 SSE 来说等于把整条流**憋到结束**，调用方一帧都拿不到。
+     * 用户看到的现象就是「AI 按钮点了没反应，看不到逐字累加」（2026-12-18 修复）。
+     *
+     * 所以这里坚持「同帧」断言，不拆成两拍 —— 拆开就是把 bug 藏起来。
+     */
     const streaming = await waitFor(
       async () => await readNode(canvasId, nodeId),
-      (n) => typeof n.data.text === 'string' && (n.data.text as string).length > 0,
+      (n) => {
+        const rs = n.data.runState as
+          | { status?: string; suffix?: string; value?: number; tail?: string; stats?: { chars?: number; tokens?: number } }
+          | undefined
+        return (
+          rs?.status === 'running' &&
+          typeof n.data.text === 'string' &&
+          (n.data.text as string).length > 0 &&
+          rs.suffix === 'tokens' &&
+          typeof rs.value === 'number' &&
+          rs.value > 0 &&
+          typeof rs.tail === 'string' &&
+          rs.tail.length > 0 &&
+          typeof rs.stats?.chars === 'number' &&
+          rs.stats.chars > 0 &&
+          typeof rs.stats?.tokens === 'number'
+        )
+      },
     )
     expect(typeof streaming.data.text).toBe('string')
-    // ⑤ 生成过程中要带已输出量（加载层显示「已输出 N 字 / ≈M tokens」）
-    //    这里在 ③ 之后读一次 —— 那时候正文已经在长，stats 必须同拍就有。
-    const statsNow = (streaming.data.runState as { stats?: { chars?: number; tokens?: number } } | undefined)?.stats
-    expect(typeof statsNow?.chars).toBe('number')
-    expect(statsNow!.chars!).toBeGreaterThan(0)
-    expect(typeof statsNow?.tokens).toBe('number')
-
-    /**
-     * 加载 UI 的展示字段由**后台**给（用户 2026-11-10：provider 轮询结果决定显示什么，
-     * 前端只管画）。生成过程中要有 token 数、单位、以及正在返回的一小段文字。
-     */
+    /** 加载 UI 的展示字段由**后台**给（用户 2026-11-10），前端只管画 */
     const rsStreaming = streaming.data.runState as {
       value?: number
       suffix?: string
       tail?: string
+      stats?: { chars?: number; tokens?: number }
     }
     expect(rsStreaming.suffix).toBe('tokens')
     expect(typeof rsStreaming.value).toBe('number')
     expect(rsStreaming.value!).toBeGreaterThan(0)
     expect(typeof rsStreaming.tail).toBe('string')
+    expect(typeof rsStreaming.stats?.chars).toBe('number')
+    expect(rsStreaming.stats!.chars!).toBeGreaterThan(0)
+    expect(typeof rsStreaming.stats?.tokens).toBe('number')
     expect((rsStreaming.tail as string).length).toBeGreaterThan(0)
 
     // ④ 终态：done 100%，正文完整非空
@@ -188,9 +216,9 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
       canvasId,
       nodeId,
       actionId: AGENT_CHAT_ACTION_ID,
-      prompts: [{ type: 'prompt', value: '数到一百' }],
-      // 慢速生成，好在中途取消
-      values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test', duration: 6000 },
+      // 慢速生成，好在中途取消（时长指令必须写在提示词里，values 不认 duration）
+      prompts: [{ type: 'prompt', value: '::test 时长=6s:: 数到一百' }],
+      values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test' },
     })
     const jobId = String(r.json.jobId)
 

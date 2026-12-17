@@ -19,7 +19,10 @@ import {
 
 const temps: string[] = []
 afterEach(async () => {
-  for (const dir of temps.splice(0)) await fs.rm(dir, { recursive: true, force: true })
+  // 后台记录写盘可能还在路上（流式那条用例尤其明显），直接 rm 会撞 ENOTEMPTY
+  for (const dir of temps.splice(0)) {
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+  }
 })
 
 async function tempDir(): Promise<string> {
@@ -131,6 +134,74 @@ describe('provider 原始调用记录', () => {
       const saved = await log.read('job-3')
       expect(saved?.calls[0].error).toContain('fetch failed')
       expect(saved?.error).toBe('连不上中转站')
+    } finally {
+      globalAny.fetch = original
+      restore()
+    }
+  })
+
+  /**
+   * 流式响应**必须边到边给**（用户 2026-12-18 实测的 bug）。
+   *
+   * 现象：AI 按钮点了「完全没反应」，输入框里看不到一个字一个字累加。
+   * 根因：审计版 fetch 原来对**每个**响应都 `await res.clone().text()` 之后才返回，
+   * 对 SSE 来说这一等就是整条流跑完 —— 调用方连响应头都拿不到。
+   *
+   * 这条测试锁住：装上审计器之后，第一帧必须在流结束**之前**就能读到。
+   */
+  it('SSE 流式响应：第一帧在流结束之前就能读到（不能憋到结束）', async () => {
+    const dir = await tempDir()
+    const log = createProviderCallLog(dir)
+    const globalAny = globalThis as unknown as { fetch: typeof fetch }
+    const original = globalAny.fetch
+
+    /** 慢流：每 200ms 吐一帧，共 5 帧（约 1 秒） */
+    const encoder = new TextEncoder()
+    const slowStream = (): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          async start(controller) {
+            for (let i = 0; i < 5; i++) {
+              await new Promise((r) => setTimeout(r, 200))
+              controller.enqueue(encoder.encode('data: 第' + i + '帧\n\n'))
+            }
+            controller.close()
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } },
+      )
+
+    globalAny.fetch = (async () => slowStream()) as typeof fetch
+    const restore = installFetchRecorder()
+    try {
+      const record = log.newRecord({
+        jobId: 'job-stream',
+        canvasId: 'c1',
+        nodeId: 'n1',
+        actionId: 'agent:chat',
+        providerId: 'agent-chat',
+      })
+      const started = Date.now()
+      const res = await runWithProviderCalls(log, record, async () => fetch('https://llm.test/v1/chat/completions'))
+      // 响应本身必须立刻到手（响应头阶段不被拖住）
+      expect(res.headers.get('content-type')).toContain('event-stream')
+      const reader = res.body!.getReader()
+      const first = await reader.read()
+      const firstAt = Date.now() - started
+      expect(new TextDecoder().decode(first.value)).toContain('第0帧')
+      /** 整条流要 1 秒；第一帧必须在远早于它的时候到（留足余量：< 700ms） */
+      expect(firstAt).toBeLessThan(700)
+
+      // 流读完后，日志里照样留得下内容（记录不能因为改成后台读就丢）
+      for (;;) {
+        const step = await reader.read()
+        if (step.done) break
+      }
+      await log.finish(record, 'done')
+      await new Promise((r) => setTimeout(r, 50))
+      const saved = await log.read('job-stream')
+      expect(saved?.calls[0].responseBody).toContain('第0帧')
+      expect(saved?.calls[0].responseBody).toContain('第4帧')
     } finally {
       globalAny.fetch = original
       restore()

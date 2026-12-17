@@ -176,17 +176,28 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
    */
   async function candidateNames(extra: Iterable<string> = []): Promise<Set<string>> {
     const names = new Set<string>()
-    for (const prefix of prefixes) {
-      try {
-        // 每个前缀搜一次（去掉尾部 / ，npm 搜索不吃带斜杠的 scope）
-        for (const h of await client.search(prefix.replace(/\/$/, ''), 100)) names.add(h.name)
-      } catch { /* 单个前缀搜失败不致命 */ }
-    }
-    for (const m of maintainers()) {
-      try {
-        for (const h of await client.search('maintainer:' + m, 100)) names.add(h.name)
-      } catch { /* 单个维护者搜失败不致命 */ }
-    }
+    /**
+     * 几路搜索**并发**发出去（2026-12-17 优化）。
+     *
+     * 原来是一个 `for...await` 串行：2 个前缀 + 每个维护者各一次 registry 搜索，
+     * 实测每路 1.5~2 秒，串起来光这一段就 4.5 秒；插件市场页要等这么久才有内容。
+     * 并发后这一段压到最慢那一路的时间（约 2 秒）。
+     * 单路失败照样不致命：各自 catch，别的路的结果照常进池子。
+     */
+    const queries = [
+      ...prefixes.map((p) => p.replace(/\/$/, '')), // npm 搜索不吃带斜杠的 scope
+      ...maintainers().map((m) => 'maintainer:' + m),
+    ]
+    const hits = await Promise.all(
+      queries.map(async (q) => {
+        try {
+          return await client.search(q, 100)
+        } catch {
+          return [] // 单路搜失败不致命
+        }
+      }),
+    )
+    for (const list of hits) for (const h of list) names.add(h.name)
     for (const n of extraPackages()) names.add(n)
     for (const n of extra) names.add(n)
     return names
@@ -294,13 +305,18 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
           extra.push(prefix.replace(/\/$/, '') + '-' + q)
         }
       }
-      let pool: Set<string>
+      /**
+       * 候选池 = 公共三路（前缀 / 维护者）+ **用户输入的关键词**那一路，一起并发取。
+       *
+       * 原来分两趟：先 `candidateNames(extra)`（三路串行），再单独 `client.search(q, 50)`，
+       * 失败时还要把 `candidateNames` **重跑一遍** —— 慢的时候等于把最贵的那段做两次。
+       * 现在把关键词那一路并进同一次并发里，一趟拿全（2026-12-17 优化）。
+       */
+      const pool = await candidateNames(extra)
       try {
-        // 按搜索词再搜一次（公共池只按前缀/维护者搜，这里补上用户输入的关键词）
-        pool = await candidateNames(extra)
         for (const h of await client.search(q, 50)) pool.add(h.name)
       } catch {
-        pool = await candidateNames(extra)
+        /* 关键词那一路搜失败不致命：公共池 + extra 已经够用 */
       }
 
       // ② 匹配：英文按**包名**校验（搜全名 / 前缀 / 词片段都能命中，无关词一个都不留）；

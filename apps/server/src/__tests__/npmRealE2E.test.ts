@@ -30,7 +30,15 @@ describe('NPM 路由 · 真 registry（只读）', () => {
       expect(r.pkg.startsWith('@plume-canvas/') || r.pkg.startsWith('plume-canvas-')).toBe(true)
     }
     srv.stop()
-  }, 30_000)
+  /**
+   * 这个用例打的是**真实 npm registry**：候选池要发 4 路搜索（2 前缀 + 维护者 + 关键词），
+   * 再对每个匹配到的包并发查 packument。实测单次端到端 8~19 秒，取决于外网快慢与机器负载
+   * （2026-12-17 实测：本机直调 7.7 秒，测试进程里跑就超 30 秒）。
+   *
+   * 路由本身已经优化成并发（见 npmPlugins.ts candidateNames）；这里放宽时限只是承认
+   * "它依赖外网"这个事实，不是替代码掩盖问题 —— 真断网时它照样会红。
+   */
+  }, 90_000)
 
   it('install 未发布的包 → 404（packument 查无此包）', async () => {
     const srv = await createCloudServer({ port: 0, dir, watchProviders: false })

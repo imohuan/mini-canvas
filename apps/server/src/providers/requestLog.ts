@@ -239,6 +239,55 @@ async function readResponseBody(res: Response, limit: number): Promise<{ text: s
   return { text: shrunk.body, truncated: shrunk.truncated }
 }
 
+/**
+ * 这个响应是不是「边生成边吐」的流。
+ *
+ * ⚠️ **流式响应绝不能读完再返回**（2026-12-18 定位的真 bug）：
+ * 包装后的 fetch 原来是 `await readResponseBody(res)` 之后才 `return res`，
+ * 而 `readResponseBody` 内部是 `res.clone().text()` —— 对 SSE 来说，
+ * 这一等就是**整条流跑完**。调用方拿不到响应头、也拿不到任何一帧，
+ * 表现就是用户报的「AI 按钮点了没反应，看不到一个字一个字累加」。
+ *
+ * 判据只看 content-type：SSE（`text/event-stream`）与 JSON 行流（ndjson / stream+json）。
+ * 普通 json/text 响应照旧读完再返回（那种响应本来就是一次性的，等一下没代价）。
+ */
+function isStreamingResponse(res: Response): boolean {
+  const type = (res.headers.get('content-type') || '').toLowerCase()
+  return type.includes('event-stream') || type.includes('ndjson') || type.includes('stream+json')
+}
+
+/**
+ * 流式响应：把**克隆体**放到后台慢慢读来记日志，主响应立刻交给调用方。
+ *
+ * 增量读、到上限就掐（`reader.cancel()`），不把整条流攒进内存；
+ * 读到哪记到哪 —— 流中途断了也留得下已到的部分。
+ */
+async function recordStreamBody(res: Response, call: ProviderCall, limit: number): Promise<void> {
+  const body = res.body
+  if (!body) return
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let overflow = false
+  try {
+    for (;;) {
+      const step = await reader.read()
+      if (step.done) break
+      text += decoder.decode(step.value, { stream: true })
+      if (text.length > limit) {
+        overflow = true
+        await reader.cancel().catch(() => undefined)
+        break
+      }
+    }
+  } catch {
+    /* 流断了（上游断流 / 取消）：记到哪算哪 */
+  }
+  const shrunk = shrinkBody(text, limit)
+  call.responseBody = shrunk.body
+  if (overflow || shrunk.truncated) call.responseTruncated = true
+}
+
 async function writeScope(scope: Scope): Promise<void> {
   if (!scope.dirty) return
   scope.dirty = false
@@ -445,6 +494,22 @@ export function installFetchRecorder(): () => void {
       const rh: Record<string, string> = {}
       for (const [k, v] of res.headers.entries()) rh[k] = maskHeader(k, v)
       call.responseHeaders = rh
+      /**
+       * 流式响应（SSE / ndjson）**必须立刻返回**：`readResponseBody` 会 `await res.clone().text()`，
+       * 对流来说等于把它憋到结束 —— 调用方一帧都拿不到（用户实测「没有逐字累加」）。
+       * 所以流式只把克隆体丢到后台去读，主响应马上交给调用方。
+       *
+       * 后台那条记录同样要等流结束才落盘：`append` 会写文件，得把 body 带上再写。
+       */
+      if (isStreamingResponse(res)) {
+        const recorded = recordStreamBody(res.clone(), call, MAX_BODY_CHARS)
+        scope.tail = scope.tail
+          .then(() => recorded)
+          .catch(() => undefined)
+          .then(() => writeScope(scope))
+          .catch(() => undefined)
+        return res
+      }
       const body = await readResponseBody(res, MAX_BODY_CHARS)
       call.responseBody = body.text
       if (body.truncated) call.responseTruncated = true
