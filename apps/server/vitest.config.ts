@@ -13,5 +13,18 @@ export default defineConfig({
      */
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    /**
+     * 进程池（2026-12-18 实测的崩溃）。
+     *
+     * 这套用例几乎每条都要**真起一个 cloud-server**（监听端口、装内置插件、初始化 Agent），
+     * 默认进程池会按核数开满 12 个 worker 同时起服务 —— 内存与句柄一紧，worker 进程就被系统
+     * 杀掉，vitest 往已死 worker 发消息时报 `Error: Channel closed`（ERR_IPC_CHANNEL_CLOSED），
+     * 整套测试**没有任何结果**就挂了（实测：串行/并行都出现过，5 次里 2 次）。
+     *
+     * 这里把 worker 数压到 4：既保留并发（整套约 80 秒），又不再把机器压到 worker 被杀。
+     * 这是修「测试自己把机器压垮」，不是放宽断言 —— 断言一条没动。
+     */
+    maxWorkers: 4,
+    minWorkers: 1,
   },
 })
