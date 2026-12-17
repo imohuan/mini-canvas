@@ -17,7 +17,7 @@
  * 密钥只写不回读：服务端只给 hasKey / apiKeyMask；留空或保留掩码 = 不改。
  */
 import { computed, onMounted, ref } from 'vue'
-import { CheckCircle2, Plus, Trash2, XCircle } from 'lucide-vue-next'
+import { CheckCircle2, Plus, RefreshCw, Trash2, XCircle } from 'lucide-vue-next'
 import { useCanvasContextOrRender, useUiComponent } from '@plume-canvas/canvas-render'
 import type { FeedbackService } from '@plume-canvas/canvas-render'
 import { useAgent } from '../../plugin/useAgent.js'
@@ -45,6 +45,8 @@ const busy = ref(false)
 const feedback = useCanvasContextOrRender().ctx.tryGet<FeedbackService>('feedback')
 /** 正在删除的渠道（同一时刻只删一个，按钮据此禁用，避免连点删两次） */
 const deleting = ref('')
+/** 正在重新拉取上游模型清单（防连点；拉取期间按钮显示「获取中…」） */
+const pulling = ref(false)
 
 /**
  * 接入协议。
@@ -243,6 +245,25 @@ async function pullUpstream(): Promise<void> {
   if (!editingExisting.value) picked.value = new Set()
   // 拉到清单 = 正在挑模型，自动进入编辑态
   modelEditing.value = true
+}
+
+/**
+ * 正常态里的「重新获取模型」（用户 2026-12-17：模型清单页一个重新获取的按钮都没有，
+ * 上游新上了模型根本没法拿到）。
+ *
+ * 原来「拉取模型清单」只存在于**编辑态**，而进入编辑态要先点「编辑模型」——
+ * 用户看到的是一排已保存模型 + 「编辑模型」，找不到任何"获取最新模型"的入口。
+ * 这里把同一个拉取动作直接放到正常态：拉完自动进编辑态，让用户勾选要留下的。
+ */
+async function refreshModels(): Promise<void> {
+  if (pulling.value) return
+  pulling.value = true
+  s.error = ''
+  try {
+    await pullUpstream()
+  } finally {
+    pulling.value = false
+  }
 }
 
 /** 上游没列出来的模型：手输 ID 加进候选池（并默认勾上，省一次点击） */
@@ -581,6 +602,13 @@ async function removeGroup(g: ProviderGroup): Promise<void> {
           <template v-else>
             <div class="ap-test-toolbar">
               <span class="ap-hint">勾选模型后点「测试选中」——每个都会真发一句请求</span>
+              <!--
+                重新获取模型（用户 2026-12-17）：上游新上了模型时，这里是唯一的入口。
+                拉完自动进编辑态，让用户勾选要留下哪些。
+              -->
+              <Button variant="outline" type="button" :disabled="pulling" @click="refreshModels">
+                <RefreshCw aria-hidden="true" /> {{ pulling ? '获取中…' : '重新获取模型' }}
+              </Button>
               <Button variant="outline" type="button" @click="startModelEdit">编辑模型</Button>
             </div>
 

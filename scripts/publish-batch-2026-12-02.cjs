@@ -57,6 +57,12 @@ const ALL_JOBS = [
   { rel: 'packages/plugins/plugin-manager', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-3d-preview', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-auto-layout', kind: 'plugin' },
+  /*
+   * 对齐排列（2026-12-17 加入）：Ctrl+方向键的紧凑排列住在这里。
+   * 它在 npm 上早就有 0.1.0（用户从市场装的），却因为 package.json 写了 private
+   * 一直没进发布清单 —— 结果用户装的永远是旧版，改了也到不了用户手上。
+   */
+  { rel: 'packages/plugins/plugin-align-arrange', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-audio', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-find', kind: 'plugin' },
   { rel: 'packages/plugins/plugin-node-image', kind: 'plugin' },

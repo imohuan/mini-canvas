@@ -1,7 +1,6 @@
 {
   "name": "@plume-canvas/plugin-align-arrange",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "plume": {
     "title": "对齐排列",
