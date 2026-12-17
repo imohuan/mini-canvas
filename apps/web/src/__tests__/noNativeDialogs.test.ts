@@ -51,7 +51,11 @@ function stripComments(source: string): string {
     .replace(/^\s*\/\/.*$/gm, '')
 }
 
-const PATTERNS: Array<{ name: string; re: RegExp }> = [
+/**
+ * notDefinition：命中处是「函数定义」时不算违规（见下方 isDefinition）。
+ * 只有裸调用那三条需要它 —— window./globalThis. 那六条不可能是定义。
+ */
+const PATTERNS: Array<{ name: string; re: RegExp; notDefinition?: boolean }> = [
   { name: 'window.confirm', re: /\bwindow\s*\.\s*confirm\s*\(/ },
   { name: 'window.alert', re: /\bwindow\s*\.\s*alert\s*\(/ },
   { name: 'window.prompt', re: /\bwindow\s*\.\s*prompt\s*\(/ },
