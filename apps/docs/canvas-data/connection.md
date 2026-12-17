@@ -493,8 +493,19 @@ describe('连接校验（纯函数，Node 可测）', () => {
     const img = doc.createNode('image', { x: 0, y: 0 })
     const badge = doc.createNode('badge', { x: 300, y: 0 })
 
-    // 造一个文本节点当“类型不匹配”的源
-    doc.registerType({ type: 'text', label: '文本', defaultSize: { w: 200, h: 80 } })
+    /**
+     * 造一个文本节点当“类型不匹配”的源。
+     *
+     * 必须声明 `outputs`（带 contentType）：内容类型那条规则只在**源声明了 contentType** 时才生效
+     * —— 源没声明就不受约束、照样放行（见 canvas-data 的 connection.test.ts「源没声明 contentType →
+     * 不受内容类型约束」）。不声明的话这条用例测的就不是“类型不匹配”，而是“什么都没约束”。
+     */
+    doc.registerType({
+      type: 'text',
+      label: '文本',
+      defaultSize: { w: 200, h: 80 },
+      outputs: [{ port: 'source', contentType: 'text' }],
+    })
     const txt = doc.createNode('text', { x: 0, y: 200 })
 
     expect(checkEdge(doc, { source: txt, target: badge }).reason).toBe('type-not-accepted')
