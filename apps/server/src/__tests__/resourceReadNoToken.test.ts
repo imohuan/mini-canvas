@@ -15,6 +15,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server.js'
+import { rmTempDir } from './helpers/rmTempDir'
 import { isAdminPath } from '../adminAuth.js'
 
 /** 最小 PNG 头（够被 looksLikeMedia 认出来） */
@@ -25,7 +26,7 @@ let srv: CloudServer
 
 afterEach(async () => {
   srv?.stop()
-  if (dir) await fs.rm(dir, { recursive: true, force: true })
+  if (dir) await rmTempDir(dir)
 })
 
 async function boot(): Promise<{ base: string; port: number }> {

@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import yaml from 'yaml'
 import { createCloudServer, type CloudServer } from '../server'
+import { rmTempDir } from './helpers/rmTempDir'
 
 let dir: string
 let srv: CloudServer
@@ -28,7 +29,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   srv.stop()
-  await fs.rm(dir, { recursive: true, force: true })
+  await rmTempDir(dir)
 })
 
 async function call(method: string, url: string, body?: unknown) {
@@ -48,6 +49,9 @@ async function writeTemplate(template: string): Promise<void> {
   const target = path.join(
     file,
     'agent',
+    // penguin-core 0.2.21 起把 Project 数据从数据根顶层挪进了 `projects/`
+    // （见 agentPaths.ts 的 agentProjectPath）。这里少写这一层就永远 ENOENT。
+    'projects',
     'plume-canvas',
     'agents',
     'canvas-agent',

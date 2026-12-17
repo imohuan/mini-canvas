@@ -14,6 +14,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer } from '../server.js'
+import { rmTempDir } from './helpers/rmTempDir'
 import { BUILTIN_PLUGINS } from '../plugins/builtin/routes.js'
 import { agentPlugins } from '@plume-canvas/plugin-agent/server/routes/plugin.js'
 
@@ -29,7 +30,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs-builtin-'))
 })
 afterEach(async () => {
-  await fs.rm(dir, { recursive: true, force: true })
+  await rmTempDir(dir)
 })
 
 

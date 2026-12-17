@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server.js'
+import { rmTempDir } from './helpers/rmTempDir'
 import { collectReferenceResources } from '../mcp/server.js'
 
 let dir: string
@@ -30,7 +31,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   srv.stop()
-  await fs.rm(dir, { recursive: true, force: true })
+  await rmTempDir(dir)
 })
 
 /** 走一次 MCP 握手 + tools/call，拿回工具返回里的 JSON */

@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createServer, type Server } from 'node:http'
 import { createCloudServer, type CloudServer } from '../server'
+import { rmTempDir } from './helpers/rmTempDir'
 import { maskSecret, isSecretMask } from '@plume-canvas/plugin-agent/server/agent/config.js'
 
 let dir: string
@@ -40,7 +41,7 @@ beforeEach(async () => {
 afterEach(async () => {
   srv.stop()
   await new Promise<void>((r) => upstream.close(() => r()))
-  await fs.rm(dir, { recursive: true, force: true })
+  await rmTempDir(dir)
 })
 
 async function call(method: string, url: string, body?: unknown) {

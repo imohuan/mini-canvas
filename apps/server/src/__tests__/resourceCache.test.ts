@@ -13,6 +13,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server.js'
+import { rmTempDir } from './helpers/rmTempDir'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const TOKEN = 'f'.repeat(64)
@@ -22,7 +23,7 @@ let srv: CloudServer
 
 afterEach(async () => {
   srv?.stop()
-  if (dir) await fs.rm(dir, { recursive: true, force: true })
+  if (dir) await rmTempDir(dir)
 })
 
 async function boot(): Promise<{ base: string }> {

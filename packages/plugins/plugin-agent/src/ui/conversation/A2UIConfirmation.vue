@@ -856,6 +856,7 @@ onMounted(async () => {
   padding: 0;
   border: 1px solid var(--ui-line, #363636);
   border-radius: 6px;
+  /* 主题色白名单: 关闭按钮的半透明黑遮罩，亮/暗主题下都必须压暗背景 */
   background: rgb(0 0 0 / 0.6);
   color: var(--ui-ink, #f7f7f7);
   opacity: 0;

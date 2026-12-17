@@ -89,8 +89,19 @@ describe('事件消息', () => {
     const fatal = translateMessage(event({ type: 'request_end', status: 'fatal', error_message: '密钥无效' }), st)
     expect(fatal[0].type).toBe('error')
     expect(String((fatal[0] as { message: string }).message)).toContain('密钥无效')
-    const retry = translateMessage(event({ type: 'request_end', status: 'retryable', error_message: '超时' }), st)
+    /**
+     * 「可重试」分两种，判据是 SDK 有没有给 `retry_in_ms`（还要等多久再试）：
+     * - 给了 → 还没放弃，界面只该提示一句「正在重试」，不该标红；
+     * - 没给 / retry_exhausted → 不会再试了，按失败报错。
+     */
+    const retry = translateMessage(
+      event({ type: 'request_end', status: 'retryable', error_message: '超时', retry_in_ms: 600, attempt: 1 }),
+      st,
+    )
     expect(retry[0].type).toBe('notice')
+    // 重试已耗尽：不再给 retry_in_ms，按失败报错
+    const exhausted = translateMessage(event({ type: 'request_end', status: 'retryable', error_message: '超时' }), st)
+    expect(exhausted[0].type).toBe('error')
   })
 
   it('MCP 连不上时把原因说出来（否则用户只看到模型没工具）', () => {

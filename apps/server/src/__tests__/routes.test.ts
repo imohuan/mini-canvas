@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server'
+import { rmTempDir } from './helpers/rmTempDir'
 import { hasTopLevelExport, packagedPluginsDir, resolveUiDist } from '../static'
 import { resolvePluginRoots } from '../plugins/pluginRoots'
 
@@ -25,7 +26,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   srv.stop()
-  await fs.rm(dir, { recursive: true, force: true })
+  await rmTempDir(dir)
 })
 
 /**

@@ -323,6 +323,14 @@ export function createPluginManagerService(
   // ==========================================================================
   const SOURCES_KEY = 'plugin-manager:sources'
   const LOCAL_SOURCE_URL = '/plugin-catalog.json'
+  /**
+   * 默认源地址：宿主显式给了 `opts.catalogUrl` 就用它，否则才是同源的 `/plugin-catalog.json`。
+   *
+   * 为什么必须区分（2026-12-17 修）：原来不管宿主传什么都一律用 LOCAL_SOURCE_URL，
+   * 于是宿主指定的清单地址（cloud-server 打包时注入的那个）被静默丢弃 ——
+   * ESM 插件的相对 url 补不出绝对地址，宿主 install({ url }) 拿到的是半截路径。
+   */
+  const DEFAULT_SOURCE_URL = catalogUrl || LOCAL_SOURCE_URL
   interface PluginSource { id: string; name: string; url: string; enabled: boolean }
 
   function loadSources(): PluginSource[] {
@@ -349,7 +357,7 @@ export function createPluginManagerService(
     const saved = loadSources()
     state.sources = saved.length > 0
       ? saved
-      : [{ id: 'local', name: '本机', url: LOCAL_SOURCE_URL, enabled: true }]
+      : [{ id: 'local', name: '本机', url: DEFAULT_SOURCE_URL, enabled: true }]
     if (!state.sources.some((s) => s.id === state.activeSourceId)) {
       state.activeSourceId = state.sources.find((s) => s.enabled)?.id ?? state.sources[0]?.id ?? ''
     }

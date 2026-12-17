@@ -426,6 +426,7 @@ const srcdoc = computed(() => {
   border: 1px solid var(--ui-line, #e2e5ea);
   border-radius: var(--plume-radius, 16px);
   background: var(--ui-overlay-solid, #fff);
+  /* 主题色白名单: 投影的半透明黑，投影强度与主题无关，换成主题色在暗色下会变成发光 */
   box-shadow: 0 18px 52px rgb(15 23 42 / 0.2);
 }
 </style>

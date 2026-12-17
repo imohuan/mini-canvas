@@ -11,13 +11,14 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer } from '../server.js'
+import { rmTempDir } from './helpers/rmTempDir'
 
 let dir: string
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cs-takeover-'))
 })
 afterEach(async () => {
-  await fs.rm(dir, { recursive: true, force: true })
+  await rmTempDir(dir)
 })
 
 describe('路由由插件系统接管（卸载即失效）', () => {

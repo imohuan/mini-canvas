@@ -303,7 +303,10 @@ function ariaOf(item: TierTrackItem): string {
 
 .tier-seg.is-selected {
   background: var(--ui-accent, #0891b2);
-  color: var(--ui-primary-ink, #fff);
+  /* 强调色底 → 用「强调色上的文字」(--ui-accent-contrast)，
+     不能用反色主按钮的前景色 (--ui-primary-ink)：用户把主按钮色改深、改浅时，
+     这一行会跟着变色，而强调色底上的字该由强调色自己决定。 */
+  color: var(--ui-accent-contrast, #fff);
 }
 
 .tier-seg.is-selected:hover {
@@ -323,6 +326,7 @@ function ariaOf(item: TierTrackItem): string {
   border: 1.5px solid var(--ui-accent, #0891b2);
   border-radius: 7px;
   background: var(--ui-panel, #fff);
+  /* 主题色白名单: 投影的半透明黑 —— 投影强度与主题无关，换成主题色在暗色下会变成发光。 */
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
   transform: translate(-50%, -50%);
   cursor: pointer;
@@ -339,6 +343,7 @@ function ariaOf(item: TierTrackItem): string {
 }
 
 .tier-handle:hover {
+  /* 主题色白名单: 投影的半透明黑 —— 同上；前面的 var() 是主题色，只有投影部分写死。 */
   box-shadow: 0 0 0 3px var(--ui-accent-soft, rgb(8 145 178 / 0.12)), 0 1px 3px rgb(0 0 0 / 0.14);
 }
 
@@ -353,10 +358,12 @@ function ariaOf(item: TierTrackItem): string {
 
 .tier-handle.is-selected,
 .tier-handle.is-dragging {
+  /* 主题色白名单: 投影的半透明黑 —— 同上。 */
   box-shadow: 0 0 0 3px var(--ui-accent-soft, rgb(8 145 178 / 0.12)), 0 1px 4px rgb(0 0 0 / 0.18);
 }
 
 .tier-handle.is-dragging {
+  /* 主题色白名单: 投影的半透明黑 —— 同上。 */
   box-shadow: 0 0 0 4px var(--ui-accent-soft, rgb(8 145 178 / 0.12)), 0 1px 4px rgb(0 0 0 / 0.18);
 }
 

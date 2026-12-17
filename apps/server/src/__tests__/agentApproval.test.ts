@@ -35,10 +35,17 @@ describe('默认策略', () => {
     }
   })
 
-  it('关掉总开关 = 普通规则全放行，但 ask 仍然要问', () => {
+  /**
+   * 关掉总开关（off）= 什么都不拦，**ask 也不放行**。
+   *
+   * 为什么不是「ask 仍然弹卡」：ask 会停下来等人回答、阻塞整个任务，与「完全不拦」
+   * 的语义相悖。off 档由运行时的 preToolUse 直接 deny（见 runtime.ts 里 preToolUse 的注释），
+   * decideTool 这一层只负责「不拦」，所以这里返回 allow。
+   */
+  it('关掉总开关 = 全部放行（ask 交给运行时 preToolUse 打回）', () => {
     const p = normalizePolicy({ enabled: false, rules: DEFAULT_POLICY.rules })
     expect(decideTool(p, 'exec_command')).toBe('allow')
-    expect(decideTool(p, 'mcp__canvas__ask')).toBe('ask')
+    expect(decideTool(p, 'mcp__canvas__ask')).toBe('allow')
   })
 
   it('规则顺序即优先级：先命中的说话', () => {

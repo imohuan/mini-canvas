@@ -12,6 +12,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server'
+import { rmTempDir } from './helpers/rmTempDir'
 
 let dir: string
 let srv: CloudServer
@@ -20,7 +21,7 @@ const openStreams: Array<() => void> = []
 afterEach(async () => {
   for (const close of openStreams.splice(0)) close()
   srv?.stop()
-  if (dir) await fs.rm(dir, { recursive: true, force: true })
+  if (dir) await rmTempDir(dir)
 })
 
 async function boot(): Promise<void> {
@@ -135,6 +136,11 @@ async function callMcp(name: string, args: Record<string, unknown>): Promise<str
 }
 
 describe('GET /api/kv/events（实时通道）', () => {
+  /**
+   * 这个用例是本文件里第一个跑 `boot()` 的：冷启动要建数据目录、装内置插件、
+   * 初始化 Agent 配置，比后面那些「服务已经热起来」的用例慢得多（2026-12-17 实测
+   * 稳定超 5000ms）。它验的东西没变，只是给它够用的时限。
+   */
   it('网页端 PUT 之后，订阅者收到「哪个 key 变了」', async () => {
     await boot()
     const { events } = await subscribe('?type=canvas')
@@ -144,7 +150,7 @@ describe('GET /api/kv/events（实时通道）', () => {
     // 画布事件带 canvasId + 提交时捕获的 revision：前端定时核对靠它过滤与补同步。
     expect(events[0]).toMatchObject({ type: 'canvas', key: 'graph', canvasId: 'default' })
     expect(typeof events[0].revision).toBe('number')
-  })
+  }, 20_000)
 
   it('MCP 工具改画布也会惊动订阅者（这条才是这个接口存在的理由）', async () => {
     await boot()

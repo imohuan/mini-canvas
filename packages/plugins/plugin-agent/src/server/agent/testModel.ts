@@ -552,12 +552,14 @@ async function scenarioSteps(
 
   if (scenario.key === "render-ui") {
     const html = [
-      '<div style="padding:16px;border-radius:12px;background:#1b1f27;color:#f7f7f7;font:14px/1.6 system-ui">',
+      // 主题色白名单: 这是给模型看的**第三方 HTML 示例内容**（演示 render_ui 能渲染什么），
+      // 不是插件自己的界面 —— 示例里的配色必须写死才能自洽（它不跟宿主主题走）。
+      '<div style="padding:16px;border-radius:12px;background:#1b1f27;color:#f7f7f7;font:14px/1.6 system-ui">', // 主题色白名单: 给模型看的第三方 HTML 示例内容，不是插件界面
       '<h3 style="margin:0 0 6px;font-size:15px">HTML 观察卡</h3>',
-      '<p style="margin:0;color:#aab2c0">这是 render_ui 渲染的第三方单页 HTML，不阻塞 Agent。</p>',
+      '<p style="margin:0;color:#aab2c0">这是 render_ui 渲染的第三方单页 HTML，不阻塞 Agent。</p>', // 主题色白名单: 给模型看的第三方 HTML 示例内容，不是插件界面
       '<div style="display:flex;gap:8px;margin-top:12px">',
-      '<span style="padding:4px 10px;border-radius:999px;background:#8ab4f8;color:#101318">颜色 A</span>',
-      '<span style="padding:4px 10px;border-radius:999px;background:#f8b48a;color:#101318">颜色 B</span>',
+      '<span style="padding:4px 10px;border-radius:999px;background:#8ab4f8;color:#101318">颜色 A</span>', // 主题色白名单: 给模型看的第三方 HTML 示例内容，不是插件界面
+      '<span style="padding:4px 10px;border-radius:999px;background:#f8b48a;color:#101318">颜色 B</span>', // 主题色白名单: 给模型看的第三方 HTML 示例内容，不是插件界面
       '</div>',
       '<img src="https://picsum.photos/300/120" alt="外网图片" style="width:100%;height:120px;object-fit:cover;border-radius:8px;margin-top:12px" />',
       '</div>',

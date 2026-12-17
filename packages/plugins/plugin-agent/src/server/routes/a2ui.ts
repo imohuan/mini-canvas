@@ -94,6 +94,7 @@ function generatePrompt(toolName: string, schema: unknown, instruction?: string)
     '- 控件的 name 必须等于 inputSchema 里的属性名，否则值回写不到宿主。',
     '- 标题 / 说明这类静态文字直接写普通 HTML 标签即可，但颜色一律用主题变量：',
     '  var(--ui-ink)（正文）、var(--ui-ink-dim)（次要）、var(--ui-line)（描边）、',
+    // 主题色白名单: 给模型的提示词正文，#fff / #333 是"不要这样写"的反例
     '  var(--ui-panel)（卡片底）、var(--ui-accent)（强调）。不要写死 #fff / #333 这类色值。',
     '- 需要自己画容器时，用 var(--ui-line) 描边 + var(--ui-panel) 底 + 12px 圆角，和宿主卡片同款。',
     '- 页面整体已跟随宿主明暗主题（<html class="dark">），不要自己判断明暗。',

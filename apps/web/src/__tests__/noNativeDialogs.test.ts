@@ -58,11 +58,29 @@ const PATTERNS: Array<{ name: string; re: RegExp }> = [
   { name: 'globalThis.confirm', re: /\bglobalThis\s*\.\s*confirm\s*\(/ },
   { name: 'globalThis.alert', re: /\bglobalThis\s*\.\s*alert\s*\(/ },
   { name: 'globalThis.prompt', re: /\bglobalThis\s*\.\s*prompt\s*\(/ },
-  // 裸调用：排除定义与对象方法（xxx.confirm( / function confirm( / deps.alert( 都要求前面不是标识符点）
-  { name: '裸 confirm()', re: /(^|[^\w.$])confirm\s*\(/m },
-  { name: '裸 alert()', re: /(^|[^\w.$])alert\s*\(/m },
-  { name: '裸 prompt()', re: /(^|[^\w.$])prompt\s*\(/m },
+  /**
+   * 裸调用：排除对象方法与**函数定义**。
+   *
+   * 为什么要在前面多排除 `function` / 方法名声明：
+   * `function confirm(): void {` 里 `confirm` 前面是「空格」，而空格匹配 `[^\w.$]` ——
+   * 于是**自定义一个叫 confirm 的函数**也会被当成原生弹窗调用（2026-12-17 误报：
+   * A2UIConfirmation.vue 的 `function confirm()` 是它自己的审批确认函数，不碰 window）。
+   * 真正要拦的是「直接调全局 confirm()」，定义处不算调用。
+   */
+  { name: '裸 confirm()', re: /(^|[^\w.$])confirm\s*\(/m, notDefinition: true },
+  { name: '裸 alert()', re: /(^|[^\w.$])alert\s*\(/m, notDefinition: true },
+  { name: '裸 prompt()', re: /(^|[^\w.$])prompt\s*\(/m, notDefinition: true },
 ]
+
+/** 命中处是不是「函数定义 / 声明」而不是调用：`function confirm(`、`const confirm = (`、方法简写 `confirm() {` */
+const DEFINITION_RE = /(?:function\s+|const\s+|let\s+|var\s+|async\s+function\s+|async\s+)\s*$/
+/** 命中处紧跟着的下一个非空字符是 `{` = 方法简写定义（`confirm() {`），不是调用 */
+function isDefinition(code: string, matchIndex: number, matchLength: number): boolean {
+  const before = code.slice(Math.max(0, matchIndex - 30), matchIndex)
+  if (DEFINITION_RE.test(before)) return true
+  const after = code.slice(matchIndex + matchLength, matchIndex + matchLength + 12)
+  return /^\s*:\s*[\w<>\[\]|&, ]*\s*\{/.test(after) || /^\s*\)\s*:\s*[\w<>\[\]|&, ]*\s*\{/.test(after)
+}
 
 describe('全仓禁止浏览器原生弹窗', () => {
   const files = codeRoots.flatMap((root) => walk(root))
@@ -91,7 +109,11 @@ describe('全仓禁止浏览器原生弹窗', () => {
       if (EXCEPTIONS.has(rel)) continue
       const code = stripComments(readFileSync(file, 'utf-8'))
       for (const { name, re } of PATTERNS.slice(6)) {
-        if (re.test(code)) hits.push(rel + ' → ' + name)
+        const m = re.exec(code)
+        if (!m) continue
+        // 定义处不算调用（自定义同名函数不是原生弹窗）
+        if (isDefinition(code, m.index + (m[1]?.length ?? 0), m[0].length - (m[1]?.length ?? 0))) continue
+        hits.push(rel + ' → ' + name)
       }
     }
     expect(hits).toEqual([])
