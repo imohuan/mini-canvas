@@ -33,7 +33,7 @@ describe('路由由插件系统接管（卸载即失效）', () => {
     // 兜底是 ui 的 SPA（本测试无 ui dist → 给人话 HTML），关键断言是「不再是 JSON 清单」
     const text = await after.text()
     expect(text).not.toContain('"actions"')
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('卸载 health 插件后 /health 不再返回它的 JSON（被 ui 兜底接住）', async () => {
@@ -47,7 +47,7 @@ describe('路由由插件系统接管（卸载即失效）', () => {
     // 返回 200 的 HTML —— 这是既有的、正确的行为（无 ui dist 时给人话提示页）。
     // 真正的断言是「不再是 health 的 JSON」。
     expect(after.headers.get('content-type') ?? '').not.toContain('application/json')
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('卸载一个插件不影响别组路由（作用域隔离）', async () => {
@@ -55,6 +55,6 @@ describe('路由由插件系统接管（卸载即失效）', () => {
     srv.ctx.uninstallPlugin('health')
     const r = await srv.app.fetch(new Request('http://x/api/actions'))
     expect(r.headers.get('content-type') ?? '').toContain('json')
-    srv.stop()
+    await srv.shutdown()
   })
 })

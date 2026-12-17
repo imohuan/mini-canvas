@@ -30,7 +30,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await rmTempDir(dir)
 })
 

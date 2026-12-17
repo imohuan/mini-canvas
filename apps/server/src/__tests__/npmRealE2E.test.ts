@@ -29,7 +29,7 @@ describe('NPM 路由 · 真 registry（只读）', () => {
     for (const r of body.results) {
       expect(r.pkg.startsWith('@plume-canvas/') || r.pkg.startsWith('plume-canvas-')).toBe(true)
     }
-    srv.stop()
+    await srv.shutdown()
   /**
    * 这个用例打的是**真实 npm registry**：候选池要发 4 路搜索（2 前缀 + 维护者 + 关键词），
    * 再对每个匹配到的包并发查 packument。实测单次端到端 8~19 秒，取决于外网快慢与机器负载
@@ -48,6 +48,6 @@ describe('NPM 路由 · 真 registry（只读）', () => {
       body: JSON.stringify({ package: '@plume-canvas/plugin-not-exist-xyz', confirm: true }),
     }))
     expect(res.status).toBe(404)
-    srv.stop()
+    await srv.shutdown()
   }, 30_000)
 })

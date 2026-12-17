@@ -42,6 +42,6 @@ describe('Agent 中间件接在真实对话路由上（E2E）', () => {
     const body = await res.text()
     expect(body).toContain('被插件拦下了')
     expect(body).toContain('done')
-    srv.stop()
+    await srv.shutdown()
   })
 })

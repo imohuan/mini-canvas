@@ -5,6 +5,7 @@ import path from 'node:path'
 import { AgentSessionStore } from '@plume-canvas/plugin-agent/server/agent/sessionStore.js'
 import { branchStore } from '@plume-canvas/plugin-agent/server/agent/branchStore.js'
 import { createCloudServer, type CloudServer } from '../server'
+import { rmTempDir } from './helpers/rmTempDir'
 
 let dir: string
 let srv: CloudServer
@@ -15,8 +16,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
-  await fs.rm(dir, { recursive: true, force: true })
+  await srv.shutdown()
+  await rmTempDir(dir)
 })
 
 async function call(method: string, url: string, body?: unknown) {

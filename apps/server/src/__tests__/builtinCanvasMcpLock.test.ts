@@ -9,6 +9,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server'
+import { rmTempDir } from './helpers/rmTempDir'
 
 let dir: string
 let srv: CloudServer
@@ -19,8 +20,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
-  await fs.rm(dir, { recursive: true, force: true })
+  await srv.shutdown()
+  await rmTempDir(dir)
 })
 
 async function call(method: string, url: string, body?: unknown) {
@@ -109,7 +110,7 @@ describe('自带画布 MCP：地址用真实监听端口', () => {
       expect(url).toBe(`http://127.0.0.1:${info.port}/mcp`)
       expect(url).not.toContain(':0/mcp')
     } finally {
-      srv2.stop()
+      await srv2.shutdown()
       await fs.rm(dir2, { recursive: true, force: true })
     }
   })

@@ -668,11 +668,23 @@ async function runServe(opts: CliOptions): Promise<void> {
 
   if (opts.open) openBrowser(info.url)
 
-  // Ctrl+C / 结束信号：优雅关掉监听再退出（避免端口半开占着）
+  /**
+   * Ctrl+C / 结束信号：等后台落定再退出。
+   *
+   * 必须 `await srv.shutdown()`：`stop()` 只是把该关的发出去就返回，
+   * 进程马上退的话，在跑的任务与 Agent 的最后一次写盘会被掐掉。
+   */
+  let shuttingDown = false
   const shutdown = (): void => {
-    srv.stop()
-    clearServerState(opts.dir, statePid)
-    process.exit(0)
+    if (shuttingDown) return
+    shuttingDown = true
+    void srv
+      .shutdown()
+      .catch((err) => console.warn('[cloud-server] 关停时出错（已忽略）：' + String(err)))
+      .finally(() => {
+        clearServerState(opts.dir, statePid)
+        process.exit(0)
+      })
   }
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)

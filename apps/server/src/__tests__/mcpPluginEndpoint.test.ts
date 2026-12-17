@@ -60,7 +60,7 @@ describe('插件 MCP 工具走到真实端点（E2E）', () => {
     })
     const names = await mcpToolNames(srv.app)
     expect(names).toContain('ext.ping')
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('插件工具与内置同名 → 跳过，不把 /mcp 打成 500', async () => {
@@ -76,6 +76,6 @@ describe('插件 MCP 工具走到真实端点（E2E）', () => {
     // 内置那个仍在（没被顶掉、也没让整条链炸）
     expect(names).toContain(builtin)
     expect(names.filter((n) => n === builtin)).toHaveLength(1)
-    srv.stop()
+    await srv.shutdown()
   })
 })

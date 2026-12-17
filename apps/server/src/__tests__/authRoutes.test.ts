@@ -118,8 +118,8 @@ describe('登录后能过真实服务的受保护写接口', () => {
     return srv
   }
 
-  afterEach(() => {
-    srv?.stop()
+  afterEach(async () => {
+    await srv?.shutdown()
     srv = undefined
   })
 

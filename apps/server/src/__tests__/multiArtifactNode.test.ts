@@ -19,7 +19,7 @@ let dir: string
 let srv: CloudServer
 
 afterEach(async () => {
-  srv?.stop()
+  await srv?.shutdown()
   if (dir) await fs.rm(dir, { recursive: true, force: true })
 })
 

@@ -55,7 +55,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   await fs.rm(pluginsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
 })

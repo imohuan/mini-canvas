@@ -22,7 +22,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await fs.rm(dir, { recursive: true, force: true })
 })
 

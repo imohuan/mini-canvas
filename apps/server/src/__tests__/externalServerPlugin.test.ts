@@ -39,7 +39,7 @@ describe('外挂后台插件（丢文件即生效）', () => {
     const res = await srv.app.fetch(new Request('http://x/api/hello'))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ from: 'external-plugin' })
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('外挂插件也能注册 Agent 中间件（并拦下对话）', async () => {
@@ -68,6 +68,6 @@ describe('外挂后台插件（丢文件即生效）', () => {
     )
     const body = await res.text()
     expect(body).toContain('外挂插件拦截')
-    srv.stop()
+    await srv.shutdown()
   })
 })

@@ -81,7 +81,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await new Promise<void>((r) => mcp.close(() => r()))
   await fs.rm(dir, { recursive: true, force: true })
 })

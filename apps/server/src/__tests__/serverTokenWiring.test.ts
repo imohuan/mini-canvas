@@ -19,7 +19,7 @@ let srv: CloudServer | undefined
 let uiDir = ''
 
 afterEach(async () => {
-  srv?.stop()
+  await srv?.shutdown()
   srv = undefined
   for (const d of [dir, uiDir]) if (d) await fs.rm(d, { recursive: true, force: true })
   dir = ''

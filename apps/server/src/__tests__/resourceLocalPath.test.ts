@@ -14,6 +14,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer } from '../server.js'
+import { rmTempDir } from './helpers/rmTempDir'
 
 const CANVAS = '59343957e74b4ce9'
 const NAME = 'c4d62955120799cc.png'
@@ -44,9 +45,9 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv?.stop()
+  await srv?.shutdown()
   srv = undefined
-  await fs.rm(dir, { recursive: true, force: true })
+  await rmTempDir(dir)
 })
 
 async function mcpCall(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {

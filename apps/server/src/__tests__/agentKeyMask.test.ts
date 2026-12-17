@@ -39,7 +39,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await new Promise<void>((r) => upstream.close(() => r()))
   await rmTempDir(dir)
 })

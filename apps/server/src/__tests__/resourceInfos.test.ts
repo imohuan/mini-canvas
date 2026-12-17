@@ -202,7 +202,7 @@ describe('MCP resource_list 工具：类型信息要真的送到调用方手里'
       expect(byName.get(oggSaved.hashName)?.kind).toBe('audio')
       expect(byName.get(oggSaved.hashName)?.mime).toBe('audio/ogg')
     } finally {
-      srv?.stop()
+      await srv?.shutdown()
       await fs.rm(dir2, { recursive: true, force: true })
     }
   })

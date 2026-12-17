@@ -56,6 +56,6 @@ describe('plugin-catalog 自带 id 解析', () => {
       expect(ids.has(bare)).toBe(false)
     }
     expect(body.builtinInstallIds).toContain("plume-canvas__plugin-clipboard")
-    srv.stop()
+    await srv.shutdown()
   })
 })

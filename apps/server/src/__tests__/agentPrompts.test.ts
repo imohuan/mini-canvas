@@ -23,7 +23,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await rmTempDir(dir)
 })
 
@@ -157,7 +157,7 @@ describe('内置画布 MCP', () => {
       const body = (await cfg.json()) as { mcpServers: Array<{ name: string }> }
       expect(body.mcpServers.map((m) => m.name)).not.toContain('canvas')
     } finally {
-      srv2.stop()
+      await srv2.shutdown()
       await fs.rm(dir2, { recursive: true, force: true })
     }
   })

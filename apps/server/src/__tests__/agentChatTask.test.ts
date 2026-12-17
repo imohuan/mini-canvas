@@ -27,7 +27,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   // 终态帧落下时后台可能还有一拍 SSE / 写盘在路上；直接 rm 会撞 ENOTEMPTY。
   await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
 })

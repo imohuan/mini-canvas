@@ -112,6 +112,24 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   const dataDir = path.resolve(opts.dir ?? DEFAULT_DATA_DIR)
   /** 更新检查定时器（updates 路由块赋值；stop() 里清，防反复 create/stop 积累句柄） */
   let updateTimer: ReturnType<typeof setInterval> | undefined
+  /**
+   * 启动期「发出去就不管」的写入（目标 hook、场景素材、技能库种子…）。
+   *
+   * 为什么必须登记：这些写盘原先是纯 `void`，服务一停它们还在路上 ——
+   * 测试紧接着删数据目录就随机 `ENOTEMPTY`，真实关停则可能写一半。
+   * 这里只做登记（不 await，不拖慢启动），停机时由 `shutdown()` 统一等齐。
+   */
+  const pendingWrites = new Set<Promise<unknown>>()
+  /** 登记一次在途写入（已结算的自动出队） */
+  const trackWrite = (p: Promise<unknown> | undefined): void => {
+    if (!p) return
+    const tracked = Promise.resolve(p).then(
+      () => undefined,
+      () => undefined,
+    )
+    pendingWrites.add(tracked)
+    void tracked.finally(() => pendingWrites.delete(tracked))
+  }
   const uiDist = await resolveUiDist(opts.uiDist, dataDir)
   /**
    * 插件**不复制**（用户口径 2026-11-12）：两层目录，全局优先、随包兜底，
@@ -255,7 +273,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
      * 用户可能是老数据（hook 早就在），这一步幂等；也可能是新机器 / 刚换默认配置，
      * 这一步保证「默认那套」开箱能用目标模式。失败只记一笔，不拦启动。
      */
-    void (async () => {
+    trackWrite((async () => {
       try {
         const { ensureGoalInstalled } = await import('@plume-canvas/plugin-agent/server/agent/goal.js')
         const { AGENT_PROJECT_ID, agentRoot } = await import('@plume-canvas/plugin-agent/server/agent/agentPaths.js')
@@ -263,7 +281,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       } catch (err) {
         console.warn('[agent] 启动时安装目标 hook 失败：' + String(err))
       }
-    })()
+    })())
   }
 
   // ==================== 平台提供方（后台的「投递箱」）====================
@@ -563,9 +581,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    * 前端一条 SSE 不过滤类型，所以照样收得到。
    */
   history.onChange(() => {
-    void kvStore.set('config', 'history-rev', Date.now()).catch(() => {
+    trackWrite(kvStore.set('config', 'history-rev', Date.now()).catch(() => {
       /* 只是提醒信号，写失败不影响归档本身 */
-    })
+    }))
   })
 
   // ==================== 插件宿主（后台插件系统）====================
@@ -878,9 +896,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    // 素材落在 <数据根>/agent 下 —— Agent 关闭时不许碰这个目录（见 agentDisabled 测试），
    // 所以只在 agentEnabled 时才准备；关闭时素材在首次请求 test 模型时再补。
    if (agentEnabled) {
-     void ensureScenarioAssets(dataDir).catch((err) =>
+      trackWrite(ensureScenarioAssets(dataDir).catch((err) =>
        console.warn('[agent] test 场景素材准备失败：' + String(err)),
-     )
+      ))
    }
 
   /** 插件加载日志（用户口径 2026-11-24）：后台插件加载/登记失败在此记录，
@@ -940,9 +958,19 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     // 30 分钟定时检查（设计口径：启动时一次 + 每半小时一次）。失败只 warn，定时器不中断。
     // 启动立即算一次（首次请求就有报告）；定时器句柄提到外层，stop() 里 clearInterval。
     const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000
-    void refreshReport().catch((err) => console.warn('[updates] 启动检查失败：' + (err instanceof Error ? err.message : String(err))))
+    // 启动那一次要登记：它会往数据根写 update-report.json，停机时必须等它落定
+    // （2026-12-18 探针实测：残留文件正是它 —— 停完立刻删目录就 ENOTEMPTY）
+    const refreshQuietly = (label: string): void => {
+      trackWrite(
+        refreshReport().catch((err: unknown) => {
+          console.warn('[updates] ' + label + '失败：' + String(err))
+        }),
+      )
+    }
+    refreshQuietly('启动检查')
     updateTimer = setInterval(() => {
-      void refreshReport().catch((err) => console.warn('[updates] 定时检查失败：' + (err instanceof Error ? err.message : String(err))))
+      // 定时那一次同样登记：停机时它可能正写 update-report.json 写一半
+      refreshQuietly('定时检查')
     }, UPDATE_CHECK_INTERVAL_MS)
     updateTimer.unref()  // 不阻止进程退出
     const readReport = async (): Promise<unknown> => {
@@ -1554,7 +1582,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     // 内置种子也能按「第一次」口径落盘（用户删掉后不会每次回来）。
     const skills = tryAgentServices()?.skills
     if (skills) {
-      void skills.bootstrap().catch((err) => console.warn('[skills] 启动失败（不影响服务）', err))
+      trackWrite(skills.bootstrap().catch((err) => console.warn('[skills] 启动失败（不影响服务）', err)))
     }
     if (agentServicesRef) {
       // 设置页要列「后台自动附加了哪些内容」——把注册场的读口子交给 config
@@ -1762,6 +1790,26 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     dir: providersDir,
   })
 
+  /** 停机并**等后台全部落定**（`stop()` 与 `shutdown()` 共用这一份实现） */
+  async function shutdown(): Promise<void> {
+    watcher?.stop()
+    if (updateTimer) clearInterval(updateTimer)
+    await debugOrigin.stop().catch(() => undefined)
+    // 回收插件作用域：jobs 的定时器、store 的命名空间清理都在插件的 ctx.effect 里，
+    // 不调它永不 dispose（审查发现的泄漏）。
+    // 必须用 shutdown()（= ctx.stopAsync()）：ctx.stop() 对每个 fiber 是 `void dispose()`，
+    // 异步 disposer（store 落盘 / 命名空间清理）被丢在后台 —— 停完立刻删目录就是随机 ENOTEMPTY。
+    await host.shutdown().catch(() => undefined)
+    server?.close()
+    server = undefined
+    // 在跑的任务要先退干净：它们可能正卡在一次写盘中间
+    await tasks.dispose().catch(() => undefined)
+    // Agent 的配置写盘是「读整份 → 改 → 写回」，Windows 上中间有一小段换名
+    await Promise.resolve(agentServicesRef?.dispose()).catch(() => undefined)
+    // 最后等启动期那些 fire-and-forget 的写入落定（它们在停机之后才收尾）
+    if (pendingWrites.size > 0) await Promise.allSettled([...pendingWrites])
+  }
+
   return {
     app,
     ctx: host.ctx,
@@ -1844,9 +1892,9 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
           // 端口传 0 时真实端口由系统分配，以 info.port 为准。
           // 写配置失败也照样 resolve：地址纠正不成功不该让整个服务「启动不起来」
           // （上面两条各自已吞错，这里再兜一层防意外 reject 把 start() 永远挂住）。
-          void settleAgentAddresses()
+          trackWrite(settleAgentAddresses()
             .catch((err) => console.warn('[agent] 启动时写地址失败：' + String(err)))
-            .then(() => resolve({ port: info.port, url: `http://${hostname}:${info.port}` }))
+            .then(() => resolve({ port: info.port, url: `http://${hostname}:${info.port}` })))
         })
         // 端口被占用/无权限：把错误交给调用方（CLI 可换端口重试），而不是静默挂着
         s.on('error', (err: NodeJS.ErrnoException) => {
@@ -1856,17 +1904,14 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         server = s
       })
     },
+    /**
+     * 同步停机：把该关的都发出去就返回，**不等**后台落盘。
+     * 契约保持同步（`stop(): void`），既有调用点不用动。
+     * 停完要立刻删数据目录 / 立刻重启的，必须用 `shutdown()`。
+     */
     stop() {
-      watcher?.stop()
-      if (updateTimer) clearInterval(updateTimer)
-      void debugOrigin.stop().catch(() => undefined)
-      agentServicesRef?.dispose()
-      void tasks.dispose()
-      // 回收插件作用域：jobs 的定时器、store 的命名空间清理都在插件的 ctx.effect 里，
-      // 不调它永不 dispose（审查发现的泄漏）。
-      host.stop()
-      server?.close()
-      server = undefined
+      void shutdown()
     },
+    shutdown,
   }
 }

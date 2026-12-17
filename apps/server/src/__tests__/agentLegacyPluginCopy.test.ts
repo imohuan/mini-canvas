@@ -26,7 +26,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'plume-agent-legacy-'))
 })
 afterEach(async () => {
-  srv?.stop()
+  await srv?.shutdown()
   srv = undefined
   await fs.rm(dir, { recursive: true, force: true })
 })

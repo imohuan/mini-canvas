@@ -218,7 +218,7 @@ describe('plugin-presence 开关判定（无环境变量）', () => {
       expect(body.ok).toBe(true)
       expect(body.plugins).toEqual([])
     } finally {
-      srv.stop()
+      await srv.shutdown()
       await import('node:fs').then((m) => m.rmSync(dir, { recursive: true, force: true }))
     }
   })

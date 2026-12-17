@@ -20,7 +20,7 @@ let dir: string
 let srv: CloudServer
 
 afterEach(async () => {
-  srv?.stop()
+  await srv?.shutdown()
   if (dir) await rmTempDir(dir)
 })
 

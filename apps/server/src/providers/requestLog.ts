@@ -257,11 +257,16 @@ function isStreamingResponse(res: Response): boolean {
 }
 
 /**
- * 流式响应：把**克隆体**放到后台慢慢读来记日志，主响应立刻交给调用方。
+ * 流式响应的记录上限。
  *
- * 增量读、到上限就掐（`reader.cancel()`），不把整条流攒进内存；
- * 读到哪记到哪 —— 流中途断了也留得下已到的部分。
+ * 流式响应不能等读完（那就把它憋住了），所以记录改成「边读边攒，够数就掐」。
+ * 两条上限都只是**记录**的上限，不影响调用方拿到的流：
+ *   - 总时限：别让一条永不结束的流把读记录的协程挂死；
+ *   - 字符数：别把一条超长流整个攒进内存（`shrinkBody` 也会截断，但先攒后截已经晚了）。
  */
+const STREAM_RECORD_TIMEOUT_MS = 60_000
+const STREAM_RECORD_MAX_CHARS = 1024 * 1024
+
 async function recordStreamBody(res: Response, call: ProviderCall, limit: number): Promise<void> {
   const body = res.body
   if (!body) return
@@ -269,12 +274,18 @@ async function recordStreamBody(res: Response, call: ProviderCall, limit: number
   const decoder = new TextDecoder()
   let text = ''
   let overflow = false
+  let expired = false
+  const cap = Math.min(limit, STREAM_RECORD_MAX_CHARS)
+  const deadline = setTimeout(() => {
+    expired = true
+    void reader.cancel().catch(() => undefined)
+  }, STREAM_RECORD_TIMEOUT_MS)
   try {
     for (;;) {
       const step = await reader.read()
       if (step.done) break
       text += decoder.decode(step.value, { stream: true })
-      if (text.length > limit) {
+      if (text.length > cap) {
         overflow = true
         await reader.cancel().catch(() => undefined)
         break
@@ -282,10 +293,12 @@ async function recordStreamBody(res: Response, call: ProviderCall, limit: number
     }
   } catch {
     /* 流断了（上游断流 / 取消）：记到哪算哪 */
+  } finally {
+    clearTimeout(deadline)
   }
   const shrunk = shrinkBody(text, limit)
   call.responseBody = shrunk.body
-  if (overflow || shrunk.truncated) call.responseTruncated = true
+  if (overflow || expired || shrunk.truncated) call.responseTruncated = true
 }
 
 async function writeScope(scope: Scope): Promise<void> {
@@ -314,6 +327,8 @@ export interface ProviderCallLog {
   newRecord(input: Omit<ProviderCallRecord, 'startedAt' | 'calls'>): ProviderCallRecord
   append(record: ProviderCallRecord, call: ProviderCall): Promise<void>
   finish(record: ProviderCallRecord, status: 'done' | 'error', error?: string): Promise<void>
+  /** 把 fn 放进这条任务的记录上下文（provider 里的 fetch 全部记到它下面） */
+  run<T>(record: ProviderCallRecord, fn: () => Promise<T>): Promise<T>
   list(limit?: number): Promise<ProviderCallSummary[]>
   read(jobId: string): Promise<ProviderCallRecord | undefined>
 }
@@ -359,6 +374,9 @@ export function createProviderCallLog(dir: string): ProviderCallLog {
       const record: ProviderCallRecord = { ...input, startedAt: new Date().toISOString(), calls: [] }
       scopeOf(record)
       return record
+    },
+    run(record, fn) {
+      return storage.run(scopeOf(record), fn)
     },
     async append(record, call) {
       if (record.calls.length >= MAX_CALLS) return
@@ -445,8 +463,7 @@ export function runWithProviderCalls<T>(
   record: ProviderCallRecord,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const scope: Scope = { record, dir: log.dir, tail: Promise.resolve(), dirty: false }
-  return storage.run(scope, fn)
+  return log.run(record, fn)
 }
 
 /**

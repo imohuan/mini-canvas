@@ -41,6 +41,15 @@ export interface ServerFramework {
   start(afterRoutes?: () => void): Promise<void>
   /** 停：回收插件作用域（jobs 定时器 / store 命名空间等随 ctx.stop 一起清） */
   stop(): void
+  /**
+   * 停并**等插件的异步 disposer 结算完**。
+   *
+   * 为什么需要（2026-12-18 实测）：`ctx.stop()` 对每个 fiber 是 `void fiber.dispose()` ——
+   * 同步 disposer 立刻跑掉，**异步** disposer（store 落盘、命名空间清理）被丢在后台不管。
+   * 停完马上删数据目录 / 马上重启时，那些写入还在路上：测试里是随机 `ENOTEMPTY`，
+   * 真实关停则是最后一次写入丢失。
+   */
+  shutdown(): Promise<void>
   /** 是否已启动 */
   readonly started: boolean
 }
@@ -163,6 +172,11 @@ export function createServerFramework(opts: ServerFrameworkOptions = {}): Server
       // 回收插件作用域：jobs 的定时器、store 的命名空间清理等都在插件的 ctx.effect 里，
       // 不调 ctx.stop() 它们永远不会 dispose（审查发现的泄漏）。
       ctx.stop()
+      started = false
+    },
+    /** 停并等插件的异步 disposer 结算完（见接口说明） */
+    async shutdown(): Promise<void> {
+      await ctx.stopAsync()
       started = false
     },
   }

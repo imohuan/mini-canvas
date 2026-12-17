@@ -288,7 +288,7 @@ describe('前后端成对插件（Task 7）', () => {
     // 旧行为需要一个空 url 的占位段，新链路里前端只按真实 server.url 装载，占位反而会引发下载 404。
     expect(body.plugins.find((p) => p.id === 'plugin-builtin-with-be')?.server).toBeUndefined()
     expect(body.plugins.find((p) => p.id === 'plugin-builtin-fe-only')?.server, '纯前端自带件没有 server').toBeUndefined()
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('包里有 dist/server.js → 清单项带 server.url 与 permissions', async () => {
@@ -312,7 +312,7 @@ describe('前后端成对插件（Task 7）', () => {
     const pair = body.plugins.find((p) => p.id === 'plugin-pair')!
     expect(pair.server?.url).toBe('/plugins/plugin-pair/dist/server.js')
     expect(pair.server?.permissions).toEqual(['net', 'store'])
-    srv.stop()
+    await srv.shutdown()
   })
 
   /*
@@ -342,7 +342,7 @@ describe('前后端成对插件（Task 7）', () => {
       expect(res.status).toBe(200)
       expect(await res.text()).not.toContain('Old=1')
     } finally {
-      srv.stop()
+      await srv.shutdown()
       await fs.rm(pluginsDir, { recursive: true, force: true })
     }
   })
@@ -359,7 +359,7 @@ describe('前后端成对插件（Task 7）', () => {
     const res = await srv.app.fetch(new Request('http://x/plugin-catalog.json'))
     const body = (await res.json()) as { plugins: Array<{ id: string; server?: unknown }> }
     expect(body.plugins.find((p) => p.id === 'plugin-fe-only')?.server).toBeUndefined()
-    srv.stop()
+    await srv.shutdown()
   })
 })
 
@@ -466,7 +466,7 @@ describe('插件资源投放：不只发 js', () => {
     const demo = body.plugins.filter((p) => p.name === 'demo')
     expect(demo, '同一插件只应列一份').toHaveLength(1)
     expect(demo[0].id, '保留已装副本（卸载只删它，不动源码）').toBe('plume-canvas__plugin-demo')
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('副本 id 不含 scope__（普通包名 @plume-canvas/plugin-demo）时，去重仍靠 npmInstalled 生效', async () => {
@@ -492,7 +492,7 @@ describe('插件资源投放：不只发 js', () => {
     const demo = body.plugins.filter((p) => p.name === 'demo')
     expect(demo, '同插件的两个目录只应列一份').toHaveLength(1)
     expect(demo[0].id, '保留带 npmInstalled 标记的副本（不是排在前面那份源码）').toBe('zzz-npm-copy-demo')
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('源码包与 NPM 副本同名时去重，优先保留带 npmInstalled 标记的副本', async () => {
@@ -526,6 +526,6 @@ describe('插件资源投放：不只发 js', () => {
     }
     // 新语义：installable 不再决定是否收录；两份都在清单里，按运行时名去重后只留副本。
     expect(body.plugins.map((p) => p.id)).toEqual(['plume-canvas__plugin-demo'])
-    srv.stop()
+    await srv.shutdown()
   })
 })

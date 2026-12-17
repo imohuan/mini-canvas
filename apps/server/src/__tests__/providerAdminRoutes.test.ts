@@ -34,7 +34,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
 })
 
@@ -125,7 +125,7 @@ describe('平台管理接口', () => {
     expect((await rows()).map((r) => r.id)).not.toContain('p-test')
 
     // 重启（重新读同一份配置）也不该把幽灵行捞回来
-    srv.stop()
+    await srv.shutdown()
     srv = await createCloudServer({ port: 0, dir, watchProviders: false })
     expect((await rows()).map((r) => r.id)).not.toContain('p-test')
   })

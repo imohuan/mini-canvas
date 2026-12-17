@@ -28,7 +28,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  srv.stop()
+  await srv.shutdown()
   await rmTempDir(dir)
 })
 
@@ -123,7 +123,7 @@ describe('运行环境上下文进配置面', () => {
       const body = (await res.json()) as { context: { baseUrl: string } }
       expect(body.context.baseUrl).toBe('http://127.0.0.1:' + info.port)
     } finally {
-      srv2.stop()
+      await srv2.shutdown()
       await fs.rm(dir2, { recursive: true, force: true })
     }
   })

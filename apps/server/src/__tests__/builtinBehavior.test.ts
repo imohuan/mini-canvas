@@ -40,7 +40,7 @@ describe('内置插件 · 行为不变（Task 3）', () => {
     const res = await srv.app.fetch(new Request('http://x/health'))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true })
-    srv.stop()
+    await srv.shutdown()
   })
 
   // ---- 路由级冒烟断言（计划 Task 3 Step 6 要求：这几组原本没有 createCloudServer 级断言，
@@ -57,14 +57,14 @@ describe('内置插件 · 行为不变（Task 3）', () => {
     // 400 = 路由在、参数校验生效；404 或 HTML = 路由没被插件接住（那就是坏的）
     expect(res.status).toBe(400)
     expect(String((await res.json() as { error?: string }).error)).toContain('actionId')
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('jobs 组路由仍可达：GET /api/jobs/:id 未知任务 → 404 JSON（不是兜底 HTML）', async () => {
     const srv = await createCloudServer({ port: 0, dir, watchProviders: false })
     const res = await srv.app.fetch(new Request('http://x/api/jobs/nope'))
     expect(res.headers.get('content-type') ?? '').toContain('json')
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('history 组路由仍可达：GET /api/history 返回分页结构', async () => {
@@ -74,7 +74,7 @@ describe('内置插件 · 行为不变（Task 3）', () => {
     const body = (await res.json()) as { ok?: boolean; items?: unknown[] }
     expect(body.ok).toBe(true)
     expect(Array.isArray(body.items)).toBe(true)
-    srv.stop()
+    await srv.shutdown()
   })
 
   it('内置插件清单齐全（通用 15 + Agent 4，且都声明了 inject）', () => {

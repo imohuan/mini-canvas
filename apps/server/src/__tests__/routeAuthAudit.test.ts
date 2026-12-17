@@ -20,7 +20,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'plume-route-audit-'))
 })
 afterEach(async () => {
-  srv?.stop()
+  await srv?.shutdown()
   srv = undefined
   await fs.rm(dir, { recursive: true, force: true })
 })
@@ -133,7 +133,7 @@ describe('宿主直挂接口的鉴权（生产里 middleware 的默认分支）'
       }),
     )
     expect(test.status).not.toBe(403)
-    server.stop()
+    await server.shutdown()
   })
 })
 

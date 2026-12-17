@@ -20,7 +20,7 @@ const openStreams: Array<() => void> = []
 
 afterEach(async () => {
   for (const close of openStreams.splice(0)) close()
-  srv?.stop()
+  await srv?.shutdown()
   if (dir) await rmTempDir(dir)
 })
 
