@@ -888,7 +888,23 @@ export function useEditor(
   watch(
     () => unref(props.editable),
     (next) => {
-      if (view) view.editable = next !== false
+      if (!view) return
+      const want = next !== false
+      /**
+       * 只给 `view.editable` 赋值**不够**：`contenteditable` 是 ProseMirror 在
+       * 重算文档装饰时（computeDocDeco）才写回 DOM 属性的，单独改这个布尔位，
+       * DOM 上的 `contenteditable` 仍是旧值 —— 用户看到的就是「任务跑完了，
+       * 输入框还是打不了字」（2026-12-18 实测：底栏 AI 改写结束后一直只读）。
+       *
+       * 而且**不能**因为「view.editable 已经是想要的值」就提前返回：
+       * ProseMirror 每次状态更新都会重算 `this.editable`，可 DOM 属性只在
+       * 文档真的重绘时才同步 —— 两者会不同步，此时正是「布尔位对了、DOM 没跟上」。
+       *
+       * 所以这里无条件把 DOM 属性同步成想要的值（这是唯一可靠的那一步）。
+       */
+      view.editable = want
+      view.setProps({ editable: () => want })
+      if (view.dom.contentEditable !== String(want)) view.dom.contentEditable = String(want)
     },
   );
   watch(
@@ -1165,7 +1181,11 @@ export function useEditor(
      * 与 props.editable 双通道：prop 管声明式场景，这个方法管命令式场景；内部同一个布尔位。
      */
     setEditable(next: boolean) {
-      if (view) view.editable = next
+      if (view) {
+        view.editable = next
+        // 与 prop 那条路同一个坑：只改布尔位不会同步 DOM 上的 contenteditable
+        if (view.dom.contentEditable !== String(next)) view.dom.contentEditable = String(next)
+      }
       if (props.editable && 'value' in props.editable) {
         (props.editable as { value: boolean }).value = next
       }
