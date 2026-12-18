@@ -91,6 +91,23 @@ export function isChipCaretNoise(
   return selection.empty && selection.from === pending.from
 }
 
+/**
+ * 这份富文本快照是否就是新文本对应的那一份。
+ *
+ * 外部文字更新（AI 流式写节点）时，编辑器每渲染一拍都会回传一份新快照；
+ * 下一拍到达前，本地仍留着上一拍快照。若只判断“有快照”就优先按它恢复，
+ * 旧快照会把刚到来的新文字盖回去 —— 页面卡在旧片段，最后再把旧片段写回节点。
+ * 只有快照的纯文本确实等于新 modelValue 时才恢复，否则按新文字重建。
+ */
+export function promptDocMatchesPlainText(docJson: unknown, plainText: string): boolean {
+  if (!docJson || typeof docJson !== "object") return false;
+  try {
+    return plainTextOf(mySchema.nodeFromJSON(docJson)) === plainText;
+  } catch {
+    return false;
+  }
+}
+
 export function useEditor(
   editorRef: Ref<HTMLElement | null>,
   props: {
@@ -850,8 +867,9 @@ export function useEditor(
       // 正常编辑流程：文本匹配则跳过
       if (getPlainText() === newModelValue) return
 
-      // 文本不匹配（外部变更），优先用 JSON 完整恢复
-      if (newPromptDoc) {
+      // 文本不匹配（外部变更）：只有快照文字确实与新文本一致才按 JSON 恢复。
+      // 旧快照不能用（否则 AI 逐字更新会被上一拍文本顶回去）。
+      if (newPromptDoc && promptDocMatchesPlainText(newPromptDoc, newModelValue ?? "")) {
         deserializeDoc(newPromptDoc)
         return
       }

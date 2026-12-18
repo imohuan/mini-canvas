@@ -246,6 +246,165 @@ describe('正在编辑的字段：延迟落地、其他变化照常', () => {
     expect(sync.status().deferred).toBe(false)
     sync.stop()
   })
+
+  it('后台任务正在流式写入时，焦点仍在节点里也不能拦住数据更新', async () => {
+    const runningNode: MergeNode = {
+      id: 'task-node',
+      type: 'text',
+      position: { x: 0, y: 0 },
+      data: {
+        barPrompt: 'original',
+        runState: { status: 'running', taskId: 'job-1', actionId: 'agent:rewrite' },
+      },
+    }
+    const server = fakeServer(1, { nodes: [runningNode], edges: [] })
+    const graph = localGraph([runningNode])
+    ;(graph.handlers as { editingFields?: (id: string) => ReadonlySet<string> }).editingFields = () =>
+      new Set(['data'])
+    const { sync } = makeSync(server, graph, true)
+    await sync.refreshBase()
+    sync.start()
+    await new Promise((r) => setTimeout(r, 30))
+
+    server.advance({
+      nodes: [
+        {
+          ...runningNode,
+          data: {
+            ...runningNode.data,
+            barPrompt: '第一段',
+          },
+        },
+      ],
+      edges: [],
+    })
+    await sync.check()
+    const deadline = Date.now() + 500
+    while (Date.now() < deadline && graph.nodes[0]?.data.barPrompt !== '第一段') {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+
+    expect(graph.nodes[0]?.data.barPrompt).toBe('第一段')
+    sync.stop()
+  })
+
+  it('轮询先把本地状态收回 done 后，稍后到达的最终译文仍要落地', async () => {
+    const runningNode: MergeNode = {
+      id: 'task-node',
+      type: 'text',
+      position: { x: 0, y: 0 },
+      data: {
+        barPrompt: 'original',
+        runState: { status: 'running', taskId: 'job-1', actionId: 'agent:rewrite' },
+      },
+    }
+    const server = fakeServer(1, { nodes: [runningNode], edges: [] })
+    const localDone: MergeNode = {
+      ...runningNode,
+      data: {
+        ...runningNode.data,
+        runState: { status: 'done', taskId: 'job-1', actionId: 'agent:rewrite' },
+      },
+    }
+    const graph = localGraph([localDone])
+    ;(graph.handlers as { editingFields?: (id: string) => ReadonlySet<string> }).editingFields = () =>
+      new Set(['data'])
+    const { sync } = makeSync(server, graph, true)
+    await sync.refreshBase()
+    sync.start()
+    await new Promise((r) => setTimeout(r, 30))
+
+    server.advance({
+      nodes: [
+        {
+          ...runningNode,
+          data: {
+            ...runningNode.data,
+            barPrompt: '最终译文',
+            runState: { status: 'done', taskId: 'job-1', actionId: 'agent:rewrite' },
+          },
+        },
+      ],
+      edges: [],
+    })
+    await sync.check()
+    const deadline = Date.now() + 500
+    while (Date.now() < deadline && graph.nodes[0]?.data.barPrompt !== '最终译文') {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+
+    expect(graph.nodes[0]?.data.barPrompt).toBe('最终译文')
+    sync.stop()
+  })
+
+  it('任务早已结束后，普通远端文本修改仍要服从编辑保护', async () => {
+    const serverNode: MergeNode = {
+      id: 'task-node',
+      type: 'text',
+      position: { x: 0, y: 0 },
+      data: {
+        barPrompt: '已保存',
+        runState: { status: 'done', taskId: 'job-old', actionId: 'agent:rewrite' },
+      },
+    }
+    const localNode: MergeNode = {
+      ...serverNode,
+      data: { ...serverNode.data, barPrompt: '本地正在输入' },
+    }
+    const server = fakeServer(1, { nodes: [serverNode], edges: [] })
+    const graph = localGraph([localNode])
+    ;(graph.handlers as { editingFields?: (id: string) => ReadonlySet<string> }).editingFields = () =>
+      new Set(['data'])
+    const { sync } = makeSync(server, graph, true)
+    await sync.refreshBase()
+    sync.start()
+    await new Promise((r) => setTimeout(r, 30))
+
+    server.advance({
+      nodes: [
+        {
+          ...serverNode,
+          data: { ...serverNode.data, barPrompt: '远端另一次修改' },
+        },
+      ],
+      edges: [],
+    })
+    await sync.check()
+    await new Promise((r) => setTimeout(r, 40))
+
+    expect(graph.nodes[0]?.data.barPrompt).toBe('本地正在输入')
+    expect(sync.status().deferred).toBe(true)
+    sync.stop()
+  })
+
+  it('被编辑保护延迟的节点，不把保存基准推进到尚未落地的远端版本', async () => {
+    const initial = node('a')
+    const server = fakeServer(1, { nodes: [initial], edges: [] })
+    const graph = localGraph([initial])
+    ;(graph.handlers as { editingFields?: (id: string) => ReadonlySet<string> }).editingFields = () =>
+      new Set(['position'])
+    const snapshots: CanvasGraphSnapshot[] = []
+    ;(graph.handlers as { noteServerSnapshot?: (snapshot: CanvasGraphSnapshot) => void }).noteServerSnapshot = (
+      snapshot,
+    ) => {
+      snapshots.push(snapshot)
+    }
+    const { sync } = makeSync(server, graph, true)
+    await sync.refreshBase()
+    sync.start()
+    await new Promise((r) => setTimeout(r, 30))
+
+    server.advance({
+      nodes: [{ ...initial, position: { x: 100, y: 100 } }],
+      edges: [],
+    })
+    await sync.check()
+    await new Promise((r) => setTimeout(r, 40))
+
+    const last = snapshots.at(-1)?.nodes.find((n) => n.id === 'a')
+    expect(last?.position).toEqual({ x: 0, y: 0 })
+    sync.stop()
+  })
 })
 
 describe('本地保存成功、合并基准还没推进的窗口', () => {

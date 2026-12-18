@@ -354,6 +354,22 @@ describe('batchEdges', () => {
     expect(r.deleted).toEqual(['1'])
     expect((await doc.read()).edges).toEqual([])
   })
+
+  it('update 的 dataUnset 能真正删除边数据里的字段', async () => {
+    await doc.batchNodes({ add: [{ type: 'text', id: 'a' }, { type: 'text', id: 'b' }] })
+    const added = await doc.batchEdges({
+      add: [{ source: 'a', target: 'b', data: { label: 'keep', temporary: 1 } }],
+    })
+    const id = added.added[0]
+
+    const r = await doc.batchEdges({
+      update: [{ id, data: { label: 'new' }, dataUnset: ['temporary'] }],
+    })
+
+    expect(r.ok).toBe(true)
+    const edge = (await doc.read()).edges.find((e) => e.id === id)
+    expect(edge?.data).toEqual({ label: 'new' })
+  })
 })
 
 

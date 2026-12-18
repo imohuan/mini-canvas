@@ -226,23 +226,26 @@ export function createRemoteSync(opts: RemoteSyncOptions): RemoteSync {
         )
         // 定时核对可能正好撞上用户拖拽/输入：只延迟被占用节点的对应字段，
         // 不禁用整张画布的同步（新增节点、其他节点变化仍然立即落地）。
-        const held = opts.graph.editingFields ? collectEditingFields(plan, opts.graph.editingFields) : new Set<string>()
+        const held = opts.graph.editingFields
+          ? collectEditingFields(plan, opts.graph.editingFields, mine, theirs, baseline)
+          : new Set<string>()
         if (held.size > 0) holdEditingFields(plan, held)
         if (!isPlanEmpty(plan)) opts.graph.applyPlan(plan)
         hasDeferredUpdates = held.size > 0
-        // 保存基准记录**后台真实拥有**的那一版（延迟的是“合并基准”，不是后台事实）。
-        // 两者若混用，用户正在拖拽的节点会被误标成“尚未提交”，下一次保存又把它本地的
-        // 位置当成新改动发上去 —— 这正是两份基准要分开维护的原因。
-        appliedSnapshot = theirs
+        // 保存适配器必须和合并基准保持同一口径：被延迟的节点仍是上一版，
+        // 不能提前告诉它“服务器这份已经落进本地了”。否则下一次本地保存会把
+        // 尚未同步的旧值当成本地修改发回去，把后台任务写好的内容覆盖掉。
+        const appliedBase = held.size > 0 ? snapshotWithHeldAtBaseline(theirs, held, baseline) : theirs
+        appliedSnapshot = appliedBase
         // 基准跟着**应用成功的那一版**走：正在编辑的节点还没落地，
         // 这一版不能记为已同步（否则下一轮 sameNode 会以为已经合过而不重试）。
         // 延迟节点不能从基准里删掉：删掉会让下一轮把它当成“云端新增”，
         // 已有本地节点时反而永远不更新。正确做法是保留**修改前**的那一版，
         // 下轮 sameNode(base, theirs) 仍判为“云端改了”，于是继续重试。
-        base = held.size > 0 ? snapshotWithHeldAtBaseline(theirs, held, baseline) : theirs
+        base = appliedBase
         // 合并完成后再把保存基准推到后台真实快照：放在 base 之后，保证调用顺序
         // 永远是“先算下一轮合并基准、再对齐提交基准”。
-        opts.graph.noteServerSnapshot?.(theirs)
+        opts.graph.noteServerSnapshot?.(appliedBase)
         /*
          * 版本只能在**应用成功之后**推进。
          *
@@ -439,10 +442,55 @@ function withSubmittedSnapshot(
 function collectEditingFields(
   plan: RemoteMergePlan,
   editingFields: (nodeId: string) => ReadonlySet<'position' | 'data' | 'size'>,
+  mine: CanvasGraphSnapshot,
+  theirs: CanvasGraphSnapshot,
+  baseline: CanvasGraphSnapshot,
 ): Set<string> {
   const held = new Set<string>()
+  const mineById = new Map(mine.nodes.map((node) => [node.id, node]))
+  const theirsById = new Map(theirs.nodes.map((node) => [node.id, node]))
+  const baselineById = new Map(baseline.nodes.map((node) => [node.id, node]))
   for (const node of plan.updateNodes) {
-    if (editingFields(node.id).size > 0) held.add(node.id)
+    const fields = new Set(editingFields(node.id))
+    const localRun = (mineById.get(node.id)?.data?.runState ?? {}) as { status?: unknown; taskId?: unknown }
+    const remoteRun = (theirsById.get(node.id)?.data?.runState ?? {}) as { status?: unknown; taskId?: unknown }
+    const baselineRun = (baselineById.get(node.id)?.data?.runState ?? {}) as {
+      status?: unknown
+      taskId?: unknown
+    }
+    const taskId =
+      typeof remoteRun.taskId === 'string'
+        ? remoteRun.taskId
+        : typeof localRun.taskId === 'string'
+          ? localRun.taskId
+          : undefined
+    const sameTaskLocal = Boolean(taskId) && localRun.taskId === taskId
+    const sameTaskRemote = Boolean(taskId) && remoteRun.taskId === taskId
+    const taskInFlight =
+      (sameTaskLocal && localRun.status === 'running') ||
+      (sameTaskRemote && remoteRun.status === 'running')
+    const remoteNode = theirsById.get(node.id)
+    const baselineNode = baselineById.get(node.id)
+    const remoteChangedTaskText =
+      Boolean(taskId) &&
+      ['barPrompt', 'text'].some(
+        (key) =>
+          JSON.stringify(remoteNode?.data?.[key] ?? null) !==
+          JSON.stringify(baselineNode?.data?.[key] ?? null),
+      )
+    const taskFinishedSinceBaseline =
+      Boolean(taskId) &&
+      remoteChangedTaskText &&
+      !taskInFlight &&
+      (baselineRun.taskId === taskId
+        ? baselineRun.status === 'running'
+        : sameTaskRemote && remoteRun.status === 'done')
+    const serverWriting = taskInFlight || taskFinishedSinceBaseline
+    // 后台任务（AI 改写 / 对话流）正在写这个节点：数据属于任务结果，
+    // 不能被“输入框有焦点”的保护整块拦下。其它字段的合并本来就按 key 进行，
+    // 用户未改的 key 会保留本地值。
+    if (serverWriting) fields.delete('data')
+    if (fields.size > 0) held.add(node.id)
   }
   return held
 }
@@ -450,6 +498,7 @@ function collectEditingFields(
 /** 把仍在编辑的节点从“已应用基准”里去掉，保留其他已合并节点的新版本 */
 function holdEditingFields(plan: RemoteMergePlan, held: ReadonlySet<string>): void {
   plan.updateNodes = plan.updateNodes.filter((node) => !held.has(node.id))
+  for (const id of held) delete plan.unsetDataKeys[id]
 }
 
 /** 把仍在编辑的节点回退到“上一轮基准里的版本”，保留其他节点的最新版 */

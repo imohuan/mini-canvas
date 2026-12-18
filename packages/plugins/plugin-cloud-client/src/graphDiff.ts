@@ -77,14 +77,72 @@ export function diffGraph(base: unknown, mine: unknown): GraphOps {
       // （对象缺 key = 服务端按「这次没提」处理）。用显式 dataUnset 补上 —— 服务端
       // batchNodes 的 update 分支已支持（与 MCP 同一条通道）。
       const unset = removedDataKeys(before, item)
-      const patched = unset.length > 0 ? { ...(entry as Record<string, unknown>), dataUnset: unset } : entry
-      ops.update.push(patched)
+      const patched = compactUpdate(before, entry, unset)
+      if (patched) ops.update.push(patched)
     }
   }
   for (const id of baseIdx.keys()) {
     if (!mineIdx.has(id)) ops.delete.push(id)
   }
   return ops
+}
+
+/**
+ * 更新只带真正改过的字段。
+ *
+ * 以前整条节点/连线原样回写：本地只拖了一下节点，也会把 data 里所有旧键
+ *（包括后台任务刚写好的提示词/正文）一起发回服务器。服务端 data 是浅合并，
+ * 这些“没改的旧值”会把并发写入的新值盖掉（用户实测：后台任务成功，节点还是旧内容）。
+ *
+ * data 拆成键级增量；data 里删掉的键仍进 dataUnset。其余字段只在变化时出现。
+ */
+function compactUpdate(
+  before: unknown,
+  item: unknown,
+  unset: string[],
+): unknown | null {
+  if (!item || typeof item !== 'object' || !before || typeof before !== 'object') {
+    return item
+  }
+  const beforeObj = before as Record<string, unknown>
+  const mineObj = item as Record<string, unknown>
+  const patch: Record<string, unknown> = {}
+  const id = mineObj.id
+  if (id !== undefined) patch.id = id
+
+  const keys = new Set([...Object.keys(beforeObj), ...Object.keys(mineObj)])
+  for (const key of keys) {
+    if (key === 'id' || key === 'data') continue
+    if (stable(beforeObj[key] ?? null) === stable(mineObj[key] ?? null)) continue
+    if (mineObj[key] !== undefined) patch[key] = mineObj[key]
+    else if (key === 'parentId') patch.parentId = null
+  }
+
+  if (stable(beforeObj.data ?? null) !== stable(mineObj.data ?? null)) {
+    const beforeData = beforeObj.data
+    const mineData = mineObj.data
+    if (
+      beforeData &&
+      typeof beforeData === 'object' &&
+      !Array.isArray(beforeData) &&
+      mineData &&
+      typeof mineData === 'object' &&
+      !Array.isArray(mineData)
+    ) {
+      const changed: Record<string, unknown> = {}
+      for (const [key, value] of Object.entries(mineData as Record<string, unknown>)) {
+        if (!(key in (beforeData as Record<string, unknown>))) changed[key] = value
+        else if (stable((beforeData as Record<string, unknown>)[key]) !== stable(value)) changed[key] = value
+      }
+      if (Object.keys(changed).length > 0) patch.data = changed
+    } else if (mineData !== undefined) {
+      patch.data = mineData
+    }
+  }
+  if (unset.length > 0) patch.dataUnset = unset
+  // 只有 id 代表没有任何服务端能表达的改动（例如本地删掉了未知字段）。
+  // 不能退回整包发送，否则会把未改的 data 一起带回去覆盖并发写入。
+  return Object.keys(patch).length > 1 ? patch : null
 }
 
 /**

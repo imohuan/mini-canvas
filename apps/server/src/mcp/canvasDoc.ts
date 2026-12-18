@@ -167,7 +167,16 @@ export interface EdgeBatchInput {
   upsert?: boolean
   /** 删除/更新不存在的东西 → 静默跳过而不是整批拒绝（同步口用；理由同 NodeBatchInput.lenient） */
   lenient?: boolean
-  update?: { id: string; source?: string; target?: string; sourceHandle?: string; targetHandle?: string; data?: Record<string, unknown> }[]
+  update?: {
+    id: string
+    source?: string
+    target?: string
+    sourceHandle?: string
+    targetHandle?: string
+    data?: Record<string, unknown>
+    /** 明确删除 data 的哪些 key（与节点增量同一语义：浅合并删不掉字段） */
+    dataUnset?: string[]
+  }[]
 }
 
 /** 深拷贝（快照隔离：读出去的数组被调用方改了也不能污染我们内部状态） */
@@ -781,6 +790,7 @@ export class CanvasDocument {
         else edge.targetHandle = handles.targetHandle
       }
       if (u.data) edge.data = { ...(edge.data ?? {}), ...u.data }
+      if (u.dataUnset) for (const key of u.dataUnset) delete edge.data?.[key]
       result.updated.push(u.id)
     }
 

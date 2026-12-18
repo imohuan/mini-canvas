@@ -30,3 +30,102 @@ describe('diffGraph: data 键删除的表达', () => {
     expect(ops.update).toHaveLength(0)
   })
 })
+
+describe('diffGraph: 更新只带真正改过的字段', () => {
+  it('只改了输入提示词时，不把其它未改 data 字段也发回去覆盖云端', () => {
+    const base = [
+      {
+        id: '1',
+        type: 'text',
+        position: { x: 0, y: 0 },
+        data: { label: '文本 1', barPrompt: 'old', text: '云端刚写入的正文' },
+      },
+    ]
+    const mine = [
+      {
+        id: '1',
+        type: 'text',
+        position: { x: 0, y: 0 },
+        data: { label: '文本 1', barPrompt: 'new', text: '云端刚写入的正文' },
+      },
+    ]
+
+    const ops = diffGraph(base, mine)
+    expect(ops.update).toHaveLength(1)
+    const update = ops.update[0] as {
+      id: string
+      data?: Record<string, unknown>
+      position?: unknown
+    }
+    expect(update.id).toBe('1')
+    expect(update.data).toEqual({ barPrompt: 'new' })
+    expect(update.position).toBeUndefined()
+  })
+
+  it('只移动节点时，不带 data 字段', () => {
+    const base = [
+      {
+        id: '1',
+        type: 'image',
+        position: { x: 0, y: 0 },
+        data: { label: '图片 1', barPrompt: 'old' },
+      },
+    ]
+    const mine = [
+      {
+        id: '1',
+        type: 'image',
+        position: { x: 80, y: 40 },
+        data: { label: '图片 1', barPrompt: 'old' },
+      },
+    ]
+
+    const ops = diffGraph(base, mine)
+    expect(ops.update).toEqual([{ id: '1', position: { x: 80, y: 40 } }])
+  })
+
+  it('只有无法表达的字段删除时，不退回整包更新', () => {
+    const base = [
+      {
+        id: '1',
+        type: 'text',
+        position: { x: 0, y: 0 },
+        data: { label: '文本 1' },
+        legacy: 'old',
+      },
+    ]
+    const mine = [
+      {
+        id: '1',
+        type: 'text',
+        position: { x: 0, y: 0 },
+        data: { label: '文本 1' },
+      },
+    ]
+
+    expect(diffGraph(base, mine).update).toEqual([])
+  })
+
+  it('连线只改端点时，只发端点字段', () => {
+    const base = [
+      {
+        id: 'e1',
+        source: 'a',
+        target: 'b',
+        type: 'custom',
+        data: { label: 'keep' },
+      },
+    ]
+    const mine = [
+      {
+        id: 'e1',
+        source: 'a',
+        target: 'c',
+        type: 'custom',
+        data: { label: 'keep' },
+      },
+    ]
+
+    expect(diffGraph(base, mine).update).toEqual([{ id: 'e1', target: 'c' }])
+  })
+})
