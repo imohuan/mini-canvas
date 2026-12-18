@@ -189,4 +189,31 @@ describe('加载 UI：全局唯一一件，字段由后台给', () => {
     )
     expect(html).not.toContain('v2-task-cancel')
   })
+
+  /**
+   * 用户 2026-12-18：AI 改写跑在后台，底栏被隐藏（拖拽 / 多选 / 抓手工具）时，
+   * 节点右上角的小胶囊是唯一能看见「还在跑」的地方 —— 取消入口必须也在那里。
+   *
+   * soft 是第四态（`loading` 为 false），第一版 `canCancel` 只认 `loading`，
+   * 于是 soft 形态下按钮**永远画不出来**（审查发现的漏项）。
+   */
+  it('★ soft 形态（内容照常可看）也要画取消按钮', async () => {
+    const html = await renderNode(
+      r,
+      { text: '原文还在', runState: { status: 'running', soft: true, canCancel: true, label: 'AI 改写中' } },
+      { nodeTask: { cancel: () => {}, canCancel: () => false } },
+    )
+    expect(html).toContain('nls-root is-soft')
+    expect(html).toContain('v2-task-cancel')
+  })
+
+  it('★ soft 形态 + 不能取消 → 不画按钮（不给点了没反应的按钮）', async () => {
+    const html = await renderNode(
+      r,
+      { text: '原文还在', runState: { status: 'running', soft: true, canCancel: false } },
+      { nodeTask: { cancel: () => {}, canCancel: () => true } },
+    )
+    expect(html).toContain('nls-root is-soft')
+    expect(html).not.toContain('v2-task-cancel')
+  })
 })

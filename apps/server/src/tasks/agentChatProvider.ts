@@ -170,14 +170,13 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     submit: async ({ input }) => submitAction(input ?? { canvasId: '', nodeId: '', actionId: AGENT_CHAT_ACTION_ID }),
     /** 拍一次：累计正文 / 进度 / 展示字段 */
     poll: async (taskId) => pollAction(taskId),
-    /** 取消：把这次生成标记成 error，生成循环下一拍就停，不再往节点写 */
-    cancel: async (taskId) => {
-      const st = runs.get(taskId)
-      if (st && st.status === 'running') {
-        st.status = 'error'
-        st.error = '已取消'
-      }
-    },
+    /**
+     * 取消：标记收敛 + **真掐断上游生成流**。
+     *
+     * 以前这里只标状态不 abort：TaskManager 优先调动作级 cancel，于是对话任务的取消
+     * 不会掐断上游（SDK 还在吐字、还在花额度）。两条动作现在走同一份实现。
+     */
+    cancel: async (taskId) => cancelAction(taskId),
     /** 刷新后接着查：任务还在 runs 里就继续；服务重启过则明确报错，不留永远转圈 */
     resume: async (taskId) => pollAction(taskId),
   }
@@ -214,15 +213,7 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     softWhileRunning: true,
     submit: async ({ input }) => submitAction(input ?? { canvasId: '', nodeId: '', actionId: AGENT_REWRITE_ACTION_ID }),
     poll: async (taskId) => pollAction(taskId),
-    cancel: async (taskId) => {
-      const st = runs.get(taskId)
-      if (st && st.status === 'running') {
-        st.status = 'error'
-        st.error = '已取消'
-      }
-      // 真掐断上游生成流：只改状态的话 SDK 还在吐字、还在花钱
-      aborts.get(taskId)?.abort()
-    },
+    cancel: async (taskId) => cancelAction(taskId),
     resume: async (taskId) => pollAction(taskId),
   }
 
@@ -318,9 +309,22 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
    *
    * `opts.retryRounds`（缺省 1 = 不重试）：改写类任务把它设在 3，与前端老实现同口径。
    * **只重还没吐出任何字**的失败 —— 已经吐过字再重跑，节点上会留下半段正文接着再写一遍，
-   * 看起来像正文被重复了两次。重试时换一条新的上游流（重新建 AbortController，
-   * 并把它放回 aborts，保证取消能掐断当前这一轮）。
+   * 看起来像正文被重复了两次。
+   *
+   * 重试与否由**这一轮自己的结论**决定（`runOneAttempt` 返回值），不是读 `st.status`：
+   * 每一轮结束都会把状态收敛成 done / error，读状态永远判不出「该不该再来一轮」。
    */
+  /**
+   * 退避等待。
+   *
+   * 用**函数声明**而不是 const 箭头函数：生成循环在 submit 里被调用，而这里的定义顺序
+   * 在它之后 —— const 箭头函数此时还没初始化，会报
+   * `Cannot access 'sleepMs' before initialization`（实测踩到：任务直接收敛成失败）。
+   */
+  function sleepMs(ms: number): Promise<void> {
+    return new Promise<void>((r) => setTimeout(r, ms))
+  }
+
   async function runGeneration(
     taskId: string,
     resolved: Awaited<ReturnType<AgentChatDeps['config']['resolveModel']>>,
@@ -329,29 +333,45 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     opts?: { retryRounds?: number },
   ): Promise<void> {
     const rounds = Math.max(1, Math.floor(opts?.retryRounds ?? 1))
+    let lastError = ''
     for (let attempt = 1; ; attempt++) {
-      await runOneAttempt(taskId, resolved, input, signal, attempt)
+      const outcome = await runOneAttempt(taskId, resolved, input, signal)
       const st = runs.get(taskId)
-      // 已经收敛（成功 / 被取消 / 已判失败）：不重试
-      if (!st || st.status !== 'running') return
+      if (!st) return
+      // 被取消 / 成功 / 这轮已判死且不允许重试：收工
+      if (outcome !== 'retry' || st.status !== 'running') return
       if (st.text !== '') return // 已经吐过字：重试会覆盖已写出的正文
-      if (attempt >= rounds) return
-      aborts.set(taskId, new AbortController()) // 下一轮用新手柄（旧的已随本轮结束）
-      await sleepMs(Math.min(REWRITE_RETRY_MAX_MS, REWRITE_RETRY_BASE_MS * 2 ** (attempt - 1)))
+      lastError = st.error ?? lastError
+      if (attempt >= rounds) {
+        // 轮次用尽还没成功：收敛成失败（不留一个永远 running 的任务）
+        st.status = 'error'
+        st.error = lastError || '连续重试 ' + rounds + ' 次都没成功'
+        return
+      }
       st.message = '上一次没成功，正在重试…'
+      await sleepMs(Math.min(REWRITE_RETRY_MAX_MS, REWRITE_RETRY_BASE_MS * 2 ** (attempt - 1)))
+      // 退避期间被取消：不要再起一条新流（那会白花额度）
+      if (signal.aborted) return
+      const cur = runs.get(taskId)
+      if (!cur || cur.status !== 'running') return
     }
   }
 
-  const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-
-  /** 跑一轮生成（起一条上游流、收完它）；不处理重试，由 runGeneration 决定要不要再来一轮 */
+  /**
+   * 跑一轮生成（起一条上游流、收完它）。
+   *
+   * 返回这一轮的结论：
+   * · `done` —— 成功，已写终态；
+   * · `stop` —— 被取消 / 已判失败且不该重试，已写终态；
+   * · `retry` —— 这轮**一个字都没产出**就失败、且还允许再来一轮（终态**没写**，
+   *   由 runGeneration 决定是重试还是收敛成失败）。
+   */
   async function runOneAttempt(
     taskId: string,
     resolved: Awaited<ReturnType<AgentChatDeps['config']['resolveModel']>>,
     input: JobInput,
     signal: AbortSignal,
-    _attempt: number,
-  ): Promise<void> {
+  ): Promise<'done' | 'stop' | 'retry'> {
     const user = promptsText(input.prompts)
     const { texts, images } = resourcesOf(input.resources)
     const fullPrompt = [user, ...texts].filter(Boolean).join('\n\n')
@@ -396,13 +416,24 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     }, 300)
     let status = 'completed'
     let errorMessage: string | undefined
+    /** 这一轮是不是「还没产出任何字就失败」（只有这种才值得重来） */
+    let produced = false
+    /** 这一轮起流 / 读取时抛出的异常（上游断流、SDK 报错）；没产出过字就值得重试 */
+    let thrown: unknown
     try {
     for (;;) {
-      // 收到取消信号就退出循环：TaskManager 的信号与 provider 自己的手柄都要认
-      if (signal.aborted || ctrl.signal.aborted) return
+      /**
+       * 收到取消就退出：TaskManager 的信号、provider 自己的手柄、**状态被标成 error** 三者都认。
+       *
+       * 为什么还要看状态：`cancelAction` 会先标状态再 abort；上游那一帧可能正卡在
+       * `gen.next()` 里（async 生成器不会因为 signal 立刻返回），这时 signal 还没来得及被
+       * 读到 —— 看状态能让这一拍立刻收工，不再往节点写东西。
+       */
+      const before = runs.get(taskId)
+      if (signal.aborted || ctrl.signal.aborted || !before || before.status === 'error') return 'stop'
       const step = await gen.next()
       const st = runs.get(taskId)
-      if (!st || st.status === 'error') return // 被取消了：不再写（finally 会清定时器）
+      if (!st || st.status === 'error') return 'stop' // 被取消了：不再写（finally 会清定时器）
       if (step.done) {
         status = step.value?.status ?? 'completed'
         errorMessage = step.value?.errorMessage
@@ -410,6 +441,7 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
       }
       const d = deltaOf(step.value)
       if (d) {
+        produced = true
         acc += d
         st.text = acc
         st.message = '生成中…'
@@ -424,20 +456,38 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
       }
       const fin = finalOf(step.value)
       if (fin !== undefined) {
+        if (fin !== '') produced = true
         acc = fin
         st.text = acc
       }
     }
+    } catch (err) {
+      thrown = err
     } finally {
       // 生成循环无论怎么退出（成功 / 失败 / 被取消）都清掉「等首包」定时器
       clearInterval(waitingTimer)
     }
     const st = runs.get(taskId)
-    if (!st || st.status === 'error') return
+    if (!st || st.status === 'error') return 'stop'
+    if (thrown !== undefined) {
+      if (!produced && st.text === '') {
+        // 先把原因记下（状态保持 running：runGeneration 决定重试还是收敛）
+        st.error = thrown instanceof Error ? thrown.message : String(thrown)
+        return 'retry'
+      }
+      st.status = 'error'
+      st.error = thrown instanceof Error ? thrown.message : String(thrown)
+      return 'stop'
+    }
     if (status !== 'completed') {
+      // 允许重试的失败：一个字都没产出
+      if (!produced && st.text === '') {
+        st.error = errorMessage || '对话失败'
+        return 'retry'
+      }
       st.status = 'error'
       st.error = errorMessage || '对话失败'
-      return
+      return 'stop'
     }
     st.status = 'done'
     st.text = acc
@@ -445,6 +495,7 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     st.message = '已完成'
     // 终态也带上总量：用户想知道这次一共收了多少 token（过程信息，不进历史）
     st.stats = estimateStats(acc)
+    return 'done'
   }
 }
 

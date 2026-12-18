@@ -42,14 +42,18 @@ describe('AI 按钮失败的提示通道', () => {
     expect(logic).not.toContain('requestAiText')
   })
 
-  it('超时与重试在后台的动作声明里（前端不再自己算）', () => {
-    const provider = readFileSync(
-      fileURLToPath(new URL('../../../../../apps/server/src/tasks/agentChatProvider.ts', import.meta.url)),
-      'utf8',
-    )
-    expect(provider).toMatch(/AGENT_REWRITE_ACTION_ID = 'agent:rewrite'/)
-    expect(provider).toMatch(/pollTimeoutMs: 90_000/)
-    expect(provider).toMatch(/retryRounds/)
+  /**
+   * 超时与重试已经搬到**后台**（动作声明 `pollTimeoutMs` + `aiRetries`）。
+   *
+   * 这里只钉前端这一侧：下单时要把重试轮数带上去（不带后台就用默认值），
+   * 并且不再自己 abort。**不**去读后台源码断言 —— 插件包不该依赖 monorepo 的目录布局
+   *（后台那条链由 `apps/server` 自己的测试钉住）。
+   */
+  it('重试轮数交给后台：前端下单时带上 aiRetries，不自己 abort', () => {
+    expect(logic).toContain('retryRounds')
+    const submit = readFileSync(fileURLToPath(new URL('../node-bottom-bar/aiRewriteSubmit.ts', import.meta.url)), 'utf8')
+    expect(submit).toMatch(/aiRetries/)
+    expect(submit).toContain('AI_REWRITE_ACTION_ID')
   })
 
   it('底栏里没有可见的错误小字（只留 sr-only 播报）', () => {

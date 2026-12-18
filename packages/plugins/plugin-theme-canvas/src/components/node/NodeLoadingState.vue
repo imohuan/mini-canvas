@@ -322,7 +322,7 @@ onBeforeUnmount(() => {
         <span v-if="tone === 'error' && message" class="ld-soft-msg">{{ message }}</span>
       </div>
       <!-- 取消：轻量形态里也要能点（后台任务不因底栏被隐藏而失去取消入口） -->
-      <slot name="action" />
+      <div class="nls-action nls-action--soft"><slot name="action" /></div>
     </template>
 
     <!-- 整块形态 -->

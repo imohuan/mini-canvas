@@ -846,6 +846,21 @@ export class TaskManager {
         }
         if (this.now() - startedAt - waitingMs > timeoutMs) {
           const minutes = Math.max(1, Math.round(timeoutMs / 60000))
+          /**
+           * 超时必须**真的掐断上游**（用户 2026-12-18：AI 按钮的超时闸从 frontend
+           * 搬到后台后，只报错不停流 —— 上游还在吐字、还在计费）。
+           * 先通知 provider 停（它自己那条流的手柄），再 abort 本地信号。
+           */
+          try {
+            if (job.providerTaskId) {
+              if (action.cancel) await action.cancel(job.providerTaskId, { action })
+              else if (provider.cancel) await provider.cancel(job.providerTaskId, action)
+            }
+          } catch (err) {
+            this.deps.onError?.('[tasks] 超时后通知 provider 停止失败', err)
+          }
+          // 本地这条任务的取消手柄（与「用户点取消」走同一个开关）
+          this.cancels.get(job.id)?.abort()
           return this.finish(job, action, { ok: false, error: '任务超时（已等待 ' + minutes + ' 分钟）' })
         }
 

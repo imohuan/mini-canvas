@@ -17,6 +17,8 @@ import type { BarAction, BarApplier } from './barTypes'
 import type { ToolResourceKind } from '@plume-canvas/kernel'
 import { runAction, type TaskDeps } from './taskRuntime'
 import { errorState, readRunState } from './runState'
+import { withAdminToken } from '@plume-canvas/plugin-sdk'
+import { resolveAgentBaseUrl } from './aiActions'
 import { BAR_FIELD, publishToolActions, type PublishToolActionsOptions } from './toolActions'
 import NodeBottomBar from './NodeBottomBar.vue'
 // 参考选择态浮层（顶行「参考」按钮引发）：注册进同一 overlay 槽，与底栏宿主同层。
@@ -27,6 +29,24 @@ import NodeSelectOverlay from './NodeSelectOverlay.vue'
 
 /** 底栏整体换皮的主题槽名（与 settingsPanel 同构：order 最小者赢） */
 export const BOTTOM_BAR_SLOT = 'bottomBar'
+
+/**
+ * 直接请后台取消一个任务号（不经过动作表）。
+ *
+ * 为什么需要它：后台任务的取消接口 `POST /api/jobs/:id/cancel` 对**所有**任务一视同仁，
+ * 但底栏动作表里只有「下发给前端」的那些动作 —— 内部动作（如 AI 改写 `agent:rewrite`）
+ * 刻意不下发，查表必然查不到，于是取消入口整条断掉（用户 2026-12-18 报「点了取消没反应」）。
+ * 任务号在节点上（`runState.taskId`，后台每一帧都写），拿它直接问后台就行。
+ */
+async function cancelServerJob(ctx: Context, taskId: string): Promise<void> {
+  const f = typeof fetch === 'undefined' ? undefined : fetch
+  if (!f) return
+  const base = resolveAgentBaseUrl(ctx as unknown as { tryGet<T>(name: string): T | undefined }).replace(/\/+$/, '')
+  await f(base + '/api/jobs/' + encodeURIComponent(taskId) + '/cancel', {
+    method: 'POST',
+    headers: withAdminToken({ 'content-type': 'application/json' }),
+  })
+}
 
 /** 底栏所在的画布 UI 槽名（宿主 CanvasSurface 的 overlay 槽里按 order 渲染）。
  *  本插件**不再**往这里注册底栏宿主：位置由节点壳的 out:bottom 锚点负责（主题挂解析面板）。
@@ -207,9 +227,20 @@ export class NodeTaskService extends Service {
   async cancel(nodeId: string): Promise<boolean> {
     const rs = readRunState(this.doc().getNode(nodeId)?.data)
     if (!rs.taskId) return false
-    const action = rs.actionId ? this.lookup().get(rs.actionId) : undefined
-    if (!action || typeof action.onCancel !== 'function') return false
     const data = this.doc().getNode(nodeId)?.data ?? {}
+    const action = rs.actionId ? this.lookup().get(rs.actionId) : undefined
+    /** 后台在提交帧里写下的「这条任务能不能取消」（读节点数据，不查动作表） */
+    const canCancelFlag = (data as { runState?: { canCancel?: unknown } }).runState?.canCancel === true
+    /**
+     * 动作表里查得到、且声明了 onCancel → 走它（能掐断上游生成的那条路）。
+     *
+     * 查不到也不等于「不可取消」：后台任务的取消接口 `POST /api/jobs/:id/cancel`
+     * 对**所有**任务一视同仁（用户 2026-12-18 的 AI 改写就是这种 —— 它是内部动作，
+     * 刻意不下发到动作清单，所以底栏动作表里没有它）。只要节点上记着任务号，
+     * 就直接请后台取消。
+     */
+    const viaAction = action && typeof action.onCancel === 'function' ? action : undefined
+    if (!viaAction && !canCancelFlag) return false
     const runCtx = {
       nodeId,
       nodeType: this.doc().getNode(nodeId)?.type ?? '',
@@ -219,7 +250,11 @@ export class NodeTaskService extends Service {
     }
     this.deps().writeRuntime(nodeId, { runState: errorState(rs.actionId ?? '', '已取消') })
     try {
-      await action.onCancel(rs.taskId, runCtx)
+      if (viaAction?.onCancel) {
+        await viaAction.onCancel(rs.taskId, runCtx)
+      } else {
+        await cancelServerJob(this.ctx as unknown as Context, rs.taskId)
+      }
     } catch {
       /* 请后台取消失败不改「本地已取消」这个事实；下一帧状态会把它纠正回来 */
     }

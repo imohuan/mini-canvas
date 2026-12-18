@@ -66,6 +66,13 @@ export function useBottomBarAiActions(deps: AiDeps) {
    * 所以这里只记这一处。
    */
   const aiActiveId = ref<string | null>(null)
+  /**
+   * 下单请求是不是还在路上（本地标记，只活到后台第一帧 runState 到达为止）。
+   *
+   * 为什么单独要一个：下单请求飞行期间节点还是 idle，只看 runState 的话连点两下会发两单
+   *（后台 409 会挡下，但用户会看到一条「已有任务在跑」的错误提示）。
+   */
+  const aiSubmitting = ref(false)
 
   /**
    * 本节点的 AI 改写任务是不是在后台跑。
@@ -79,7 +86,9 @@ export function useBottomBarAiActions(deps: AiDeps) {
   })
   /** 跑完了就把「刚点过的那颗」撤掉（转圈跟着停）。 */
   watch(aiRunningId, (running) => {
-    if (!running) aiActiveId.value = null
+    // 任务跑起来 / 跑完了：「在途」都由 runState 接管了，撤掉本地标记
+    aiSubmitting.value = false
+    aiActiveId.value = null
   })
   /** 运行中：输入框锁住，不让人一边改一边让后台重写。 */
   const aiEditorLocked = computed(() => aiRunningId.value !== null)
@@ -176,8 +185,10 @@ export function useBottomBarAiActions(deps: AiDeps) {
    * 提交成功后任务在后台跑，进度与终态由后台写进节点，这里不再本地持有任何流状态。
    */
   async function runAiAction(action: AiActionConfig): Promise<void> {
-    // 正在跑（读节点数据，不读本地）：连点保护，也让用户看到当前确实在跑
-    if (aiRunningId.value) return
+    /**
+     * 连点保护：节点上已经在跑（读 runState）**或**下单请求还在路上（本地标记）都拦。
+     */
+    if (aiRunningId.value || aiSubmitting.value) return
     const source = deps.prompt.value
     if (!source.trim()) return
     const base = resolveAgentBaseUrl(deps.ctx)
@@ -186,6 +197,7 @@ export function useBottomBarAiActions(deps: AiDeps) {
     const model = modelFor(action.id)
     aiError.value = ''
     aiActiveId.value = action.id
+    aiSubmitting.value = true
     const r = await submitAiRewriteJob({
       baseUrl: base,
       nodeId: deps.props.id,
@@ -204,6 +216,7 @@ export function useBottomBarAiActions(deps: AiDeps) {
       aiError.value = r.error
       // 下单没成：不该继续转圈（那只是「在跑」的显示，现在没在跑）
       aiActiveId.value = null
+      aiSubmitting.value = false
       const notify = deps.ctx.tryGet<NotifyContract>('notify')
       if (notify) {
         notify.error(r.error)
@@ -214,7 +227,13 @@ export function useBottomBarAiActions(deps: AiDeps) {
       }
       // sr-only 播报只留一会儿：读屏念完后清掉，别让旧错误一直挂在 DOM 里
       setTimeout(() => { if (aiError.value === r.error) aiError.value = '' }, 4000)
+      return
     }
+    /**
+     * 兜底：任务建成后台第一帧 runState 很快就到，到达时 watch 会撤掉这个标记。
+     * 万一那一帧丢了（节点被删、通道断了），别让「在途」永远卡着把按钮禁用掉。
+     */
+    setTimeout(() => { aiSubmitting.value = false }, 5_000)
   }
 
   onBeforeUnmount(() => {

@@ -187,7 +187,9 @@ const cancelTask = taskService?.cancel
  * 老数据没有这个字段时，再回落到 nodeTask.canCancel（旧行为不变）。
  */
 const canCancel = computed(() => {
-  if (typeof cancelTask !== 'function' || !loading.value) return false
+  // soft 也是「在跑」（内容照常可看、只在右上角挂小胶囊）—— 改写类任务跑在后台，
+  // 底栏被隐藏时用户只能从这个胶囊上取消，所以这里必须认 soft。
+  if (typeof cancelTask !== 'function' || (!loading.value && !softRunning.value)) return false
   const flag = (props.data?.runState as { canCancel?: unknown } | undefined)?.canCancel
   if (typeof flag === 'boolean') return flag
   const ask = taskService?.canCancel

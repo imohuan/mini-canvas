@@ -119,6 +119,47 @@ describe('NodeTaskService.cancel：按节点上的 taskId 请后台停', () => {
     ctx.stop()
   })
 
+  /**
+   * 用户 2026-12-18：AI 改写是**内部动作**，刻意不下发到动作清单，所以底栏动作表里没有它。
+   *
+   * 第一版取消只认「动作表里有、且声明了 onCancel」，于是内部动作的取消整条断掉
+   *（节点上明明写着能取消，点了没反应）。现在只要节点数据说能取消，就拿任务号
+   * 直接请后台取消 —— 后台那个接口对所有任务一视同仁。
+   */
+  it('★ 内部动作（动作表里查不到）也能取消：节点数据说能取消就请后台取消', async () => {
+    const { doc, writes } = makeDoc({
+      runState: { status: 'running', actionId: 'agent:rewrite', taskId: 'j-rewrite', canCancel: true },
+    })
+    // 动作表里只有一条别的动作（没有 agent:rewrite）
+    const ctx = makeCtx(doc, GENERATING)
+    await ctx.start()
+    const calls: string[] = []
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async (url: string | URL) => {
+      calls.push(String(url))
+      return new Response(JSON.stringify({ ok: true, cancelled: true }), { status: 200 })
+    }) as unknown as typeof fetch
+    try {
+      expect(await new NodeTaskService(ctx as never).cancel('n1')).toBe(true)
+      expect(calls.some((u) => u.includes('/api/jobs/j-rewrite/cancel'))).toBe(true)
+      // 节点立刻写成「已取消」，不等后台那一帧
+      expect(writes.at(-1)).toMatchObject({ status: 'error', message: '已取消' })
+    } finally {
+      globalThis.fetch = realFetch
+    }
+    ctx.stop()
+  })
+
+  it('★ 动作表查不到、节点也没说能取消 → 返回 false（不给点了没反应的按钮）', async () => {
+    const { doc } = makeDoc({
+      runState: { status: 'running', actionId: 'agent:rewrite', taskId: 'j-rewrite', canCancel: false },
+    })
+    const ctx = makeCtx(doc, GENERATING)
+    await ctx.start()
+    expect(await new NodeTaskService(ctx as never).cancel('n1')).toBe(false)
+    ctx.stop()
+  })
+
   it('后台取消失败不改变「本地已取消」的事实', async () => {
     const { doc, writes } = makeDoc({
       runState: { status: 'running', actionId: 'gen', taskId: 'j7' },
