@@ -312,8 +312,17 @@ onBeforeUnmount(() => {
       <div class="ld-soft-chip">
         <i class="ld-dot" aria-hidden="true" />
         <span class="ld-soft-label">{{ label || (tone === 'error' ? '处理失败' : '处理中') }}</span>
+        <!--
+          AI 改写这类任务跑在后台，底栏可能正被隐藏（拖拽节点 / 多选 / 抓手工具）——
+          这时候节点上的这个小胶囊是用户唯一能看见「还在跑、跑到哪了」的地方。
+          所以把进度文案与流式尾巴也放进轻量形态。
+        -->
+        <span v-if="tone !== 'error' && statsText" class="ld-soft-stats">{{ statsText }}</span>
+        <span v-if="tone !== 'error' && tailText" class="ld-soft-tail">…{{ tailText }}</span>
         <span v-if="tone === 'error' && message" class="ld-soft-msg">{{ message }}</span>
       </div>
+      <!-- 取消：轻量形态里也要能点（后台任务不因底栏被隐藏而失去取消入口） -->
+      <slot name="action" />
     </template>
 
     <!-- 整块形态 -->
@@ -833,6 +842,20 @@ html.dark .ld-soft-chip {
 }
 .ld-soft-label {
   flex: none;
+}
+.ld-soft-stats {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nls-prompt);
+  font-weight: 500;
+}
+.ld-soft-tail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nls-state, #64748b);
+  font-weight: 400;
 }
 .ld-soft-msg {
   min-width: 0;

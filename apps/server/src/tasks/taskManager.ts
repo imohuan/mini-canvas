@@ -105,6 +105,44 @@ function nodeRunStatePatch(runState: Record<string, unknown>): { data: Record<st
   return { data: { runState } }
 }
 
+/** 字段名白名单的形状：只有简单的标识符才可能进 data（挡住 `__proto__` / 带点的路径写法） */
+const SAFE_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+
+/**
+ * 这次文本产物要写进节点的哪个 data 字段。
+ *
+ * - 动作没声明 `textOutput` → 永远是 `text`（节点正文；所有老动作行为不变）；
+ * - 声明了 → 下单方可以用 `values[key]` 指定字段，但**只能在白名单里挑**，
+ *   给了别的值直接拒单（返回错误句），免得一个手滑的字段名把 `runState` 这类系统字段写坏。
+ */
+function resolveTextOutput(
+  action: ActionDef,
+  input: JobInput,
+): { field: string; unset: string[]; keepOnStart: boolean } | { error: string } {
+  const out = action.textOutput
+  if (!out) return { field: 'text', unset: [], keepOnStart: false }
+  let field = out.field ?? 'text'
+  if (out.fromValues) {
+    const raw = (input.values ?? {})[out.fromValues.key]
+    if (raw !== undefined && raw !== null && raw !== '') {
+      if (typeof raw !== 'string' || !out.fromValues.allowed.includes(raw)) {
+        return {
+          error:
+            '不能把结果写进字段「' +
+            String(raw) +
+            '」（只允许：' +
+            out.fromValues.allowed.join(' / ') +
+            '）',
+        }
+      }
+      field = raw
+    }
+  }
+  if (!SAFE_FIELD_RE.test(field)) return { error: '结果字段名不合法：' + field }
+  const unset = (out.unset ?? []).filter((key) => SAFE_FIELD_RE.test(key) && key !== field)
+  return { field, unset, keepOnStart: out.keepOnStart === true }
+}
+
 /**
  * 动作声明的进度口径 → 首帧 runState 字段。
  *
@@ -176,6 +214,9 @@ export class TaskManager {
     if (!action) return { error: '未找到动作 ' + input.actionId }
     const provider = this.deps.registry.providerOf(input.actionId)
     if (!provider) return { error: '动作 ' + input.actionId + ' 没有归属的 provider' }
+    // 文本产物写哪个字段：不合法直接拒单（不让前端把结果写进任意节点字段）
+    const textOutput = resolveTextOutput(action, input)
+    if ('error' in textOutput) return { error: textOutput.error }
 
 
     // ★ 挡重复下单：同一个（画布, 节点）已经有在跑的任务时，直接返回它，不再新建。
@@ -192,6 +233,9 @@ export class TaskManager {
       nodeId: input.nodeId,
       actionId: input.actionId,
       providerId: provider.id,
+      textField: textOutput.field,
+      ...(textOutput.unset.length > 0 ? { textUnset: textOutput.unset } : {}),
+      ...(action.softWhileRunning === true ? { softWhileRunning: true } : {}),
       status: 'running',
       progress: 0,
       message: '任务已提交，等待执行…',
@@ -221,6 +265,9 @@ export class TaskManager {
      *
      * 文本任务要**先清掉上一次的正文**：用户的输入此刻已经落进 data.text（底栏发送前写的），
      * 不重新开始的话，模型吐第一个字之前节点上还挂着上一次的回答（实测踩到）。
+     *
+     * 改写类任务（`keepOnStart`）反过来：**原文留着** —— 模型还没吐字、或者中途失败时，
+     * 节点上必须还是用户写的东西。
      */
     await this.writeRunState(
       job,
@@ -235,8 +282,10 @@ export class TaskManager {
         canCancel: canCancelOf(action, provider),
         // 提交帧就照动作声明的口径显示（用户 2026-11-10：点发送立刻看到 0tokens）
         ...displayOf(action),
+        // 轻量加载：内容照常可看、可拖，只在右上角挂一个小胶囊
+        ...(job.softWhileRunning ? { soft: true } : {}),
       },
-      this.kindOf(action) === 'text' ? { text: '' } : undefined,
+      this.kindOf(action) === 'text' && !textOutput.keepOnStart ? { [textOutput.field]: '' } : undefined,
     )
 
     const ctrl = new AbortController()
@@ -700,7 +749,12 @@ export class TaskManager {
   }
 
   /** 写 runState（进度帧）；extra 里的字段与 runState 同帧写入（文本生成写 data.text 用） */
-  private async writeRunState(job: Job, runState: Record<string, unknown>, extra?: Record<string, unknown>): Promise<void> {
+  private async writeRunState(
+    job: Job,
+    runState: Record<string, unknown>,
+    extra?: Record<string, unknown>,
+    unset?: string[],
+  ): Promise<void> {
     try {
       // 写进**任务所属那张画布**的文档（多画布）：用 deps.doc 会写错画布 → 静默失败 → 进度卡 0
       const doc = this.deps.docForCanvas?.(job.canvasId) ?? this.deps.doc
@@ -708,9 +762,13 @@ export class TaskManager {
        * canCancel 每一帧都补上：runState 是**整块替换**写的，漏一帧就等于把按钮的
        * 显示依据抹掉（卡片会在进度更新后突然失去「取消」按钮）。
        */
-      const frame = job.canCancel === undefined ? runState : { ...runState, canCancel: job.canCancel }
+      const frame = {
+        ...runState,
+        ...(job.canCancel === undefined ? {} : { canCancel: job.canCancel }),
+        ...(job.softWhileRunning && runState.status === 'running' ? { soft: true } : {}),
+      }
       const data = extra ? { ...nodeRunStatePatch(frame).data, ...extra } : nodeRunStatePatch(frame).data
-      await doc.batchNodes({ update: [{ id: job.nodeId, data }] })
+      await doc.batchNodes({ update: [{ id: job.nodeId, data, ...(unset && unset.length > 0 ? { dataUnset: unset } : {}) }] })
     } catch (err) {
       this.deps.onError?.('[tasks] 写节点进度失败（节点可能已被删除）', err)
     }
@@ -825,7 +883,11 @@ export class TaskManager {
             ...(job.tail !== undefined ? { tail: job.tail } : {}),
             /** 已产出量：加载层显示「已输出 N 字 / ≈M tokens」（用户 2026-11-10） */
             ...(poll.stats ? { stats: poll.stats } : {}),
-          }, typeof poll.partialText === 'string' ? { text: poll.partialText } : undefined)
+          },
+          typeof poll.partialText === 'string' ? { [job.textField ?? 'text']: poll.partialText } : undefined,
+          // 文本一旦写进节点，旧的富文本快照就必须删掉（否则底栏重挂载会按旧快照恢复，把结果盖回去）
+          typeof poll.partialText === 'string' ? job.textUnset : undefined,
+        )
           await this.sleep(interval)
           continue
         }
@@ -886,7 +948,8 @@ export class TaskManager {
     let resourceId: string | undefined
     /** 文本产物：节点类型是 text（或动作声明 text）时，正文写进 data.text —— 与前端 applier 同一字段 */
     const isTextProduct = this.kindOf(action) === 'text' || action.nodeTypes?.[0] === 'text'
-    const textPayload = isTextProduct && result.ok && typeof result.text === 'string' ? { text: result.text } : undefined
+    const textPayload =
+      isTextProduct && result.ok && typeof result.text === 'string' ? { [job.textField ?? 'text']: result.text } : undefined
     if (result.ok) {
       const doc = this.deps.docForCanvas?.(job.canvasId) ?? this.deps.doc
       /**
@@ -966,6 +1029,7 @@ export class TaskManager {
             taskId: job.id,
           },
       textPayload,
+      textPayload ? job.textUnset : undefined,
     )
 
     await this.deps.history.append(job.canvasId, this.toHistoryEntry(job, action, result, finishedAt, media))

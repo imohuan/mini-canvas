@@ -18,6 +18,11 @@ const props = defineProps<{
   values: Record<string, unknown>
   aiButtons: Array<AiActionConfig & { icon: string }>
   aiRunningId: string | null
+  /**
+   * 这次点的是哪颗按钮（**只用于转圈**；「有没有在跑」读 aiRunningId —— 后台在跑时
+   * 底栏可能已经被卸载又重挂，本地记不住是谁点下的，所以分开放）。
+   */
+  aiActiveId: string | null
   /** 仅用于无障碍播报（失败原因的可见提示走全局 notify，用户 2026-11-20） */
   aiError: string
   showEditor: boolean
@@ -410,13 +415,13 @@ function pickAction(value: string): void {
           <TooltipTrigger as-child>
             <Button variant="ghost" size="icon-sm"
               class="nb-icon-btn"
-              :class="{ 'is-running': aiRunningId === ai.id }"
+              :class="{ 'is-running': aiActiveId === ai.id }"
               type="button"
               :disabled="!showEditor || aiRunningId !== null"
               :aria-label="ai.name"
               @click.stop="emit('aiClick', ai)"
             >
-              <span v-if="aiRunningId === ai.id" class="nb-ai-spinner" aria-hidden="true" />
+              <span v-if="aiActiveId === ai.id" class="nb-ai-spinner" aria-hidden="true" />
               <span v-else aria-hidden="true" v-html="ai.icon" />
             </Button>
           </TooltipTrigger>

@@ -101,7 +101,8 @@ export function useNodeTaskState(input: NodeTaskStateInput) {
    * 取正文末尾，只用于加载层显示 —— 整篇在节点正文里。
    */
   const streamTail = computed(() => {
-    if (!loading.value) return ''
+    // soft（内容照常可看、只在右上角挂胶囊）也是在跑：流式尾巴同样要显示
+    if (!loading.value && !soft.value) return ''
     // 后台给了 tail 就用它（provider 决定显示哪一段）；没给才回落到正文末尾
     const t = runState.value.tail
     if (typeof t === 'string' && t !== '') return t

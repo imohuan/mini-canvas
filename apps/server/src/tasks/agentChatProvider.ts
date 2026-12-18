@@ -33,6 +33,28 @@ export interface AgentChatDeps {
 
 export const AGENT_CHAT_ACTION_ID = 'agent:chat'
 
+/**
+ * AI 按钮（翻译 / 提示词优化）的后台动作 id。
+ *
+ * 用户口径 2026-12-18：点完 AI 按钮就把任务交给后台 —— 之后不管前端 UI 怎么变
+ *（拖拽节点、底栏被卸载、刷新页面），节点内容都照常变，前端只负责显示。
+ *
+ * 旧实现把流跑在底栏组件里，组件一卸载就 abort（表现为「拖一下节点就变成取消」）。
+ * 与 `agent:chat` 共用同一个生成循环，差别只有三处：
+ *   · 结果写**下单指定的字段**（输入框绑 barPrompt 就写 barPrompt，绑正文就写 text）；
+ *   · 提交那一帧不清原文（改写失败时不能把用户写的东西弄丢）；
+ *   · 运行中标 `soft`（内容照常可看、可拖，只在右上角挂一个小胶囊）。
+ */
+export const AGENT_REWRITE_ACTION_ID = 'agent:rewrite'
+
+/**
+ * AI 改写允许写入的节点字段（白名单）。
+ *
+ * 只有这两个：`barPrompt`（图片 / 视频节点的输入、文本节点的对话提问）与 `text`（普通文本正文）。
+ * 不在名单里的字段名一律拒单 —— 一个手滑的名字不该把 `runState` 这类系统字段写坏。
+ */
+export const AGENT_REWRITE_TARGET_FIELDS = ['barPrompt', 'text'] as const
+
 /** SDK 的最小面（真实现是 @prismshadow/penguin-core；单测注入假的） */
 interface SdkLike {
   GenerativeModel: new (cfg: Record<string, unknown>) => {
@@ -160,11 +182,55 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     resume: async (taskId) => pollAction(taskId),
   }
 
+  /**
+   * AI 按钮（翻译 / 提示词优化）的后台动作（用户 2026-12-18）。
+   *
+   * 与对话同一条生成链路，只改「结果写哪、开头清不清、运行中长什么样」。
+   * `internal`：不出现在任何清单里 —— 用户看到的按钮由底栏自己画，
+   * 不该因为后台多了条动作就在模型下拉里凭空多出一项。
+   */
+  const REWRITE_ACTION: ActionDef = {
+    ...BASE_ACTION,
+    id: AGENT_REWRITE_ACTION_ID,
+    title: 'AI 改写',
+    description: '底栏 AI 按钮（翻译 / 提示词优化）：任务化执行，边生成边写进输入框所在字段',
+    internal: true,
+    /** 改写要贴着输入框走：按拍刷新（500ms），接近逐字 */
+    pollIntervalMs: 500,
+    /**
+     * 整体超时 90 秒（与前端老实现的 `AI_TIMEOUT_MS` 同口径）。
+     * 超时由 TaskManager 收敛成失败 —— 不让它变成「按钮一直转圈、只能刷新页面」。
+     */
+    pollTimeoutMs: 90_000,
+    textOutput: {
+      field: 'barPrompt',
+      fromValues: { key: 'aiTargetField', allowed: [...AGENT_REWRITE_TARGET_FIELDS] },
+      /** 写正文时顺手删掉旧的富文本快照（否则底栏重挂载会按旧快照恢复，把结果盖回去） */
+      unset: ['barPromptDoc'],
+      /** 开头不清原文：模型没吐字 / 中途失败时，节点上必须还是用户写的东西 */
+      keepOnStart: true,
+    },
+    /** 运行中内容照常可看、可拖，只在右上角挂一个小胶囊（底栏被隐藏时也看得见后台在跑） */
+    softWhileRunning: true,
+    submit: async ({ input }) => submitAction(input ?? { canvasId: '', nodeId: '', actionId: AGENT_REWRITE_ACTION_ID }),
+    poll: async (taskId) => pollAction(taskId),
+    cancel: async (taskId) => {
+      const st = runs.get(taskId)
+      if (st && st.status === 'running') {
+        st.status = 'error'
+        st.error = '已取消'
+      }
+      // 真掐断上游生成流：只改状态的话 SDK 还在吐字、还在花钱
+      aborts.get(taskId)?.abort()
+    },
+    resume: async (taskId) => pollAction(taskId),
+  }
+
   return {
     id: 'agent-chat',
     title: 'Agent 对话',
     description: '内置平台：文本节点直接问 Agent 的默认模型',
-    actions: [ACTION],
+    actions: [ACTION, REWRITE_ACTION],
 
     /**
      * 平台级兜底：动作没自带执行函数时用这份（老写法 / 别的宿主仍然能跑）。
@@ -196,8 +262,11 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     runs.set(taskId, { status: 'running', text: '', progress: 5, message: '正在连接模型…' })
     const ctrl = new AbortController()
     aborts.set(taskId, ctrl)
+    // 改写类动作带重试轮数（原来在前端做的退避重试，搬到后台来）
+    const retryRaw = v.aiRetries
+    const retryRounds = typeof retryRaw === 'number' && retryRaw >= 1 ? Math.floor(retryRaw) : 1
     // 后台跑：不 await（submit 要立刻返回）；异常收进 states，poll 会报成 error
-    void runGeneration(taskId, resolved, input, ctrl.signal).catch((err) => {
+    void runGeneration(taskId, resolved, input, ctrl.signal, { retryRounds }).catch((err) => {
       deps.onError?.('[agent-chat] 生成循环异常', err)
       const cur = runs.get(taskId)
       if (cur && cur.status === 'running') {
@@ -244,12 +313,44 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     aborts.get(taskId)?.abort()
   }
 
-  /** 驱动 SDK 流，把「累计正文 / 进度 / 阶段」写进 runs[taskId] */
+  /**
+   * 驱动 SDK 流，把「累计正文 / 进度 / 阶段」写进 runs[taskId]。
+   *
+   * `opts.retryRounds`（缺省 1 = 不重试）：改写类任务把它设在 3，与前端老实现同口径。
+   * **只重还没吐出任何字**的失败 —— 已经吐过字再重跑，节点上会留下半段正文接着再写一遍，
+   * 看起来像正文被重复了两次。重试时换一条新的上游流（重新建 AbortController，
+   * 并把它放回 aborts，保证取消能掐断当前这一轮）。
+   */
   async function runGeneration(
     taskId: string,
     resolved: Awaited<ReturnType<AgentChatDeps['config']['resolveModel']>>,
     input: JobInput,
     signal: AbortSignal,
+    opts?: { retryRounds?: number },
+  ): Promise<void> {
+    const rounds = Math.max(1, Math.floor(opts?.retryRounds ?? 1))
+    for (let attempt = 1; ; attempt++) {
+      await runOneAttempt(taskId, resolved, input, signal, attempt)
+      const st = runs.get(taskId)
+      // 已经收敛（成功 / 被取消 / 已判失败）：不重试
+      if (!st || st.status !== 'running') return
+      if (st.text !== '') return // 已经吐过字：重试会覆盖已写出的正文
+      if (attempt >= rounds) return
+      aborts.set(taskId, new AbortController()) // 下一轮用新手柄（旧的已随本轮结束）
+      await sleepMs(Math.min(REWRITE_RETRY_MAX_MS, REWRITE_RETRY_BASE_MS * 2 ** (attempt - 1)))
+      st.message = '上一次没成功，正在重试…'
+    }
+  }
+
+  const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+  /** 跑一轮生成（起一条上游流、收完它）；不处理重试，由 runGeneration 决定要不要再来一轮 */
+  async function runOneAttempt(
+    taskId: string,
+    resolved: Awaited<ReturnType<AgentChatDeps['config']['resolveModel']>>,
+    input: JobInput,
+    signal: AbortSignal,
+    _attempt: number,
   ): Promise<void> {
     const user = promptsText(input.prompts)
     const { texts, images } = resourcesOf(input.resources)
@@ -272,7 +373,11 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     for (const img of images) messages.push(sdk.imageUrlMessage(img))
     if (messages.length === 0) messages.push(sdk.userText(''))
 
-    const gen = llm.streamGenerate({ newMessages: messages, signal })
+    // 每轮一个新的上游流 + 新的取消手柄：取消时 abort 的是**当前**这一轮（不掐断的话
+    // 上游还在吐字、还在花额度 —— 用户 2026-11-10 的口径）
+    const ctrl = new AbortController()
+    aborts.set(taskId, ctrl)
+    const gen = llm.streamGenerate({ newMessages: messages, signal: ctrl.signal })
     let acc = ''
     const startedAt = Date.now()
 
@@ -293,8 +398,8 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     let errorMessage: string | undefined
     try {
     for (;;) {
-      // 收到取消信号就退出循环（cancel 会 abort 这个 signal）
-      if (signal.aborted) return
+      // 收到取消信号就退出循环：TaskManager 的信号与 provider 自己的手柄都要认
+      if (signal.aborted || ctrl.signal.aborted) return
       const step = await gen.next()
       const st = runs.get(taskId)
       if (!st || st.status === 'error') return // 被取消了：不再写（finally 会清定时器）
@@ -349,3 +454,7 @@ function nextTaskId(): string {
   seq += 1
   return 'agentchat-' + Date.now().toString(36) + '-' + seq.toString(36)
 }
+
+/** AI 改写的重试退避：从 400ms 起，指数增长，封顶 4s（与前端老实现同一口径） */
+const REWRITE_RETRY_BASE_MS = 400
+const REWRITE_RETRY_MAX_MS = 4_000

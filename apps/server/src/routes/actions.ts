@@ -43,6 +43,8 @@ export function actionsRoutes(
       const defaultAccount = accounts.find((a) => a.default)?.id ?? accounts[0]?.id ?? ''
       const disabled = new Set(disabledModelsOf?.(p.id) ?? [])
       for (const a of p.actions) {
+        // 内部动作不下发（底栏 AI 按钮那类：只给前端代码按 id 下单，不进用户的模型下拉）
+        if (a.internal === true) continue
         // 用户关掉的模型不下发：底栏不认识它，自然就不会显示
         if (disabled.has(a.id)) continue
         /**

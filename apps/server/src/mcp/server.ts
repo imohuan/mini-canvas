@@ -982,7 +982,7 @@ export function createCanvasMcpServer(
         } catch {
           /* 平台视图拿不到不该挡「看模型」：动作清单照样给 */
         }
-        const actions = registry.listActions().flatMap((a: ActionDef) => {
+        const actions = registry.listPublicActions().flatMap((a: ActionDef) => {
           const provider = registry.providerOf(a.id)
           const view = provider ? providers.get(provider.id) : undefined
           if (view && view.enabled === false) return []

@@ -155,6 +155,8 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
       const fields = p.config ?? []
       const accountFields = accountFieldsOf(p.id, keyConfig)
       const perAccount = accountsForPlatform(keyConfig, platformMeta[p.id], p.id)
+      // 内部动作不进平台管理页的模型行（它不是用户能选的模型）
+      const publicActions = registry.publicActionsOf(p)
       /** 平台通用值：只取非账号级字段（账号级字段的通用值也保留，作为「未填时用」的默认值） */
       const shared = maskValues(
         Object.fromEntries(
@@ -169,8 +171,8 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
         id: p.id,
         file,
         ...(src ? { origin: src.origin, owner: src.owner, deletable: src.deletable } : {}),
-        ...(nodeTypesOfActions(p.actions).length > 0 ? { nodeTypes: nodeTypesOfActions(p.actions) } : {}),
-        models: p.actions.map((a) => ({
+        ...(nodeTypesOfActions(publicActions).length > 0 ? { nodeTypes: nodeTypesOfActions(publicActions) } : {}),
+        models: publicActions.map((a) => ({
           id: a.id,
           title: a.title,
           ...(a.description ? { description: a.description } : {}),
@@ -184,7 +186,7 @@ export function providerAdminRoutes(registry: ProviderRegistry, admin: ProviderA
         ...(p.description ? { description: p.description } : {}),
         ...(p.icon ? { icon: p.icon } : {}),
         enabled: true,
-        actions: p.actions.length,
+        actions: publicActions.length,
         config: fields,
         accountFields,
         shared,

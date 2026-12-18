@@ -1,6 +1,7 @@
 import type { ComputedRef, Ref } from 'vue'
 import type { CanvasRenderContext } from '@plume-canvas/canvas-render'
 import { promptDocPersistFields, promptPersistFields } from '../promptPersist'
+import { AI_REWRITE_ACTION_ID } from './aiRewriteSubmit'
 
 interface PersistDeps {
   ctx: CanvasRenderContext['ctx']
@@ -79,18 +80,31 @@ export function useBottomBarPersistence(deps: PersistDeps) {
      */
     if (!conversation && storedAction === deps.currentId.value && onlyActionId) return
     if (!conversation && !deps.showEditor.value && Object.keys(deps.values.value).length === 0) return
+    /**
+     * 后台正在改写这个输入框：**只落参数，不落输入框正文/富文本快照**。
+     *
+     * 正文现在归后台写（每拍覆盖 + 删旧快照）；底栏卸载时还会 flush 一次，
+     * 那一下如果把本地旧正文/旧快照写回去，就会跟后台打架（用户 2026-11-16 的快照覆盖
+     * 问题就是这么来的）。参数（barValues）照旧落盘，不受影响。
+     */
+    const rs = deps.props.data?.runState as { status?: unknown; actionId?: unknown } | undefined
+    const aiWriting = rs?.status === 'running' && rs?.actionId === AI_REWRITE_ACTION_ID
     const data = {
       barValues: { ...deps.values.value, actionId: deps.currentId.value },
-      ...(conversation
-        ? promptPersistFields('none', deps.prompt.value)
-        : deps.showEditor.value
-          ? promptPersistFields(deps.promptBinding.value, deps.prompt.value)
-          : {}),
-      ...(conversation && deps.promptDoc.value
-        ? promptDocPersistFields(deps.promptDoc.value)
-        : deps.showEditor.value && deps.promptDoc.value
-          ? promptDocPersistFields(deps.promptDoc.value)
-          : {}),
+      ...(aiWriting
+        ? {}
+        : {
+            ...(conversation
+              ? promptPersistFields('none', deps.prompt.value)
+              : deps.showEditor.value
+                ? promptPersistFields(deps.promptBinding.value, deps.prompt.value)
+                : {}),
+            ...(conversation && deps.promptDoc.value
+              ? promptDocPersistFields(deps.promptDoc.value)
+              : deps.showEditor.value && deps.promptDoc.value
+                ? promptDocPersistFields(deps.promptDoc.value)
+                : {}),
+          }),
     }
     try {
       const doc = deps.ctx.get<{

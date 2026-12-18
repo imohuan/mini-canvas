@@ -724,11 +724,10 @@ const aiApi = useBottomBarAiActions({
   promptBinding,
   conversation: conversationMode,
   prompt,
-  promptDoc,
-  showEditor,
-  editorComponentRef,
+  // 目标画布 id：与 useAgentChat 同一口径，下单要显式给（多画布下不能靠 URL 猜）
+  canvasId: currentCanvasId(),
 })
-const { aiRunningId, aiPhase, aiEditorLocked, aiError, aiButtons, runAiAction } = aiApi
+const { aiRunningId, aiActiveId, aiPhase, aiEditorLocked, aiError, aiButtons, runAiAction } = aiApi
 
 // —— 动作文案（参数下拉标题 / 发送按钮里的花费）——
 //
@@ -1024,6 +1023,7 @@ onBeforeUnmount(() => {
         :values="values"
         :ai-buttons="aiButtons"
         :ai-running-id="aiRunningId"
+        :ai-active-id="aiActiveId"
         :ai-error="aiError"
         :show-editor="showPromptEditor"
         :char-count="charCount"

@@ -1,20 +1,22 @@
 /**
- * aiActions —— 底栏「AI 按钮」的可配置动作与请求链路。
+ * aiActions —— 底栏「AI 按钮」的可配置动作与配置读写。
  *
  * 用户口径（2026-10-26，附截图）：
  * 1. 底栏右侧「翻译 / 提示词优化」按钮要**可配置**：每条 = 图标 + 描述 + 提示词模板；
  *    清单存云端 KV（config/bottomBarAiActions）。配置界面在「集成 → 底栏 AI 工具」
  *    （BottomBarAiSettings.vue；2026-11-20 从「布局 → 控制栏」搬过来，并加了模型配置）。
- * 2. 点按钮 → 请求后台 AI（POST /api/agent/chat/completion）。配置里给这个按钮选过模型
- *    就带上 provider/model；没选（或选的失效）就**不带 model**，用 Agent 插件已配好的默认。
- *    流式返回**直接写进底栏输入框**。
+ * 2. 点按钮 → **下单给后台**（POST /api/jobs，动作 agent:rewrite，见 aiRewriteSubmit）。
+ *    配置里给这个按钮选过模型就带上 provider/model；没选（或选的失效）就**不带 model**，
+ *    用 Agent 插件已配好的默认。后台边生成边写进节点，底栏只读节点数据显示。
  * 3. 提示词模板支持 {{变量}}：{{prompt}} 输入框当前内容、{{nodeType}} 节点类型、
  *    {{action}} 当前动作名、{{nodeId}} 节点 id。认得的替换，不认得的原样保留。
- * 4. 流式写入的历史**分批**落：每 500ms 一次（节拍在 NodeBottomBar 里，这里只管取流与清洗）。
- * 5. 流里「思考」内容要滤掉：think 标签段整块丢弃（跨帧也能接上），
+ * 4. 流里「思考」内容要滤掉：think 标签段整块丢弃（跨帧也能接上），
  *    OpenAI 兼容的 delta.reasoning_content 增量一律忽略，只留正文。
- * 6. 失败重试：默认 3 轮（含第一次）；网络错 / 5xx / 429 退避重试，
+ * 5. 失败重试：默认 3 轮（含第一次）；网络错 / 5xx / 429 退避重试，
  *    4xx 参数类错误一次判死（重试也不会成功）。
+ *
+ * `requestAiText` 保留为**直连对话接口的旧路径**：现在生产链路走后台任务，
+ * 只有它自己与历史用例还在用它（见 requestAiText 的注释）。
  */
 import { registerEventName, withAdminToken } from '@plume-canvas/plugin-sdk'
 

@@ -1,6 +1,7 @@
 import { computed, ref, watch, type ComputedRef } from 'vue'
 import type { CanvasRenderContext } from '@plume-canvas/canvas-render'
 import { initialPromptDoc, initialPromptText } from '../promptPersist'
+import { AI_REWRITE_ACTION_ID } from './aiRewriteSubmit'
 
 interface PromptDeps {
   ctx: CanvasRenderContext['ctx']
@@ -50,8 +51,32 @@ export function useBottomBarPrompt(deps: PromptDeps) {
     },
   )
 
+  /**
+   * 后台改写输入框时会顺手删掉节点的富文本快照（`barPromptDoc`）。
+   *
+   * 本地那份旧快照必须跟着清掉，否则编辑器一发现「外部正文变了」就优先按快照恢复
+   *（见 useEditor 的 watch），旧内容会把 AI 的结果盖回去 —— 用户 2026-11-16 报过的
+   *「AI 结果写进输入框了，重新点开节点就没了」就是这么来的。
+   */
+  watch(
+    () => deps.props.data?.barPromptDoc,
+    (next) => {
+      if (next !== undefined && next !== null) return
+      if (promptDoc.value !== undefined) promptDoc.value = undefined
+    },
+  )
+
   function onPromptUpdate(v: string): void {
     prompt.value = v
+    /**
+     * 后台正在改写这个输入框：这时候**只读不写**。
+     *
+     * 后台每拍写 `barPrompt`（或 `text`）时会顺手删掉旧的富文本快照；前端若把编辑器
+     * 跟着同步出来的内容再写回去，会把刚删掉的快照又写回来（旧快照会把结果盖回去，
+     * 用户 2026-11-16 报过同一个坑）。等任务结束后用户再编辑，才恢复前端写。
+     */
+    const rs = deps.props.data?.runState as { status?: unknown; actionId?: unknown } | undefined
+    if (rs?.status === 'running' && rs?.actionId === AI_REWRITE_ACTION_ID) return
     // 对话模式：输入框内容 = 「你的问题」，落 barPrompt（绝不写 data.text ——
     // 那是节点正文/模型答案，用户 2026-11-10）。
     if (conversationMode()) {

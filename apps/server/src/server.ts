@@ -375,6 +375,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
         platformValues[fieldOfKey(k)] = v
       }
       const accounts = accountsForPlatform(keyConfig, meta[p.id], p.id)
+      // 内部动作（底栏 AI 按钮那类）不给 AI 看：它不是用户能在菜单里选的模型
+      const publicActions = registry.publicActionsOf(p)
       out.push({
         id: p.id,
         ...(p.title ? { title: p.title } : {}),
@@ -401,7 +403,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
             .map((f) => f.key)
             .filter((k) => a.values[k] !== undefined && a.values[k] !== ''),
         })),
-        models: p.actions.map((a) => ({
+        models: publicActions.map((a) => ({
           id: a.id,
           title: a.title,
           ...(a.description ? { description: displayDescription(a.description) } : {}),
@@ -1514,7 +1516,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     for (const f of scanned.failures) {
       console.warn('[cloud-server] provider 加载失败 ' + f.file + '：' + f.error)
     }
-    return { count: registry.listActions().length, version: registry.contentVersion }
+    return { count: registry.listPublicActions().length, version: registry.contentVersion }
   }
 
   /**

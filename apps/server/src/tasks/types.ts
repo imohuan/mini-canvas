@@ -22,6 +22,22 @@ export interface Job {
   providerId: string
   /** provider 自己的任务号（后台内部用，前端不关心） */
   providerTaskId?: string
+  /**
+   * 文本产物写进节点的**哪个 data 字段**（缺省 `text` = 节点正文）。
+   *
+   * 由动作声明 + 下单参数定（下单时校验，不合法直接拒绝）。AI 按钮改写的是输入框，
+   * 输入框可能绑 `barPrompt`（图片 / 视频节点、文本节点的对话提问）也可能绑 `text`，
+   * 写错字段会把模型答案顶掉 —— 所以字段名要跟着单子走，不能写死。
+   */
+  textField?: string
+  /** 写文本时顺手删掉的 data 字段（浅合并删不掉，只能显式删；如旧的富文本快照） */
+  textUnset?: string[]
+  /**
+   * 运行中把节点标成 `soft`（内容照常可看、可拖，只在右上角挂一个小胶囊）。
+   *
+   * 下单时从动作声明里快照下来 —— 清单之后被重载也不影响已经在跑的这一单。
+   */
+  softWhileRunning?: boolean
   status: JobStatus
   progress?: number
   message?: string

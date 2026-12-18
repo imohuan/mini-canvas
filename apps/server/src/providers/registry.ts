@@ -52,6 +52,22 @@ export class ProviderRegistry {
     return all.sort((a, b) => (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY))
   }
 
+  /**
+   * 对外可见的动作（给前端的菜单、平台管理页、给 AI 看的清单）。
+   *
+   * 标了 `internal` 的动作只给前端代码按 id 下单用（底栏 AI 按钮就是这种）：
+   * 用户看到的按钮由底栏自己画，不该因为后台多了条动作就在模型下拉里凭空多出一项。
+   * 注意 `getAction` / `providerOf` 仍然认内部动作 —— 下单、取消、续查都得路由得回去。
+   */
+  listPublicActions(): ActionDef[] {
+    return this.listActions().filter((a) => a.internal !== true)
+  }
+
+  /** 某个平台对外可见的动作（平台管理页的模型行、给 AI 看的平台视图用） */
+  publicActionsOf(provider: Provider): ActionDef[] {
+    return provider.actions.filter((a) => a.internal !== true)
+  }
+
   /** 按动作 id 找动作（找不到 undefined） */
   getAction(actionId: string): ActionDef | undefined {
     const owner = this.actionOwner.get(actionId)
