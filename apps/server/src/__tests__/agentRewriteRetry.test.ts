@@ -72,13 +72,14 @@ function makeFakeSdk(opts: FakeSdkOptions) {
   return { sdk, state }
 }
 
-function makeProvider(opts: FakeSdkOptions) {
+function makeProvider(opts: FakeSdkOptions & { onStream?: (id: string, text: string) => void }) {
   const { sdk, state } = makeFakeSdk(opts)
   const provider = createAgentChatProvider({
     config: {
       resolveModel: async () => ({ configured: true, modelId: 'fake', provider: 'fake' }),
     },
     loadSdk: async () => sdk,
+    ...(opts.onStream ? { onStream: (id: string, text: string) => opts.onStream!(id, text) } : {}),
   })
   return { provider, state }
 }
@@ -203,4 +204,31 @@ describe('取消：真掐断上游（两条动作都一样）', () => {
       expect(state.aborted.some((v) => v)).toBe(true)
     }, 20_000)
   }
+})
+
+describe('文本流增量回调（onStream）', () => {
+  it('每段上游 delta 到达就回调一次（不再等 500ms 轮询），累计文本逐步变长', async () => {
+    const seen: string[] = []
+    const { provider } = makeProvider({
+      rounds: [
+        {
+          frames: [deltaFrame('一'), deltaFrame('二'), deltaFrame('三'), deltaFrame('四')],
+          gapMs: 60,
+          final: doneFrame('completed'),
+        },
+      ],
+      onStream: (_id, text) => seen.push(text),
+    })
+    const action = provider.actions.find((a) => a.id === AGENT_REWRITE_ACTION_ID)!
+    const submitted = await action.submit!({ action, input: retryInput() }, undefined)
+    expect('taskId' in submitted).toBe(true)
+    if (!('taskId' in submitted)) return
+    const settled = await waitSettled((id) => action.poll!(id, { action }), submitted.taskId)
+    expect(settled.status).toBe('done')
+    expect(seen.length).toBeGreaterThanOrEqual(3)
+    expect(seen[seen.length - 1]).toBe('一二三四')
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i].length).toBeGreaterThan(seen[i - 1].length)
+    }
+  })
 })

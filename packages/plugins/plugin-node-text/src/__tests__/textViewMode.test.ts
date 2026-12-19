@@ -12,7 +12,7 @@
  * 期望值全部来自上面这条需求（字面写死），不是照着实现反推出来的。
  */
 import { describe, it, expect } from 'vitest'
-import { isSkeletonMode, resolveLodThresholds, resolveTextContentSpec } from '../textViewMode'
+import { isSkeletonMode, resolveDisplayText, resolveLodThresholds, resolveTextContentSpec } from '../textViewMode'
 
 /** 默认阈值：fullZoom=max(titleScaleMinZoom,0.2)=0.5、iconZoom=max(textLodIconZoom,0.05)=0.18 */
 const base = { editing: false, zoom: 1, fullZoom: 0.5, iconZoom: 0.18 }
@@ -85,6 +85,23 @@ describe('resolveLodThresholds：两个可配阈值怎么收敛成分级边界',
 
   it('配置被改坏（字符串/NaN）→ 该项回落默认而不是让分级失效', () => {
     expect(resolveLodThresholds('0.9', Number.NaN)).toEqual({ fullZoom: 0.5, iconZoom: 0.18 })
+  })
+})
+
+describe('正文流式预览', () => {
+  it('运行中且收到流式预览 → 正文显示预览（一段一段长出来）', () => {
+    expect(resolveDisplayText('原文', 'running', '原文第一段')).toBe('原文第一段')
+    expect(resolveDisplayText('原文', 'running', '原文第一段第二段')).toBe('原文第一段第二段')
+  })
+
+  it('运行中还没收到预览 → 先显示原文', () => {
+    expect(resolveDisplayText('原文', 'running', null)).toBe('原文')
+  })
+
+  it('完成 / 失败后 → 回到节点里的权威文本（不把半截预览留在正文里）', () => {
+    expect(resolveDisplayText('最终结果', 'done', '半截预览')).toBe('最终结果')
+    expect(resolveDisplayText('原文', 'error', '半截预览')).toBe('原文')
+    expect(resolveDisplayText('原文', undefined, '半截预览')).toBe('原文')
   })
 })
 

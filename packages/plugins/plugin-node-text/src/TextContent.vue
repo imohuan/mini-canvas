@@ -34,7 +34,7 @@
 import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useCanvasRender, useUiComponent } from '@plume-canvas/canvas-render'
 import type { TextNodeService } from './nodeTextPlugin'
-import { isSkeletonMode, resolveLodThresholds, resolveTextContentSpec } from './textViewMode'
+import { isSkeletonMode, resolveDisplayText, resolveLodThresholds, resolveTextContentSpec } from './textViewMode'
 import { beginEdit, endEdit, isTextEditing } from './textEditSession'
 import { resolveScrollbarThumb, scrollStepForWheel, scrollTopForThumbDrag } from './textScrollbar'
 import TextSkeleton from './TextSkeleton.vue'
@@ -42,7 +42,7 @@ import TextSkeleton from './TextSkeleton.vue'
 /** 内容区固定内边距（px）：横条要在这个框里排，所以外层与预览字共享同一组数值 */
 const CONTENT_PADDING = 16
 
-const props = defineProps<{ id: string; data: { text?: string } }>()
+const props = defineProps<{ id: string; data: Record<string, unknown> }>()
 
 // 统一渲染上下文经 useCanvasRender() 取(宿主 provide)；ctx 是裸内核上下文(boot 后已就绪，见 CanvasSurface)。
 // 根 Context 没有服务属性 Proxy（declare module 只增强类型）；这里用 ctx.get 取 text 服务，避免 ctx.text 运行时为 undefined。
@@ -56,12 +56,21 @@ function textService() {
 
 // 编辑态来自会话（按 nodeId 记名），同包组件/测试共享同一份真相
 const editing = computed(() => isTextEditing(props.id))
-const draft = ref('')
+const draft = ref<string>('')
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const previewEl = ref<HTMLDivElement | null>(null)
 const scrollTrackEl = ref<HTMLElement | null>(null)
 // 本地展示值：init 自 props.data，编辑后本地回显
-const shown = ref(props.data.text ?? '')
+const shown = ref(typeof props.data.text === 'string' ? props.data.text : '')
+/**
+ * 运行期流式预览（不落盘）：全局 SSE 的 task-stream 每来一段就更新。
+ * 只有这条流写入的字段是正文（textField === 'text'）时才在节点里显示 ——
+ * 改写提问（barPrompt）不能顶掉正文答案；任务结束 runState 离开 running 就自动回到 shown。
+ */
+const streamText = ref<string | null>(null)
+const runStatus = computed(() => (props.data.runState as { status?: unknown } | undefined)?.status)
+const displayText = computed(() => resolveDisplayText(shown.value, runStatus.value, streamText.value))
+watch(runStatus, () => { streamText.value = null })
 
 // 外部写回同步：撤销/重做、AI 或别的插件改 data.text 时，本地展示值要跟着变。
 // 不加这个 watch 时 shown 只在 setup 初始化一次，撤销后画面仍显示旧文本（B 类缺口）。
@@ -237,12 +246,46 @@ function endThumbDrag(e: PointerEvent): void {
 }
 
 watch(
-  [shown, () => spec.value.mode],
+  [displayText, () => spec.value.mode],
   () => void nextTick(syncScrollbar),
   { flush: 'post' },
 )
 
+/** SSE 端点：与底栏 / 宿主同一条规则（设置里的服务地址优先，同源归一成路径）。 */
+let offStream: (() => void) | null = null
+function streamSsePath(): string {
+  let base = ''
+  try {
+    const fromSettings = ctx.tryGet<{ get(key: string): unknown }>('settings')?.get('agentBaseUrl')
+    if (typeof fromSettings === 'string' && fromSettings) base = fromSettings.trim()
+    if (!base) {
+      const agent = ctx.tryGet<{ state?: { baseUrl?: string } }>('agent')
+      base = typeof agent?.state?.baseUrl === 'string' ? agent.state.baseUrl.trim() : ''
+    }
+  } catch { /* 拿不到就用同源 */ }
+  if (!base) return '/api/kv/events'
+  try {
+    const target = new URL(base.replace(/\/+$/, '') + '/api/kv/events', location.href)
+    return target.origin === location.origin ? target.pathname : target.href
+  } catch {
+    return base.replace(/\/+$/, '') + '/api/kv/events'
+  }
+}
+function subscribeStream(): void {
+  const registry = (globalThis as unknown as {
+    __plumeKvEvents?: { subscribe?: (p: string, cb: (e: unknown) => void) => () => void }
+  }).__plumeKvEvents
+  if (typeof registry?.subscribe !== 'function') return
+  offStream = registry.subscribe(streamSsePath(), (event) => {
+    const e = event as { type?: unknown; nodeId?: unknown; textField?: unknown; text?: unknown }
+    if (!e || e.type !== 'task-stream') return
+    if (e.nodeId !== props.id || e.textField !== 'text') return
+    if (typeof e.text === 'string') streamText.value = e.text
+  })
+}
+
 onMounted(() => {
+  subscribeStream()
   void nextTick(syncScrollbar)
   // 卡片 resize、字体变化、内容换行变化都会改 scrollHeight；量到就重算滑块。
   if (typeof ResizeObserver === 'undefined') return
@@ -330,6 +373,8 @@ function stop(e: MouseEvent): void {
 }
 
 onBeforeUnmount(() => {
+  offStream?.()
+  offStream = null
   scrollbarRo?.disconnect()
   scrollbarRo = null
   if (scrollbarActiveTimer) clearTimeout(scrollbarActiveTimer)
@@ -355,7 +400,7 @@ onBeforeUnmount(() => {
       <TextSkeleton
         v-if="isSkeletonMode(spec.mode)"
         class="skeleton"
-        :text="shown"
+        :text="displayText"
         :density="skeletonDensity"
         :width-hint="boxHint.width"
         :height-hint="boxHint.height"
@@ -392,11 +437,11 @@ onBeforeUnmount(() => {
       >
         <!-- 空态完全走默认组件的默认 UI（column + md），与其它节点同一观感 -->
         <NodeEmptyState
-          v-if="!shown && NodeEmptyState"
+          v-if="!displayText && NodeEmptyState"
           text="（空）"
           description="双击编辑"
         />
-        <template v-else>{{ shown || '（空）' }}</template>
+        <template v-else>{{ displayText || '（空）' }}</template>
       </div>
 
     </div>

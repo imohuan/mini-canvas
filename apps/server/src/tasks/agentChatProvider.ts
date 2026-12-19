@@ -29,6 +29,12 @@ export interface AgentChatDeps {
   }
   loadSdk: () => Promise<unknown>
   onError?: (message: string, err?: unknown) => void
+  /**
+   * 文本流增量回调：每收到一段上游 delta 就报一次（按 40ms 节流）。
+   * 宿主据此立即广播 task-stream —— 不再等 500ms/1000ms 的轮询，
+   * 否则响应很快的中转站会在下一次轮询前就完成，前端只看得到「最后一次性出现」。
+   */
+  onStream?: (providerTaskId: string, text: string, stats: { chars?: number; tokens?: number }) => void
 }
 
 export const AGENT_CHAT_ACTION_ID = 'agent:chat'
@@ -400,6 +406,7 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
     const gen = llm.streamGenerate({ newMessages: messages, signal: ctrl.signal })
     let acc = ''
     const startedAt = Date.now()
+    let lastStreamAt = 0
 
     /**
      * 等首包期间也要让界面动起来（用户 2026-11-10：不能从 5% 一步跳到完成）。
@@ -446,6 +453,11 @@ export function createAgentChatProvider(deps: AgentChatDeps): Provider {
         st.text = acc
         st.message = '生成中…'
         st.stats = estimateStats(acc)
+        const now = Date.now()
+        if (deps.onStream && now - lastStreamAt >= 40) {
+          lastStreamAt = now
+          deps.onStream(taskId, acc, st.stats)
+        }
         // 文本模型没有真实百分比（上游只吐字，不报进度）。这里用**时间**推：
         //   · 0~3s 慢慢从 5 → 30（先让卡片看起来"动起来"）
         //   · 之后每秒再 +2，封顶 95（剩下的留给终态）

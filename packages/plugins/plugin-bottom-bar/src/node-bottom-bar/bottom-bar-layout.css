@@ -71,17 +71,9 @@
   backdrop-filter: blur(2px);
 }
 
-/* 展开态：固定尺寸、随视口限高；面板本身仍是同一套内容 */
+/* 展开态：只换位置（居中 + 遮罩），宽度/排版与未展开完全同一套 */
 .nb-root.is-expanded {
-  width: min(760px, 100%);
-  max-height: calc(100vh - 64px);
-  overflow-y: auto;
-  overflow-x: hidden;
   box-shadow: var(--ui-shadow-lg, 0 24px 64px rgb(15 23 42 / 0.2));
-}
-/* 展开态：输入区给足高度（大窗口的意义就是能一次写很多） */
-.nb-root.is-expanded .nb-editor {
-  --nb-max: 40vh;
 }
 
 .nb-root {

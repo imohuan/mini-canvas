@@ -29,7 +29,7 @@ const referenceTip = computed(() =>
 </script>
 
 <template>
-  <div v-if="!expanded" class="nb-pills">
+  <div class="nb-pills">
     <TooltipProvider :delay-duration="220">
       <Tooltip>
         <TooltipTrigger as-child>

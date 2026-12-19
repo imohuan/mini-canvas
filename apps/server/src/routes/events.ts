@@ -35,6 +35,8 @@ export interface TaskStreamEvent {
   taskId: string
   /** 产生这条流的动作 id；前端据此只让改写任务驱动输入框预览（chat 答案不能顶掉提问） */
   actionId?: string
+  /** 文本写进节点的哪个字段（缺省 text = 正文） */
+  textField?: string
   text: string
   stats?: { chars?: number; tokens?: number }
 }

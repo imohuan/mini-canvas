@@ -76,6 +76,13 @@ const panelStyle = computed<Record<string, string>>(() => ({
   // 宽度全局一份（用户 2026-11-18）：所有节点类型的底栏同宽
   width: metrics.value.panelWidth + 'px',
 }))
+/**
+ * 展开态照搬未展开的宽度（用户 2026-12-19）：之前固定 760px 把宽底栏挤成窄列，
+ * 换行、卡片排布全变了。现在用同一份 panelWidth，只兜底不超过视口。
+ */
+const expandedPanelStyle = computed<Record<string, string>>(() => ({
+  width: `min(${metrics.value.panelWidth}px, calc(100vw - 64px))`,
+}))
 
 /**
  * 贴边收拢：底栏宽度固定，节点靠近视口左右边缘时会被裁掉一半。
@@ -901,7 +908,7 @@ onBeforeUnmount(() => {
       ref="barEl"
       class="nb-root nodrag nopan"
       :class="{ 'is-expanded': expanded, 'is-ai-locking': aiEditorLocked }"
-      :style="expanded ? undefined : [panelStyle, barShift ? { transform: 'translateX(' + barShift + 'px)' } : undefined]"
+      :style="expanded ? expandedPanelStyle : [panelStyle, barShift ? { transform: 'translateX(' + barShift + 'px)' } : undefined]"
       :role="expanded ? 'dialog' : undefined"
       :aria-modal="expanded ? 'true' : undefined"
       data-testid="node-bottom-bar"

@@ -300,6 +300,15 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   const builtinProvidersDir = path.join(PACKAGE_ROOT, 'providers')
   const registry = new ProviderRegistry()
   /**
+   * provider 每吐一段文本先走到这里；TaskManager 在第 480 行才创建，
+   * 这里用闭包延迟到运行时再转发（创建完成前不会有任务提交）。
+   */
+  let streamAgentText = (
+    _providerTaskId: string,
+    _text: string,
+    _stats?: { chars?: number; tokens?: number },
+  ): void => {}
+  /**
    * 内置 agent-chat 平台：首次启动装一次，之后每次 reload 也要补一份。
    * 收成一处，免得两条路径的构造参数写歪（第一次热重载就是这么把它弄丢的）。
    */
@@ -308,6 +317,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       get config() { return agentServices().config },
       loadSdk: () => agentServices().loadSdk(),
       onError: (message, err) => console.warn(message, err),
+      onStream: (providerTaskId, text, stats) => streamAgentText(providerTaskId, text, stats),
     })
   const scanned = await loadProvidersFromSources({
     userDir: providersDir,
@@ -571,6 +581,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       }),
     onError: (message, err) => console.warn(message, err),
   })
+
+  streamAgentText = (providerTaskId, text, stats) => tasks.streamText(providerTaskId, text, stats)
 
   /**
    * 历史变化 → 惊动实时通道。

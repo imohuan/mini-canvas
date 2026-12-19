@@ -84,3 +84,11 @@ function numOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+/**
+ * 节点正文该显示什么：运行中且有流式预览用预览，其余一律用节点里的权威文本。
+ * 任务结束（done / error）或预览还没到时都回到 shown —— 不把半截预览留在正文里。
+ */
+export function resolveDisplayText(shown: string, runStatus: unknown, streamText: string | null): string {
+  return runStatus === 'running' && streamText !== null ? streamText : shown
+}
+

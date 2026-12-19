@@ -80,6 +80,8 @@ export interface TaskDeps {
     nodeId: string
     taskId: string
     actionId: string
+    /** 文本写进节点的哪个字段（缺省 text = 正文）：前端据此决定是否在正文里显示预览 */
+    textField?: string
     text: string
     stats?: { chars?: number; tokens?: number }
   }) => void
@@ -204,9 +206,31 @@ export class TaskManager {
     nodeId: string
     taskId: string
     actionId: string
+    textField?: string
     text: string
     stats?: { chars?: number; tokens?: number }
   }) => void
+
+  /**
+   * 文本 provider 每吐一段就推给前端（不落盘、不进历史；终态仍由 finish 一次写）。
+   * provider 只知道自己发的 taskId，这里按 providerTaskId 找回 job 再广播。
+   */
+  streamText(providerTaskId: string, text: string, stats?: { chars?: number; tokens?: number }): void {
+    for (const job of this.jobs.values()) {
+      if (job.providerTaskId !== providerTaskId) continue
+      if (job.status !== 'running') return
+      this.onTaskStream?.({
+        canvasId: job.canvasId,
+        nodeId: job.nodeId,
+        taskId: job.id,
+        actionId: job.actionId,
+        textField: job.textField ?? 'text',
+        text,
+        ...(stats ? { stats } : {}),
+      })
+      return
+    }
+  }
 
   /**
    * 停掉所有在跑的任务（服务关停 / 测试收尾）。
@@ -940,6 +964,7 @@ export class TaskManager {
               nodeId: job.nodeId,
               taskId: job.id,
               actionId: job.actionId,
+              textField: job.textField ?? 'text',
               text: poll.partialText,
               ...(streamStats ? { stats: streamStats } : {}),
             })
