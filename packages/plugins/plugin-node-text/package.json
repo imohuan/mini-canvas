@@ -1,12 +1,15 @@
 {
   "name": "@plume-canvas/plugin-node-text",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "type": "module",
   "plume": {
     "title": "文本节点",
     "description": "文本节点：双击编辑 + 生成",
     "pluginName": "text",
-    "builtin": true
+    "builtin": true,
+    "web": {
+      "entry": "dist/plugin-node-text.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
