@@ -7,6 +7,28 @@ import type { ModelIcon } from './modelIcons'
 /** 图标判定收在 actionIcon：provider 的 icon → 图标名 → 标题猜测 → 兜底 */
 import { resolveActionIcon, type ModelIconServiceLike } from './actionIcon'
 
+/**
+ * 模型菜单里展示的 provider 来源：告诉用户这个模型是随包自带、数据目录里的，
+ * 还是某个插件带来的。老 provider 没带这些字段时返回空串，界面保持原样。
+ */
+export function providerSourceLabel(action: Pick<
+  BarAction,
+  'providerTitle' | 'providerOrigin' | 'providerOwner'
+>): string {
+  const originText =
+    action.providerOrigin === 'plugin'
+      ? '插件 · ' + (action.providerOwner?.title || action.providerOwner?.id || '')
+      : action.providerOrigin === 'builtin'
+        ? '随包自带'
+        : action.providerOrigin === 'user'
+          ? '数据目录'
+          : ''
+  return [action.providerTitle, originText]
+    .map((v) => String(v ?? '').trim())
+    .filter(Boolean)
+    .join(' · ')
+}
+
 interface ActionDeps {
   ctx: CanvasRenderContext['ctx']
   host: CanvasRenderContext['host']
@@ -88,6 +110,7 @@ export function useBottomBarActions(
       /** 模型图标：provider 自带 → Agent 平台图标 → 本地兜底 */
       model: modelIconOfAction(a),
       group: a.group,
+      source: providerSourceLabel(a),
     })),
   )
 
@@ -110,6 +133,9 @@ export function useBottomBarActions(
   const currentAction = computed<BarAction | undefined>(() => actions.value.find((a) => a.id === currentId.value))
   const currentActionLabel = computed(
     () => actionOptions.value.find((o) => o.value === currentId.value)?.label ?? '',
+  )
+  const currentActionSource = computed(
+    () => actionOptions.value.find((o) => o.value === currentId.value)?.source ?? '',
   )
 
   function plainObject(v: unknown): Record<string, unknown> | undefined {
@@ -242,6 +268,7 @@ export function useBottomBarActions(
     currentId,
     currentAction,
     currentActionLabel,
+    currentActionSource,
     currentModelIcon,
     values,
     storedActionId,

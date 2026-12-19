@@ -31,6 +31,12 @@ export interface BarActionLike {
   panelHtml?: string
   /** 所属平台的图标（动作与品牌都认不出时兜底，用户口径 2026-11-10） */
   providerIcon?: string
+  /** 所属平台的来源信息（底栏菜单显示「由哪个插件提供」） */
+  providerId?: string
+  providerTitle?: string
+  providerOrigin?: 'user' | 'plugin' | 'builtin'
+  providerFile?: string
+  providerOwner?: { kind: 'plugin'; id: string; title?: string }
   /** 所属平台的账号清单（多于一个才带；底栏在模型行右侧出「账号」二级菜单） */
   accounts?: Array<{ id: string; name?: string }>
   /** 平台默认账号 id（不选号时用它） */
@@ -88,6 +94,15 @@ export function toBarAction(
       : {}),
   ...(typeof def.providerIcon === 'string' && def.providerIcon.trim() !== ''
     ? { providerIcon: def.providerIcon }
+    : {}),
+  ...(typeof def.providerId === 'string' && def.providerId ? { providerId: def.providerId } : {}),
+  ...(typeof def.providerTitle === 'string' && def.providerTitle ? { providerTitle: def.providerTitle } : {}),
+  ...(def.providerOrigin === 'user' || def.providerOrigin === 'plugin' || def.providerOrigin === 'builtin'
+    ? { providerOrigin: def.providerOrigin }
+    : {}),
+  ...(typeof def.providerFile === 'string' && def.providerFile ? { providerFile: def.providerFile } : {}),
+  ...(def.providerOwner && typeof def.providerOwner === 'object'
+    ? { providerOwner: def.providerOwner }
     : {}),
   ...(def.cancellable === true ? { cancellable: true } : {}),
   /*

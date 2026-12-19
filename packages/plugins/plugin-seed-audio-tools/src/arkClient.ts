@@ -65,18 +65,27 @@ function trimBase(base: string): string {
 export function mimeOfAudioName(name: string): string {
   const ext = (name.match(/\.([a-z0-9]+)(?:\?|#|$)/i)?.[1] ?? '').toLowerCase()
   if (ext === 'wav') return 'audio/wav'
-  if (ext === 'mp3') return 'audio/mpeg'
+  // 方舟只认 data URL 里的 wav / mp3 子类型；写 audio/mpeg 会被拒。
+  if (ext === 'mp3') return 'audio/mp3'
   if (ext === 'ogg' || ext === 'opus') return 'audio/ogg'
   if (ext === 'm4a' || ext === 'aac') return 'audio/mp4'
   if (ext === 'flac') return 'audio/flac'
   return 'audio/mpeg'
 }
 
-/** blob → data URL（分轨用；视频不走这条，见 videoSource.ts） */
-export function blobToDataUrl(blob: Blob): Promise<string> {
+/** blob → data URL（分轨用；视频不走这条，见 videoSource.ts）。mime 可覆盖 Blob 自带的类型。 */
+export function blobToDataUrl(blob: Blob, mime?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onload = () => {
+      const raw = String(reader.result || '')
+      if (!mime || !raw.startsWith('data:')) {
+        resolve(raw)
+        return
+      }
+      const comma = raw.indexOf(',')
+      resolve(comma >= 0 ? 'data:' + mime + ';base64,' + raw.slice(comma + 1) : raw)
+    }
     reader.onerror = () => reject(new Error('读取音频文件失败'))
     reader.readAsDataURL(blob)
   })

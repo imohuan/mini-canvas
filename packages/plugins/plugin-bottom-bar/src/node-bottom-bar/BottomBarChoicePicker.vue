@@ -32,6 +32,8 @@ const props = defineProps<{
   options: ActionChoice[]
   currentId: string
   currentLabel: string
+  /** 当前动作的 provider 来源（悬停触发器时显示） */
+  currentSource?: string
   currentModelIcon: ModelIcon | null
   disabled?: boolean
   /** 当前动作所属平台的账号（多于一个才在触发器上显示账号入口） */
@@ -76,6 +78,7 @@ const items = computed(() =>
     :trigger-label="currentLabel || '选择模型'"
     :trigger-icon="currentModelIcon"
     trigger-title="选择生成模型"
+    :trigger-hint="currentSource"
     title="生成模型"
     :disabled="disabled"
     :accounts="accounts"

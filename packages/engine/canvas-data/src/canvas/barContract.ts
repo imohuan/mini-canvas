@@ -56,6 +56,12 @@ export interface BarAction {
   /** 图标（opaque 句柄：SVG 字符串，或 data:image/…;base64,…） */
   icon?: string
   group?: string
+  /** 所属 provider 的展示信息（来自 /api/actions；老宿主没有就不显示） */
+  providerId?: string
+  providerTitle?: string
+  providerOrigin?: 'user' | 'plugin' | 'builtin'
+  providerFile?: string
+  providerOwner?: { kind: 'plugin'; id: string; title?: string }
   fields?: ToolParamDef[]
   templates?: ToolTemplate[]
   /** provider 自带的 HTML 配置面板（宿主在沙箱 iframe 里渲染） */

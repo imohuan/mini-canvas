@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Provider } from '../providers/types'
@@ -60,6 +61,28 @@ function stubFetch(body: unknown = { content: { audios: [{ url: 'https://cdn.exa
 }
 
 const PROMPT = [{ type: 'prompt' as const, value: '女声清晰自然地说道：欢迎体验音频生成。' }]
+const HAS_FFMPEG = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0
+
+function tinyWav(): Buffer {
+  const sampleRate = 8000
+  const samples = 800
+  const data = Buffer.alloc(samples * 2)
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + data.length, 4)
+  header.write('WAVE', 8)
+  header.write('fmt ', 12)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(sampleRate, 24)
+  header.writeUInt32LE(sampleRate * 2, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write('data', 36)
+  header.writeUInt32LE(data.length, 40)
+  return Buffer.concat([header, data])
+}
 
 describe('seed-audio-volc provider（Seed Audio 1.5）', () => {
   afterEach(() => {
@@ -194,16 +217,40 @@ describe('seed-audio-volc provider（Seed Audio 1.5）', () => {
           { type: 'prompt', value: '接着说再见' },
         ],
         resources: [
-          { id: 'nA', kind: 'audio', name: '甲', url: 'data:audio/mpeg;base64,AAA' },
-          { id: 'nB', kind: 'audio', name: '乙', url: 'data:audio/mpeg;base64,BBB' },
+          { id: 'nA', kind: 'audio', name: '甲', url: 'data:audio/mp3;base64,AAA' },
+          { id: 'nB', kind: 'audio', name: '乙', url: 'data:audio/mp3;base64,BBB' },
         ],
       })
       const body = stub.calls[0]!.body
       expect(body.content.slice(1)).toEqual([
-        { type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,AAA' }, role: 'reference_audio' },
-        { type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,BBB' }, role: 'reference_audio' },
+        { type: 'audio_url', audio_url: { url: 'data:audio/mp3;base64,AAA' }, role: 'reference_audio' },
+        { type: 'audio_url', audio_url: { url: 'data:audio/mp3;base64,BBB' }, role: 'reference_audio' },
       ])
       expect(body.content[0].text).toBe('照着@音频2的声音说你好，然后@音频1接着说再见')
+    } finally {
+      stub.restore()
+    }
+  })
+
+  it.skipIf(!HAS_FFMPEG)('参考音频先用 ffmpeg 预处理成方舟接受的 WAV，再提交', async () => {
+    const stub = stubFetch()
+    try {
+      const p = await load()
+      const action = p.actions[0]!
+      // 模拟画布资源的真实形态：MP3 被 host 解析成 audio/mpeg，方舟会拒绝这个子类型。
+      const input = 'data:audio/mpeg;base64,' + tinyWav().toString('base64')
+      await p.submit(action, {
+        canvasId: 'c1', nodeId: 'n1', actionId: action.id,
+        prompts: PROMPT,
+        resources: [{ id: 'nA', kind: 'audio', name: '参考.mp3', url: input }],
+      })
+      const content = stub.calls[0]!.body.content as Array<{ audio_url?: { url?: string } }>
+      const sent = String(content[1]?.audio_url?.url || '')
+      expect(sent).toMatch(/^data:audio\/wav;base64,/)
+      expect(sent).not.toContain('audio/mpeg')
+      const out = Buffer.from(sent.slice(sent.indexOf(',') + 1), 'base64')
+      expect(out.subarray(0, 4).toString('ascii')).toBe('RIFF')
+      expect(out.subarray(8, 12).toString('ascii')).toBe('WAVE')
     } finally {
       stub.restore()
     }
@@ -217,7 +264,7 @@ describe('seed-audio-volc provider（Seed Audio 1.5）', () => {
       await p.submit(action, {
         canvasId: 'c1', nodeId: 'n1', actionId: action.id,
         prompts: [{ type: 'prompt', value: '你好呀' }],
-        resources: [{ id: 'nA', kind: 'audio', url: 'data:audio/mpeg;base64,AAA' }],
+        resources: [{ id: 'nA', kind: 'audio', url: 'data:audio/mp3;base64,AAA' }],
       })
       const text = String(stub.calls[0]!.body.content[0].text)
       expect(text).toContain('@音频1')
@@ -238,7 +285,7 @@ describe('seed-audio-volc provider（Seed Audio 1.5）', () => {
         values: { format: 'mp3', speechRate: 0 },
         resources: [
           { id: 'v', kind: 'video', name: '片段', url: 'https://cdn.example.com/clip.mp4' },
-          { id: 'a', kind: 'audio', name: '音色', url: 'data:audio/mpeg;base64,AAA' },
+          { id: 'a', kind: 'audio', name: '音色', url: 'data:audio/mp3;base64,AAA' },
         ],
       })
       expect('done' in r).toBe(true)
@@ -247,7 +294,7 @@ describe('seed-audio-volc provider（Seed Audio 1.5）', () => {
         type: 'video_url', video_url: { url: 'https://cdn.example.com/clip.mp4' }, role: 'reference_video',
       })
       expect(content[2]).toEqual({
-        type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,AAA' }, role: 'reference_audio',
+        type: 'audio_url', audio_url: { url: 'data:audio/mp3;base64,AAA' }, role: 'reference_audio',
       })
     } finally {
       stub.restore()
@@ -326,7 +373,7 @@ describe('seed-audio-volc provider（Seed Audio 1.5）', () => {
         prompts: [{ type: 'prompt', value: '@音频1 说话' }],
         resources: [
           { id: 'i1', kind: 'image', url: 'data:image/png;base64,IMG' },
-          ...[1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: 'a' + i, kind: 'audio', url: 'data:audio/mpeg;base64,A' + i })),
+          ...[1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: 'a' + i, kind: 'audio', url: 'data:audio/mp3;base64,A' + i })),
         ],
       })
       const content = stub.calls[0]!.body.content as Array<Record<string, unknown>>

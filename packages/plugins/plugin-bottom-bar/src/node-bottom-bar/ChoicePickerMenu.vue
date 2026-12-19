@@ -42,6 +42,8 @@ const props = withDefaults(
     triggerIcon?: ModelIcon | null
     /** 触发器 aria / title（底栏「选择生成模型」，弹窗「适用模型」） */
     triggerTitle?: string
+    /** 触发器悬停时追加的来源说明（如「火山引擎 · 音频生成 · 随包自带」） */
+    triggerHint?: string
     title?: string
     railLabel?: string
     placeholder?: string
@@ -181,6 +183,7 @@ function pickAccount(itemId: string, accountId: string): void {
               :disabled="disabled"
               :aria-expanded="open"
               :aria-label="triggerTitle"
+              :title="triggerHint ? triggerLabel + ' · ' + triggerHint : triggerTitle"
             >
               <span v-if="triggerIcon" class="nb-model-badge" :data-tone="triggerIcon.tone"
                 aria-hidden="true" v-html="triggerIcon.svg" />

@@ -240,6 +240,16 @@ export const actionsPlugin: PluginModule = {
         // 模型开关：用户关掉的模型不下发，底栏下拉里就没有它
         const admin = ctx.tryGet<{ disabledModelsOf?(id: string): string[] }>('providerAdmin')
         return admin?.disabledModelsOf?.(id) ?? []
+      }, (id) => {
+        // 来源：底栏模型菜单要显示这个 provider 是随包自带，还是某个插件带来的
+        const admin = ctx.tryGet<{
+          sourceOf?(id: string): {
+            origin: 'user' | 'plugin' | 'builtin'
+            file?: string
+            owner?: { kind: 'plugin'; id: string; title?: string }
+          } | undefined
+        }>('providerAdmin')
+        return admin?.sourceOf?.(id)
       }),
     )
     // 动作文案（下拉标题 / 发送按钮里的价格）：provider 声明了函数，由后台执行后下发字符串。

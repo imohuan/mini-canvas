@@ -57,4 +57,34 @@ describe('GET /api/actions', () => {
     expect(after.version).toBeGreaterThan(first.version)
     expect(after.actions.map((a: ActionDef) => a.id)).toContain('third:x')
   })
+
+  it('动作带上 provider 来源，底栏才能显示是哪个插件提供的', async () => {
+    const sourceApp = new Hono()
+    sourceApp.route(
+      '/',
+      actionsRoutes(
+        registry,
+        undefined,
+        undefined,
+        (id) =>
+          id === 'mine'
+            ? {
+                origin: 'plugin',
+                file: 'mine.js',
+                owner: { kind: 'plugin', id: 'plugin-a', title: '插件 A' },
+              }
+            : { origin: 'builtin', file: 'web2api.js' },
+      ),
+    )
+    const body = await j(await sourceApp.request('/api/actions'))
+    const mine = body.actions.find((x: Record<string, unknown>) => x.id === 'mine:txt2img')
+    expect(mine).toMatchObject({
+      providerId: 'mine',
+      providerOrigin: 'plugin',
+      providerOwner: { kind: 'plugin', id: 'plugin-a', title: '插件 A' },
+      providerFile: 'mine.js',
+    })
+    const builtin = body.actions.find((x: Record<string, unknown>) => x.id === 'web2api:doubao-image-seedream45')
+    expect(builtin).toMatchObject({ providerOrigin: 'builtin', providerFile: 'web2api.js' })
+  })
 })

@@ -112,6 +112,7 @@ const {
   currentId,
   currentAction,
   currentActionLabel,
+  currentActionSource,
   currentModelIcon,
   values,
   storedActionId,
@@ -280,7 +281,7 @@ const actionChoices = computed(() =>
       value: o.value,
       label: o.label,
       description: o.description ?? '',
-      group: o.group ?? '',
+      group: [o.group, (o as { source?: string }).source].filter(Boolean).join(' · '),
       note: summary,
       /** provider 图标 / 图标名 / 兜底 —— 下拉列表与触发器必须同源 */
       model: o.model,
@@ -1046,6 +1047,7 @@ onBeforeUnmount(() => {
         :id="props.id"
         :current-id="currentId"
         :current-action-label="currentActionLabel"
+        :current-action-source="currentActionSource"
         :current-model-icon="currentModelIcon"
         :running="running"
         :param-defs="paramDefs"
@@ -1099,6 +1101,7 @@ onBeforeUnmount(() => {
             :default-account="currentActionDefaultAccount"
             @pick-account="onAccountPicked"
             :current-label="currentActionLabel"
+            :current-source="currentActionSource"
             :current-model-icon="currentModelIcon"
             :disabled="running"
             @pick="onActionPicked"

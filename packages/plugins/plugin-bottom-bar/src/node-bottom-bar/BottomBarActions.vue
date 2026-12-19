@@ -13,6 +13,8 @@ const props = defineProps<{
   id: string
   currentId: string
   currentActionLabel: string
+  /** 当前动作的 provider 来源（如「火山引擎 · 音频生成 · 随包自带」） */
+  currentActionSource?: string
   running: boolean
   paramDefs: ToolParamDef[]
   values: Record<string, unknown>
@@ -43,7 +45,7 @@ const props = defineProps<{
   currentActionTitle: string
   iconWarn: string
   iconSend: string
-  actionOptions: Array<{ value: string; label: string; model: ModelIcon }>
+  actionOptions: Array<{ value: string; label: string; model: ModelIcon; source?: string }>
   /** 参数区交给 provider 的 HTML 面板时，不再画默认的参数摘要按钮 */
   hideParams?: boolean
   /** provider 自带的 HTML 参数面板（有输入框时放进「参数」下拉里） */
@@ -294,6 +296,7 @@ function pickAction(value: string): void {
               type="button"
               :disabled="running"
               aria-label="选择动作 / 模型"
+              :title="currentActionSource ? triggerLabel + ' · ' + currentActionSource : triggerLabel"
             >
               <span v-if="currentModelIcon" class="nb-model-badge" :data-tone="currentModelIcon.tone"
                 aria-hidden="true" v-html="currentModelIcon.svg" />
@@ -313,7 +316,10 @@ function pickAction(value: string): void {
               @select="pickAction(String(o.value))"
             >
               <span class="nb-model-badge" :data-tone="o.model.tone" aria-hidden="true" v-html="o.model.svg" />
-              <span class="nb-model-item-label">{{ o.label }}</span>
+              <span class="nb-model-item-text">
+                <span class="nb-model-item-label">{{ o.label }}</span>
+                <span v-if="o.source" class="nb-model-item-source">{{ o.source }}</span>
+              </span>
               <svg v-if="o.value === currentId" class="nb-model-item-check" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m5 12 4 4L19 6" />

@@ -116,11 +116,7 @@ export async function separateAudio(
   if (!src) throw new Error('这个音频节点还没有音频')
   const blob = await fetchBlob(src, input.signal)
   const name = mediaNameOf(node, 'audio')
-  const dataUrl = await blobToDataUrl(blob)
-  // 文档只收 wav / mp3；上传别的格式时把 MIME 写对，剩余格式错误由方舟如实报回
-  if (!/\.(wav|mp3)$/i.test(name)) {
-    void mimeOfAudioName(name)
-  }
+  const dataUrl = await blobToDataUrl(blob, mimeOfAudioName(name))
 
   input.onProgress?.({ label: '正在分轨', message: '方舟处理中，最长 6 分钟…' })
   const generation = await callArk(

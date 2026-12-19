@@ -330,7 +330,9 @@ function fmtTime(iso: string | undefined): string {
               <span class="pmp-name" :class="{ 'is-off': !row.enabled }">{{ svc.titleOf(row) }}</span>
               <Badge v-if="row.accounts.length > 1" variant="secondary">{{ row.accounts.length }} 个账号</Badge>
               <Badge v-if="row.builtin && !row.file" variant="outline">内置</Badge>
-              <Badge v-else-if="row.origin === 'plugin'" variant="outline">插件</Badge>
+              <Badge v-else-if="row.origin === 'plugin'" variant="outline">
+                插件 · {{ row.owner?.title || row.owner?.id || '未知' }}
+              </Badge>
               <Badge v-else-if="row.origin === 'builtin'" variant="outline">自带</Badge>
               <Badge v-if="!row.enabled" variant="outline">已停用</Badge>
             </div>

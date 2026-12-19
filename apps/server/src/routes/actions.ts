@@ -14,6 +14,12 @@ import { Hono } from 'hono'
 import type { ProviderRegistry } from '../providers/registry.js'
 import type { Provider } from '../providers/types.js'
 
+export interface ActionProviderSource {
+  origin: 'user' | 'plugin' | 'builtin'
+  file?: string
+  owner?: { kind: 'plugin'; id: string; title?: string }
+}
+
 export function actionsRoutes(
   registry: ProviderRegistry,
   /** 宿主注入：按平台 id 查账号清单（拿不到就只有模型行，不出账号二级菜单） */
@@ -25,6 +31,13 @@ export function actionsRoutes(
    * 拿不到这个函数 = 一个都不关，行为与旧版一致。
    */
   disabledModelsOf?: (providerId: string) => string[],
+  /**
+   * 宿主注入：按平台 id 查来源（数据目录 / 插件自带 / 随包自带）。
+   *
+   * 底栏模型菜单要能说清「这个 provider 是谁带来的」——尤其同一个模型名
+   * 可能来自不同插件时，只看模型名分不清。
+   */
+  sourceOf?: (providerId: string) => ActionProviderSource | undefined,
 ): Hono {
   const app = new Hono()
 
@@ -38,6 +51,7 @@ export function actionsRoutes(
     const out: Array<Record<string, unknown>> = []
     for (const p of registry.listProviders() as Provider[]) {
       const icon = typeof p.icon === 'string' && p.icon.trim() !== '' ? p.icon : ''
+      const source = sourceOf?.(p.id)
       // 账号清单（多账号时底栏要在模型行右侧出二级菜单；只有一个号就没什么可选）
       const accounts = accountsOf?.(p.id) ?? []
       const defaultAccount = accounts.find((a) => a.default)?.id ?? accounts[0]?.id ?? ''
@@ -77,6 +91,15 @@ export function actionsRoutes(
           ...(hasSendLabel ? { hasSendLabel: true } : {}),
           cancellable,
           ...(icon ? { providerIcon: icon } : {}),
+          providerId: p.id,
+          ...(p.title ? { providerTitle: p.title } : {}),
+          ...(source
+            ? {
+                providerOrigin: source.origin,
+                ...(source.file ? { providerFile: source.file } : {}),
+                ...(source.owner ? { providerOwner: source.owner } : {}),
+              }
+            : {}),
           ...(accounts.length > 1
             ? {
                 accounts: accounts.map((acc) => ({ id: acc.id, name: acc.name ?? acc.id })),

@@ -9,6 +9,9 @@
 
 接口来自火山方舟 Seed Audio 1.5，模型 ID 默认 `doubao-seed-audio-1-5-261128`。
 
+发给方舟的参考音频 data URL 会按实际格式写成 `audio/wav` 或 `audio/mp3`，
+避免方舟把 `audio/mpeg` 当成不支持的子类型。
+
 ## 设置
 
 打开 **设置 → 集成 → 火山音频工具**：

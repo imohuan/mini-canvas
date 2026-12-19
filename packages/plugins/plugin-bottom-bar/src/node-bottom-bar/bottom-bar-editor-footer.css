@@ -799,12 +799,27 @@
 .nb-model-item {
   gap: 8px;
 }
-.nb-model-item-label {
+.nb-model-item-text {
   flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.nb-model-item-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.nb-model-item-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
+  line-height: 1.25;
+  color: var(--ui-ink-mute, #8c95a3);
 }
 .nb-model-item-check {
   flex: none;

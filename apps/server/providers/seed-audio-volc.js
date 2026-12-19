@@ -19,6 +19,10 @@
  * 参考视频必须是公网 http(s) 地址（方舟要自己来下载）。本地视频请在
  * 「设置 → 平台 → 火山引擎」里填「视频公网上传地址」，provider 会先上传换地址。
  */
+import { spawn } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 const ARK_DEFAULT_BASE = 'https://ark.cn-beijing.volces.com/api/v3'
 const DEFAULT_MODEL = 'doubao-seed-audio-1-5-261128'
@@ -211,6 +215,140 @@ function isPublicHttp(url) {
 function mimeOfDataUrl(url) {
   const m = /^data:([^;,]+)/i.exec(String(url || ''))
   return m ? m[1] : 'application/octet-stream'
+}
+
+/** 方舟只认 data URL 里的 audio/wav、audio/mp3 两个子类型；audio/mpeg 会被拒。 */
+function needsAudioPreprocess(url) {
+  const m = /^data:([^;,]+)/i.exec(String(url || ''))
+  if (!m) return false
+  const mime = m[1].trim().toLowerCase()
+  return mime !== 'audio/wav' && mime !== 'audio/mp3'
+}
+
+function audioExtOfDataUrl(url, name) {
+  const mime = mimeOfDataUrl(url).toLowerCase()
+  if (mime === 'audio/mpeg' || mime === 'audio/mp3') return '.mp3'
+  if (mime === 'audio/wav' || mime === 'audio/x-wav') return '.wav'
+  if (mime === 'audio/mp4' || mime === 'audio/m4a') return '.m4a'
+  if (mime === 'audio/ogg' || mime === 'audio/opus') return '.ogg'
+  if (mime === 'audio/flac') return '.flac'
+  if (mime === 'audio/aac') return '.aac'
+  if (mime === 'audio/webm') return '.webm'
+  const fromName = String(name || '').match(/\.([a-z0-9]+)(?:\?|#|$)/i)?.[1]
+  return fromName ? '.' + fromName.toLowerCase() : '.bin'
+}
+
+/**
+ * 用 ffmpeg 把参考音频统一转成方舟稳定接受的 WAV（24 kHz / 单声道 / PCM 16bit）。
+ *
+ * 为什么必须做：画布资源里的 MP3 会被解析成 `data:audio/mpeg;base64,...`，
+ * 但方舟的音频参考只认 `wav` / `mp3` 子类型，会报
+ * `supported audio subtypes: wav, mp3`。另外 m4a / ogg 等格式也需要先转码。
+ * 转换只发生在本机临时目录，结果只用于这一次请求，不修改画布里的原文件。
+ */
+function preprocessAudioDataUrl(url, name) {
+  return new Promise((resolve, reject) => {
+    const s = String(url || '').trim()
+    if (!needsAudioPreprocess(s)) {
+      resolve(s)
+      return
+    }
+    const comma = s.indexOf(',')
+    if (!/^data:/i.test(s) || comma < 0) {
+      reject(new Error('参考音频预处理失败：不是合法的 data URL'))
+      return
+    }
+    const meta = s.slice(5, comma)
+    const payload = s.slice(comma + 1)
+    let bytes
+    try {
+      bytes = /;base64/i.test(meta)
+        ? Buffer.from(payload, 'base64')
+        : Buffer.from(decodeURIComponent(payload), 'utf8')
+    } catch (err) {
+      reject(new Error('参考音频预处理失败：读取音频字节失败（' + (err instanceof Error ? err.message : String(err)) + '）'))
+      return
+    }
+    if (!bytes.byteLength) {
+      reject(new Error('参考音频预处理失败：音频内容为空'))
+      return
+    }
+
+    let dir = ''
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      if (dir) void fs.rm(dir, { recursive: true, force: true }).catch(() => undefined)
+      fn(value)
+    }
+
+    void (async () => {
+      try {
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), 'plume-seed-audio-'))
+        const src = path.join(dir, 'input' + audioExtOfDataUrl(s, name))
+        const dst = path.join(dir, 'output.wav')
+        await fs.writeFile(src, bytes)
+        await new Promise((resolveFfmpeg, rejectFfmpeg) => {
+          const ff = spawn(
+            'ffmpeg',
+            [
+              '-y',
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-i',
+              src,
+              '-vn',
+              '-ac',
+              '1',
+              '-ar',
+              '24000',
+              '-c:a',
+              'pcm_s16le',
+              '-map_metadata',
+              '-1',
+              dst,
+            ],
+            { windowsHide: true },
+          )
+          let stderr = ''
+          ff.stderr.on('data', (chunk) => {
+            stderr = (stderr + String(chunk)).slice(-2000)
+          })
+          ff.on('error', (err) => {
+            rejectFfmpeg(
+              new Error(
+                '参考音频预处理失败：后台没有安装 ffmpeg（' +
+                  (err instanceof Error ? err.message : String(err)) +
+                  '）',
+              ),
+            )
+          })
+          ff.on('close', (code) => {
+            if (code === 0) resolveFfmpeg()
+            else {
+              rejectFfmpeg(
+                new Error(
+                  '参考音频预处理失败（ffmpeg 退出码 ' +
+                    code +
+                    '）：' +
+                    (stderr.trim().slice(-300) || '无法读取音频'),
+                ),
+              )
+            }
+          })
+        })
+        const out = await fs.readFile(dst)
+        if (out.byteLength > MAX_AUDIO_BYTES) {
+          throw new Error('参考音频「' + (name || '未命名') + '」预处理后超过 15 MB，请换短一点的片段')
+        }
+        finish(resolve, 'data:audio/wav;base64,' + out.toString('base64'))
+      } catch (err) {
+        finish(reject, err instanceof Error ? err : new Error(String(err)))
+      }
+    })()
+  })
 }
 
 async function uploadVideo(values, dataUrl, name) {
@@ -579,6 +717,9 @@ export default {
       }
 
       const format = typeof v.format === 'string' && v.format ? v.format : 'mp3'
+      for (const a of audios) {
+        a.url = await preprocessAudioDataUrl(a.url, a.name)
+      }
       const content = [{ type: 'text', text: prompt }]
       if (video) {
         content.push({

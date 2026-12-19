@@ -17,6 +17,12 @@ export interface ServerAction {
   fields?: unknown[]
   /** 所属平台的图标（兜底用） */
   providerIcon?: string
+  /** 所属平台 id / 名字 / 来源（底栏菜单据此显示「由哪个插件提供」） */
+  providerId?: string
+  providerTitle?: string
+  providerOrigin?: 'user' | 'plugin' | 'builtin'
+  providerFile?: string
+  providerOwner?: { kind: 'plugin'; id: string; title?: string }
   /**
    * 这个动作所属平台的账号（多于一个才带；底栏据此在模型行右侧出二级菜单）。
    *
