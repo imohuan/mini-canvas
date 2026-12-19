@@ -11,10 +11,12 @@
  * 契约（对外，定死）：
  *   GET /api/kv/events?type=canvas  → text/event-stream
  *   data: {"type":"canvas","key":"graph"}   一次 kv 写入/删除
+ *   data: {"type":"task-stream", ...}       AI 文本任务的临时预览（不落盘）
  *   : ping                                     保活（非业务事件，客户端忽略）
  *
  * 有意**只报哪个 key 变了，不带新值**：订阅方按需自己去读。理由是大画布每写一次就把整份
  * 数据塞进事件里穿过若干层，网络与内存都不划算；而写方本来就已经把值写进 store 了，重复搬运没意义。
+ * task-stream 是例外：预览是一次性的，没有权威 store 可查，不把文本带上就看不到逐字输出。
  *
  * 有意**不区分「谁写的」**：同源问题（谁改的、要不要回灌）交给订阅方自己判断 ——
  * 它才知道自己刚写没写过。服务器不该替客户端记住这种状态。
@@ -24,8 +26,21 @@ import { streamSSE } from 'hono/streaming'
 import { isKvType, type KvChangeEvent, type KvStore } from '../store/kvStore.js'
 import type { CanvasStore } from '../store/canvasStore.js'
 
+/** task-stream 的载荷：AI 改写按节点过滤，文本 + token 数给前端做临时预览 */
+export interface TaskStreamEvent {
+  type: 'task-stream'
+  key: 'task-stream'
+  canvasId: string
+  nodeId: string
+  taskId: string
+  /** 产生这条流的动作 id；前端据此只让改写任务驱动输入框预览（chat 答案不能顶掉提问） */
+  actionId?: string
+  text: string
+  stats?: { chars?: number; tokens?: number }
+}
+
 /** 对外事件：kv 只有 type/key；画布事件额外带 canvasId 与图版本（客户端据此过滤与核对） */
-type StreamChangeEvent = KvChangeEvent & { canvasId?: string; revision?: number }
+type StreamChangeEvent = (KvChangeEvent & { canvasId?: string; revision?: number }) | TaskStreamEvent
 
 /**
  * 保活间隔。
@@ -36,7 +51,11 @@ type StreamChangeEvent = KvChangeEvent & { canvasId?: string; revision?: number 
  */
 const PING_INTERVAL_MS = 25_000
 
-export function eventsRoutes(store: KvStore, canvas?: CanvasStore): Hono {
+export function eventsRoutes(
+  store: KvStore,
+  canvas?: CanvasStore,
+  subscribeTaskStream?: (listener: (e: TaskStreamEvent) => void) => () => void,
+): Hono {
   const app = new Hono()
 
   /**
@@ -59,9 +78,11 @@ export function eventsRoutes(store: KvStore, canvas?: CanvasStore): Hono {
         ...(e.revision !== undefined ? { revision: e.revision } : {}),
       }),
     )
+    const offTaskStream = subscribeTaskStream?.((e) => emit(e))
     return () => {
       offKv()
       offCanvas?.()
+      offTaskStream?.()
     }
   }
 
@@ -119,3 +140,4 @@ export function eventsRoutes(store: KvStore, canvas?: CanvasStore): Hono {
 
   return app
 }
+

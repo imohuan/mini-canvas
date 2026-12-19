@@ -404,6 +404,14 @@ onMounted(() => {
   }, paneRectRef.value)
   // renderer DOM 就绪后启动节点尺寸观测（在 onMounted 内，容器已挂载）
   measure.start()
+  /**
+   * VueFlow 1.48 的 `disableKeyboardA11y` prop 在这个版本里不生效（store 仍是默认 false）。
+   * 结果是多选时 VueFlow 自己的选框抢走 keydown，把 Ctrl+方向键变成 1px 移动，
+   * 同时只改它的内部渲染态、不回写 store —— 插件命令收不到，多选框还慢半拍。
+   * 这里在实例级再关一次，命中插件的 Ctrl+方向键命令后位置由 doc 统一写回。
+   */
+  const flowStore = vfApi as unknown as { disableKeyboardA11y?: { value?: boolean } }
+  if (flowStore.disableKeyboardA11y) flowStore.disableKeyboardA11y.value = true
 })
 
 // nodeEpoch 变化 = VueFlow 整树重挂 → pane/renderer 是新 DOM 元素。

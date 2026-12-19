@@ -76,6 +76,7 @@
   width: min(760px, 100%);
   max-height: calc(100vh - 64px);
   overflow-y: auto;
+  overflow-x: hidden;
   box-shadow: var(--ui-shadow-lg, 0 24px 64px rgb(15 23 42 / 0.2));
 }
 /* 展开态：输入区给足高度（大窗口的意义就是能一次写很多） */

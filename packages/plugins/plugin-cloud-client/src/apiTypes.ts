@@ -107,6 +107,10 @@ export interface ServerJob {
   suffix?: string
   progressText?: string
   tail?: string
+  /** 后台统计的已产出量（文本流式用） */
+  stats?: { chars?: number; tokens?: number }
+  /** 运行期只挂软胶囊、不遮内容（AI 改写等） */
+  softWhileRunning?: boolean
   /** 这条任务能不能取消（后台按动作声明算出来，前端只照着画按钮） */
   canCancel?: boolean
   result?: {

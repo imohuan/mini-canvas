@@ -114,6 +114,8 @@ export function frameOf(job: ServerJob): Record<string, unknown> {
       ...(typeof job.progressText === 'string' ? { progressText: job.progressText } : {}),
       ...(typeof job.tail === 'string' ? { tail: job.tail } : {}),
       ...(typeof job.canCancel === 'boolean' ? { canCancel: job.canCancel } : {}),
+      ...(job.stats ? { stats: job.stats } : {}),
+      ...(job.softWhileRunning ? { soft: true } : {}),
     }
   }
   const r: { ok?: boolean; urls?: string[]; text?: string; error?: string } = job.result ?? {}
@@ -140,6 +142,7 @@ export function frameOf(job: ServerJob): Record<string, unknown> {
     actionId: job.actionId,
     taskId: job.id,
     ...(typeof job.canCancel === 'boolean' ? { canCancel: job.canCancel } : {}),
+    ...(job.softWhileRunning ? { soft: true } : {}),
   }
 }
 

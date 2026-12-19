@@ -110,14 +110,19 @@ describe('agent:rewrite 任务化：AI 按钮交给后台跑', () => {
     expect(rs0?.soft).toBe(true)
     expect(String(first.data.barPrompt ?? '')).toBe('原文')
 
-    // ② 流式：barPrompt 被改写中的正文顶掉，旧的富文本快照已删，模型答案没被动
-    const streaming = await waitFor(
+    // ② 运行中不写 barPrompt：逐字预览走 SSE，旧快照不动
+    await waitFor(
       async () => await readNode(canvasId, nodeId),
-      (n) => typeof n.data.barPrompt === 'string' && (n.data.barPrompt as string).length > 0 && n.data.barPrompt !== '原文',
+      (n) => {
+        const rs = n.data.runState as { status?: string; stats?: { chars?: number } } | undefined
+        return (
+          rs?.status === 'running' &&
+          typeof rs.stats?.chars === 'number' &&
+          rs.stats.chars > 0 &&
+          String(n.data.barPrompt ?? '') === '原文'
+        )
+      },
     )
-    expect((streaming.data.runState as { status?: string }).status).toBe('running')
-    expect(streaming.data.barPromptDoc).toBeUndefined()
-    expect(String(streaming.data.text ?? '')).toBe('上一轮的模型答案')
 
     // ③ 终态：done，正文完整
     const done = await waitFor(
@@ -150,6 +155,28 @@ describe('agent:rewrite 任务化：AI 按钮交给后台跑', () => {
     expect(String(done.data.barPrompt ?? '')).toBe('原文')
   }, 60_000)
 
+  it('失败时保持 soft，原文不被失败信息覆盖', async () => {
+    const canvasId = 'rewrite-fail'
+    const nodeId = 'tf'
+    await seedTextNode(canvasId, nodeId)
+    const r = await post({
+      canvasId,
+      nodeId,
+      actionId: AGENT_REWRITE_ACTION_ID,
+      prompts: [{ type: 'prompt', value: '失败测试原文' }],
+      values: { agentModel: '测试 · 断流', agentProvider: 'test', aiTargetField: 'barPrompt' },
+    })
+    expect(r.status).toBe(200)
+    const failed = await waitFor(
+      async () => await readNode(canvasId, nodeId),
+      (n) => (n.data.runState as { status?: string } | undefined)?.status === 'error',
+    )
+    const rs = failed.data.runState as { soft?: boolean; message?: string; reason?: string }
+    expect(rs.soft).toBe(true)
+    expect(String(failed.data.barPrompt ?? '')).toBe('原文')
+    expect(String(rs.message ?? rs.reason ?? '').length).toBeGreaterThan(0)
+  }, 60_000)
+
   it('取消真的生效：节点收敛成「已取消」，正文不再增长', async () => {
     const canvasId = 'rewrite3'
     const nodeId = 't3'
@@ -164,7 +191,10 @@ describe('agent:rewrite 任务化：AI 按钮交给后台跑', () => {
     const jobId = String(r.json.jobId)
     await waitFor(
       async () => await readNode(canvasId, nodeId),
-      (n) => typeof n.data.barPrompt === 'string' && (n.data.barPrompt as string).length > 5 && n.data.barPrompt !== '原文',
+      (n) => {
+        const rs = n.data.runState as { status?: string; value?: number } | undefined
+        return rs?.status === 'running' && typeof rs.value === 'number' && rs.value > 0
+      },
     )
     const cancelRes = await srv.app.fetch(
       new Request('http://localhost/api/jobs/' + jobId + '/cancel', { method: 'POST' }),

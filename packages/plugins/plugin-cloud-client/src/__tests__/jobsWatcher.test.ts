@@ -78,6 +78,16 @@ describe('frameOf：后台 Job → 节点 runState', () => {
     const f = frameOf(job({ status: 'error', result: { ok: false }, message: undefined }))
     expect(String(f.reason).length).toBeGreaterThan(8)
   })
+
+  it('running 帧带 soft 与 stats：兜底对账不能把仍在跑的软胶囊和 token 数抹掉', () => {
+    const f = frameOf(job({ softWhileRunning: true, stats: { chars: 12, tokens: 13 } }))
+    expect(f).toMatchObject({ soft: true, stats: { chars: 12, tokens: 13 } })
+  })
+
+  it('error 帧继承 soft：失败只在软胶囊里报错，不把内容整块盖住', () => {
+    const f = frameOf(job({ status: 'error', softWhileRunning: true, result: { ok: false, error: '断流' } }))
+    expect(f).toMatchObject({ status: 'error', soft: true, message: '断流', reason: '断流' })
+  })
 })
 
 describe('chunkIds', () => {

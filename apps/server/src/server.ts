@@ -588,6 +588,12 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     }))
   })
 
+  const taskStreamEmitters = new Set<(event: unknown) => void>()
+  tasks.onTaskStream = (event) => {
+    const payload = { type: 'task-stream', key: 'task-stream', ...event }
+    for (const emit of taskStreamEmitters) emit(payload)
+  }
+
   // ==================== 插件宿主（后台插件系统）====================
   // 12 组路由不再是手写的 app.route(...)，而是「内置插件」经 ctx.routes 装载（见 plugins/builtin/）。
   // 这是「后台也能像前端那样丢文件扩展」的落地：新增接口 = 写一个插件。
@@ -596,6 +602,14 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   // hotFallback：让运行期从 NPM 装进来的后台插件**无需重启**即可命中路由
   // （见 serverFramework/routes.ts ④）。真实服务开启；纯测试的 framework 默认不开。
   const host = createServerFramework({ root: dataDir, hotFallback: true })
+  host.ctx.inject('taskStreamRegistry', {
+    onTaskStream(listener: (event: unknown) => void): () => void {
+      taskStreamEmitters.add(listener)
+      return () => {
+        taskStreamEmitters.delete(listener)
+      }
+    },
+  })
   /**
    * Agent 关闭时**一个对象都不建**。
    *

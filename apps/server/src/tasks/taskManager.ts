@@ -71,6 +71,19 @@ export interface TaskDeps {
   /** 任务成功产出资源时的回调（server 用来把产物登记进资产目录；测试可省） */
   onArtifact?: (canvasId: string, urls: string[]) => void
   /**
+   * 文本任务每拍广播一次临时预览（可选）。
+   *
+   * 只给前端看逐字效果，不写节点、不进历史；完成结果仍由 finish 一次性落盘。
+   */
+  onTaskStream?: (event: {
+    canvasId: string
+    nodeId: string
+    taskId: string
+    actionId: string
+    text: string
+    stats?: { chars?: number; tokens?: number }
+  }) => void
+  /**
    * 取产物字节（落进画布资源目录用）。默认真 fetch；测试注入假货，免得去连真地址。
    */
   fetchArtifact?: (url: string) => Promise<Uint8Array>
@@ -184,6 +197,16 @@ export class TaskManager {
   private readonly callRecords = new Map<string, ProviderCallRecord>()
 
   constructor(private readonly deps: TaskDeps) {}
+
+  /** 运行期把流式帧交给宿主（宿主在装配事件路由后接线）。 */
+  onTaskStream?: (event: {
+    canvasId: string
+    nodeId: string
+    taskId: string
+    actionId: string
+    text: string
+    stats?: { chars?: number; tokens?: number }
+  }) => void
 
   /**
    * 停掉所有在跑的任务（服务关停 / 测试收尾）。
@@ -765,7 +788,7 @@ export class TaskManager {
       const frame = {
         ...runState,
         ...(job.canCancel === undefined ? {} : { canCancel: job.canCancel }),
-        ...(job.softWhileRunning && runState.status === 'running' ? { soft: true } : {}),
+        ...(job.softWhileRunning ? { soft: true } : {}),
       }
       const data = extra ? { ...nodeRunStatePatch(frame).data, ...extra } : nodeRunStatePatch(frame).data
       await doc.batchNodes({ update: [{ id: job.nodeId, data, ...(unset && unset.length > 0 ? { dataUnset: unset } : {}) }] })
@@ -883,6 +906,18 @@ export class TaskManager {
           if (poll.suffix !== undefined) job.suffix = poll.suffix
           if (poll.progressText !== undefined) job.progressText = poll.progressText
           if (poll.tail !== undefined) job.tail = poll.tail
+          /**
+           * 产出量只增不减：上游重试或两拍乱序时，数字倒退会让用户以为任务被重置。
+           * 取本次任务的历史最大值，界面上的 token 数只会往上走。
+           */
+          const streamStats = poll.stats
+            ? {
+                chars: Math.max(poll.stats.chars ?? 0, job.streamStats?.chars ?? 0),
+                tokens: Math.max(poll.stats.tokens ?? 0, job.streamStats?.tokens ?? 0),
+              }
+            : undefined
+          if (streamStats) job.streamStats = streamStats
+          if (streamStats) job.stats = streamStats
           // 文本生成的流式预览：provider 给了 partialText 就写进节点正文 —— 用户边跑边看内容长出来。
           // 整段覆盖式更新（provider 每拍给的是「目前累计到哪」，不是增量）。
           await this.writeRunState(job, {
@@ -897,12 +932,18 @@ export class TaskManager {
             ...(job.progressText !== undefined ? { progressText: job.progressText } : {}),
             ...(job.tail !== undefined ? { tail: job.tail } : {}),
             /** 已产出量：加载层显示「已输出 N 字 / ≈M tokens」（用户 2026-11-10） */
-            ...(poll.stats ? { stats: poll.stats } : {}),
-          },
-          typeof poll.partialText === 'string' ? { [job.textField ?? 'text']: poll.partialText } : undefined,
-          // 文本一旦写进节点，旧的富文本快照就必须删掉（否则底栏重挂载会按旧快照恢复，把结果盖回去）
-          typeof poll.partialText === 'string' ? job.textUnset : undefined,
-        )
+            ...(streamStats ? { stats: streamStats } : {}),
+          })
+          if (typeof poll.partialText === 'string') {
+            this.onTaskStream?.({
+              canvasId: job.canvasId,
+              nodeId: job.nodeId,
+              taskId: job.id,
+              actionId: job.actionId,
+              text: poll.partialText,
+              ...(streamStats ? { stats: streamStats } : {}),
+            })
+          }
           await this.sleep(interval)
           continue
         }

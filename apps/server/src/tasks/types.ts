@@ -59,6 +59,10 @@ export interface Job {
   suffix?: string
   progressText?: string
   tail?: string
+  /** 最近一拍产出的统计（/api/jobs 兜底对账也要拿到，不能只有 SSE 有） */
+  stats?: { chars?: number; tokens?: number }
+  /** 本次任务已经显示过的最大产出量：流式进度只增不减（重试/抖动不回退数字） */
+  streamStats?: { chars?: number; tokens?: number }
   /** 终态产物 */
   result?: {
     ok: boolean

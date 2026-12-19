@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type { CanvasRenderContext } from '@plume-canvas/canvas-render'
 import type { BarAction } from '../barTypes'
 import {
@@ -22,6 +22,7 @@ import {
 import { readAgentModels } from './modelPickerBridge'
 import type { NotifyContract } from '@plume-canvas/plugin-sdk'
 import { AI_REWRITE_ACTION_ID, submitAiRewriteJob } from './aiRewriteSubmit'
+import { isRewritePreviewEvent, type TaskStreamPreviewEvent } from './taskStreamPreview'
 import { aiTargetFieldOf } from '../promptPersist'
 
 interface AiDeps {
@@ -89,6 +90,8 @@ export function useBottomBarAiActions(deps: AiDeps) {
     // 任务跑起来 / 跑完了：「在途」都由 runState 接管了，撤掉本地标记
     aiSubmitting.value = false
     aiActiveId.value = null
+    if (running) return
+    aiPreviewText.value = null
   })
   /** 运行中：输入框锁住，不让人一边改一边让后台重写。 */
   const aiEditorLocked = computed(() => aiRunningId.value !== null)
@@ -103,6 +106,55 @@ export function useBottomBarAiActions(deps: AiDeps) {
     if (rs?.status !== 'running') return 'idle'
     const chars = rs.stats?.chars
     return typeof chars === 'number' && chars > 0 ? 'streaming' : 'starting'
+  })
+
+  /**
+   * 后台流式预览（只在前端显示，不落盘）。
+   *
+   * 服务端每拍推一段「目前累计到哪」的文本；底栏直接把它交给输入框。
+   * 节点正文和历史都等任务完成后由后台一次性写入。
+   */
+  const aiPreviewText = ref<string | null>(null)
+  let stopPreview: (() => void) | null = null
+  onMounted(() => {
+    const base = resolveAgentBaseUrl(deps.ctx).replace(/\/+$/, '')
+    let path = '/api/kv/events'
+    if (base) {
+      try {
+        const target = new URL(base + '/api/kv/events', location.href)
+        path = target.origin === location.origin ? target.pathname : target.href
+      } catch {
+        path = base + '/api/kv/events'
+      }
+    }
+    const onEvent = (event: TaskStreamPreviewEvent) => {
+      if (
+        !isRewritePreviewEvent(event, {
+          canvasId: deps.canvasId,
+          nodeId: deps.props.id,
+          actionId: AI_REWRITE_ACTION_ID,
+        })
+      ) return
+      aiPreviewText.value = event.text as string
+    }
+    /** 复用宿主共享 SSE（全应用只开一条）；没有宿主时退回自己的连接。 */
+    const shared = (globalThis as unknown as {
+      __plumeKvEvents?: { subscribe?: (p: string, cb: (e: never) => void) => () => void }
+    }).__plumeKvEvents
+    if (typeof shared?.subscribe === 'function') {
+      stopPreview = shared.subscribe(path, onEvent as (e: never) => void)
+      return
+    }
+    if (typeof EventSource === 'undefined') return
+    const source = new EventSource(path)
+    source.onmessage = (ev: MessageEvent<string>) => {
+      try {
+        onEvent(JSON.parse(ev.data) as Parameters<typeof onEvent>[0])
+      } catch {
+        /* 坏帧忽略；EventSource 自己会重连 */
+      }
+    }
+    stopPreview = () => source.close()
   })
 
   /**
@@ -244,6 +296,8 @@ export function useBottomBarAiActions(deps: AiDeps) {
     offAiActions.dispose()
     offAiModelsChanged.dispose()
     offAiActionsChanged.dispose()
+    stopPreview?.()
+    stopPreview = null
   })
 
   return {
@@ -252,6 +306,7 @@ export function useBottomBarAiActions(deps: AiDeps) {
     aiRunningId,
     aiActiveId,
     aiPhase,
+    aiPreviewText,
     aiEditorLocked,
     aiError,
     aiButtons,

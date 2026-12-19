@@ -220,9 +220,9 @@ export function useAgentChat(deps: AgentChatDeps) {
     const picked = choice.value!
     const base = resolveAgentBaseUrl(deps.ctx as never)
     // 用户口径 2026-11-09：点发送 = 提交任务给后台（POST /api/jobs，动作 agent:chat）。
-    // 后台调模型、边生成边把正文写进节点 data.text；本节点 runState 也由后台写 ——
-    // 前端只提交，不再自己请求对话接口、不再自己写流。runState 由后台写，所以这里
-    // 不需要 running/error 本地状态（节点卡片会自动进入加载态）。
+    // 后台调模型，运行期用 task-stream 推临时预览（不落盘）；终态 done 才把正文写进 data.text，
+    // 本节点 runState 也由后台写 —— 前端只提交，不再自己请求对话接口、不再自己写流。
+    // runState 由后台写，所以这里不需要 running/error 本地状态（节点卡片会自动进入加载态）。
     const r = await submitAgentChatJob({
       baseUrl: base,
       nodeId: deps.nodeId,

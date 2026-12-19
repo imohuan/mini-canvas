@@ -94,7 +94,13 @@ export const eventsPlugin: PluginModule = {
   name: 'events',
   inject: [S.kvStore],
   apply(ctx) {
-    ctx.routes.adopt(eventsRoutes(need<KvStore>(ctx, S.kvStore), ctx.tryGet<CanvasStore>(S.canvasStore)))
+    const registry = ctx.tryGet<{ onTaskStream(listener: (e: unknown) => void): () => void }>('taskStreamRegistry')
+    const routes = eventsRoutes(
+      need<KvStore>(ctx, S.kvStore),
+      ctx.tryGet<CanvasStore>(S.canvasStore),
+      registry ? (listener) => registry.onTaskStream(listener as (e: unknown) => void) : undefined,
+    )
+    ctx.routes.adopt(routes)
   },
 }
 

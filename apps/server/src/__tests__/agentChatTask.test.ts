@@ -4,7 +4,7 @@
  * 这条链断过一次：第一版把整段生成塞进 provider.submit 里跑完，TaskManager
  * 在长跑 submit 期间不写任何进度帧 —— 用户看到的就是「一直卡在 0%」。
  * 所以这里用真后台 + 内置 test 模型（不需要任何密钥）走一遍完整链路：
- *   下单 → 节点立刻 running 0% → 进度真的往上走 → 正文流式写进 data.text → 终态 done。
+ *   下单 → 节点立刻 running 0% → 进度真的往上走 → 流式预览走 task-stream（不写节点）→ 终态 done 才写 data.text。
  *
  * 只替换「模型流」这一处外部依赖（test 模型就是本地假的 OpenAI 端点，本来就是真的），
  * 其余全是生产代码：TaskManager、jobs 路由、CanvasDocument、SSE 事件。
@@ -123,17 +123,8 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
     expect(rsMid.status).toBe('running')
     expect(rsMid.progress!).toBeGreaterThan(0)
 
-    /**
-     * ③⑤ 正文流式写进 data.text，**而且同一帧**就要带上加载 UI 要的展示字段。
-     *
-     * 这一条曾经长期红着（`expected undefined to be 'tokens'`）。根因不在测试：
-     * 宿主的「provider 请求记录器」包装了全局 fetch，对每个响应都 `await res.clone().text()`
-     * 之后才返回 —— 对 SSE 来说等于把整条流**憋到结束**，调用方一帧都拿不到。
-     * 用户看到的现象就是「AI 按钮点了没反应，看不到逐字累加」（2026-12-18 修复）。
-     *
-     * 所以这里坚持「同帧」断言，不拆成两拍 —— 拆开就是把 bug 藏起来。
-     */
-    const streaming = await waitFor(
+    // 运行中不写节点正文：逐字预览走 SSE，节点正文只在完成时写一次。
+    await waitFor(
       async () => await readNode(canvasId, nodeId),
       (n) => {
         const rs = n.data.runState as
@@ -141,8 +132,7 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
           | undefined
         return (
           rs?.status === 'running' &&
-          typeof n.data.text === 'string' &&
-          (n.data.text as string).length > 0 &&
+          String(n.data.text ?? '') === '' &&
           rs.suffix === 'tokens' &&
           typeof rs.value === 'number' &&
           rs.value > 0 &&
@@ -154,22 +144,6 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
         )
       },
     )
-    expect(typeof streaming.data.text).toBe('string')
-    /** 加载 UI 的展示字段由**后台**给（用户 2026-11-10），前端只管画 */
-    const rsStreaming = streaming.data.runState as {
-      value?: number
-      suffix?: string
-      tail?: string
-      stats?: { chars?: number; tokens?: number }
-    }
-    expect(rsStreaming.suffix).toBe('tokens')
-    expect(typeof rsStreaming.value).toBe('number')
-    expect(rsStreaming.value!).toBeGreaterThan(0)
-    expect(typeof rsStreaming.tail).toBe('string')
-    expect(typeof rsStreaming.stats?.chars).toBe('number')
-    expect(rsStreaming.stats!.chars!).toBeGreaterThan(0)
-    expect(typeof rsStreaming.stats?.tokens).toBe('number')
-    expect((rsStreaming.tail as string).length).toBeGreaterThan(0)
 
     // ④ 终态：done 100%，正文完整非空
     const done = await waitFor(
@@ -222,10 +196,13 @@ describe('agent:chat 任务化：后台边生成边写节点', () => {
     })
     const jobId = String(r.json.jobId)
 
-    // 等它真的开始吐字（不是还没提交就取消）
+    // 等它真的进入 running 且进度前进（不是还没提交就取消）
     await waitFor(
       async () => await readNode(canvasId, nodeId),
-      (n) => typeof n.data.text === 'string' && (n.data.text as string).length > 5,
+      (n) => {
+        const rs = n.data.runState as { status?: string; value?: number } | undefined
+        return rs?.status === 'running' && typeof rs.value === 'number' && rs.value > 0
+      },
     )
 
     const cancelRes = await srv.app.fetch(

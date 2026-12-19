@@ -34,6 +34,12 @@ describe('readNodeVisualState：三态', () => {
     )
   })
 
+  it('error + soft → soft（失败也不整卡盖住内容）', () => {
+    const node = { data: { runState: { status: 'error', soft: true, message: '断流' } } }
+    expect(readNodeVisualState(node)).toBe('soft')
+    expect(isNodeCovered(node)).toBe(false)
+  })
+
   it('done / idle / 没有 runState → 加载成功（可正常交互）', () => {
     expect(readNodeVisualState({ data: { runState: { status: 'done', progress: 100 } } })).toBe('ready')
     expect(readNodeVisualState({ data: { runState: { status: 'idle' } } })).toBe('ready')

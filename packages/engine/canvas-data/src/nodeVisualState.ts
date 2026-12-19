@@ -40,12 +40,16 @@ export function readNodeVisualState(node: NodeVisualStateLike | undefined | null
   const data = node?.data as Record<string, unknown> | undefined | null
   const runState = data?.runState as { status?: unknown } | undefined | null
   const status = runState?.status
+  const soft = (runState as { soft?: unknown } | undefined)?.soft === true
   if (status === 'running') {
     // 轻量加载：仍在跑，但画面已经有东西可看（本地上传 / 粘贴补资源）
-    const soft = runState as { soft?: unknown } | undefined
-    return soft?.soft === true ? 'soft' : 'loading'
+    return soft ? 'soft' : 'loading'
   }
-  if (status === 'error') return 'error'
+  /**
+   * soft 的失败也只挂小胶囊：AI 改写这类任务失败时，节点里原有的内容必须照常可看。
+   * 把整张卡盖成错误会让用户以为内容被清掉了。
+   */
+  if (status === 'error') return soft ? 'soft' : 'error'
   return 'ready'
 }
 

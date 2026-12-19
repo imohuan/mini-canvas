@@ -20,6 +20,7 @@ import type { PromptPreset } from './promptPresets'
 import { bottomBarTagSpecFor, toToolResources } from './panelSource'
 import { promptSegmentsFromDoc } from './promptSegments'
 import HtmlPanelFrame from './node-bottom-bar/HtmlPanelFrame.vue'
+import { initialPromptText } from './promptPersist'
 import { readRunState } from './runState'
 import { paramSummary as paramSummaryOf } from './node-bottom-bar/paramSummary'
 import { exitReference, referenceActive, referenceOwner, selectionEpoch, toggleReference as toggleReferenceMode } from './referenceMode'
@@ -215,6 +216,7 @@ const promptApi = useBottomBarPrompt({
   persistValuesSoon: () => persistValuesSoonRef(),
 })
 const { prompt, promptDoc, onPromptUpdate, CHAR_LIMIT, charCount } = promptApi
+const aiPreviewText = ref<string | null>(null)
 
 // —— 文本节点：任务化对话（用户 2026-11-09） ——
 // 这个下拉不是「底栏动作」，而是 Agent 里配好的模型清单；
@@ -728,6 +730,29 @@ const aiApi = useBottomBarAiActions({
   canvasId: currentCanvasId(),
 })
 const { aiRunningId, aiActiveId, aiPhase, aiEditorLocked, aiError, aiButtons, runAiAction } = aiApi
+watch(
+  () => aiApi.aiPreviewText.value,
+  (next) => {
+    if (typeof next === 'string') {
+      aiPreviewText.value = next
+      return
+    }
+    /**
+     * 任务结束（成功或失败）：清掉临时预览，输入框回到节点里的权威文本。
+     *
+     * 成功时后台已把结果写进节点；失败时节点仍是原文 —— 预览不能把原文盖住，
+     * 否则「输入框里还是半截流式内容」，用户会以为原文被替换了。
+     */
+    aiPreviewText.value = null
+    prompt.value = initialPromptText(props.data, { preferBarPrompt: conversationMode.value })
+  },
+)
+watch(
+  () => aiPreviewText.value,
+  (next) => {
+    if (next !== null) prompt.value = next
+  },
+)
 
 // —— 动作文案（参数下拉标题 / 发送按钮里的花费）——
 //

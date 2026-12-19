@@ -13,6 +13,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server'
 import { rmTempDir } from './helpers/rmTempDir'
+import { AGENT_REWRITE_ACTION_ID } from '../tasks/agentChatProvider.js'
+import { ROUTER_MODEL_ID } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
 
 let dir: string
 let srv: CloudServer
@@ -214,4 +216,43 @@ describe('GET /api/kv/events（实时通道）', () => {
     expect(configStream.events.every((e) => e.type === 'config')).toBe(true)
     expect(canvasStream.events.every((e) => e.type === 'canvas')).toBe(true)
   })
+
+  it('AI 文本任务的临时预览走 task-stream 事件，不靠写节点', async () => {
+    await boot()
+    const canvasId = 'stream1'
+    const nodeId = 't1'
+    await fs.mkdir(path.join(dir, 'canvases', canvasId), { recursive: true })
+    await fs.writeFile(
+      path.join(dir, 'canvases', canvasId, 'canvas.json'),
+      JSON.stringify({ nodes: [{ id: nodeId, type: 'text', position: { x: 0, y: 0 }, data: {} }], edges: [], revision: 1 }),
+      'utf8',
+    )
+    const { events } = await subscribe()
+    const res = await srv.app.fetch(
+      new Request('http://localhost/api/jobs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          canvasId,
+          nodeId,
+          actionId: AGENT_REWRITE_ACTION_ID,
+          prompts: [{ type: 'prompt', value: '::test 时长=4s:: 把下面内容翻译成中文' }],
+          values: { agentModel: ROUTER_MODEL_ID, agentProvider: 'test', aiTargetField: 'barPrompt' },
+        }),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(await waitFor(() => events.some((e) => e.type === 'task-stream'), 15_000)).toBe(true)
+    const streams = events.filter((e) => e.type === 'task-stream')
+    expect(streams[0]).toMatchObject({
+      type: 'task-stream',
+      key: 'task-stream',
+      canvasId,
+      nodeId,
+      actionId: AGENT_REWRITE_ACTION_ID,
+    })
+    expect(typeof streams[0]?.text).toBe('string')
+    expect(String(streams[0]?.text ?? '').length).toBeGreaterThan(0)
+    expect(typeof (streams[0]?.stats as { tokens?: unknown } | undefined)?.tokens).toBe('number')
+  }, 30_000)
 })
