@@ -52,6 +52,7 @@ watch(
   (message) => {
     if (message) notify?.error(message)
   },
+  { immediate: true },
 )
 
 /** 「全局（项目共享）」组：不随配置切换 */
