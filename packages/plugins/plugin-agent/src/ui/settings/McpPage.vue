@@ -165,8 +165,6 @@ async function save(): Promise<void> {
 
 <template>
   <div class="ap ap-mcp">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <!-- ==================== 列表态 ==================== -->
     <div v-if="!adding" class="ap-mcp-list">
       <div class="ap-list-head">

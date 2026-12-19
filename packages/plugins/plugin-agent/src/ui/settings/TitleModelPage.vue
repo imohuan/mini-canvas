@@ -88,8 +88,6 @@ async function save(): Promise<void> {
 
 <template>
   <div class="ap ap-title-model">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <ShadcnSettingsSection
       title="会话标题模型"
       description="新会话第一轮结束后，用这个模型总结对话内容生成标题（替代「首句截断」）。两个都留空 = 用会话默认模型；起名失败时仍回落首句截断，不影响对话。"

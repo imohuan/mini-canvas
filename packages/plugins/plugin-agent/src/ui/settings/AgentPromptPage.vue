@@ -66,8 +66,6 @@ async function restoreDefault(): Promise<void> {
 
 <template>
   <div class="ap ap-agent-prompt">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <div v-if="templateBroken" class="ap-warnblock">
       <p class="ap-warnline">
         <AlertTriangle :size="13" />

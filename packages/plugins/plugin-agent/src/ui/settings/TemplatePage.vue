@@ -78,8 +78,6 @@ async function restore(): Promise<void> {
 
 <template>
   <div class="ap ap-template">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <div class="ap-template-form">
       <p class="ap-hint">
         这是容器：<code v-pre>{{AGENTS_MD}}</code> 由「Agent 提示词」和「模式提示词」填进去；

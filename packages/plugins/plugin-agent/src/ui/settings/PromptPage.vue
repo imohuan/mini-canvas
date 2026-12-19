@@ -145,8 +145,6 @@ function previewOf(text: string): string {
 
 <template>
   <div class="ap ap-prompt">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <div v-if="templateBroken" class="ap-warnblock">
       <p class="ap-warnline">
         <AlertTriangle :size="13" />

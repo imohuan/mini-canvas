@@ -318,8 +318,6 @@ onMounted(async () => {
 
 <template>
   <div class="ap ap-a2ui">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <template v-if="editing">
       <div class="ap-rule-toolbar">
         <Button variant="ghost" type="button" @click="closeEditor">← 返回 A2UI 工具</Button>

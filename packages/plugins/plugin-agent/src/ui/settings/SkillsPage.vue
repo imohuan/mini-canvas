@@ -156,8 +156,6 @@ function timeText(ms: number | null | undefined): string {
 
 <template>
   <div class="ap ap-skills">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <!-- 技能清单：来源 / 上次检查 / 刷新。计划里的第 1 块 -->
     <ShadcnSettingsSection
       title="技能清单"

@@ -6,7 +6,43 @@ export function createRefsDomain(ctx: AgentServiceContext, deps: AgentServiceDep
   const { sync } = ctx
 
   function setCanvasId(id: string): void {
-    if (id) state.canvasId = id
+    if (!id || id === state.canvasId) return
+    /**
+     * 会话、分页器、队列都只属于某一张画布。切画布时只换 canvasId 会留下上一张
+     * 画布的 sessionId，下一次 refresh 就会拿它去新画布查会话，得到「会话不存在」。
+     * 先断开旧流并清掉画布级状态，refresh 再按新画布恢复自己的会话。
+     */
+    deps.detachStream()
+    model.reset()
+    sync()
+    state.canvasId = id
+    state.sessionId = null
+    state.draft = false
+    state.title = '新会话'
+    state.running = false
+    state.sessions = []
+    state.conversations = []
+    state.pagers = []
+    state.queue = { paused: false, items: [] }
+    state.goal = null
+    state.goalImages = []
+    state.goalPaused = false
+    state.goalMark = null
+    state.segments = []
+    state.sessionPromptText = ''
+    state.promptKnown = false
+    state.error = ''
+    state.lastError = ''
+    state.contextLeft = null
+    state.contextUsed = null
+    state.contextLimit = null
+    state.compacting = false
+    state.compactNotice = ''
+    state.turnsTotal = 0
+    state.turnsHaveBefore = false
+    state.turnsLoadingEarlier = false
+    state.turnsLoaded = 0
+    ctx.seqRef.value = 0
   }
 
   /** 记下待引用的节点（去重 + 去掉空 id）；右键给 1 个、多选栏给一批，同一条路 */

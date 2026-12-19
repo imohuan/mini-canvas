@@ -436,8 +436,6 @@ async function removeGroup(g: ProviderGroup): Promise<void> {
 
 <template>
   <div class="ap ap-models">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <!-- ==================== 列表态 ==================== -->
     <template v-if="!editing">
       <div class="ap-list-head">

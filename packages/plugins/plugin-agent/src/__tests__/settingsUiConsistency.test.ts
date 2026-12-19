@@ -104,6 +104,30 @@ describe('Agent 设置页签', () => {
   })
 })
 
+describe('设置页错误提示', () => {
+  it('共享错误走上下文 notify，不在设置页里重复画红条', () => {
+    const root = read('../ui/settings/AgentSettingsPage.vue')
+    expect(root).toContain("tryGet<NotifyContract>('notify')")
+    expect(root).toContain('notify?.error(message)')
+    expect(root).not.toContain('class="asp-err"')
+
+    const pages = [
+      'A2UIToolsPage.vue',
+      'AgentPromptPage.vue',
+      'McpPage.vue',
+      'ModelsPage.vue',
+      'PromptPage.vue',
+      'RulesPage.vue',
+      'SkillsPage.vue',
+      'TemplatePage.vue',
+      'TitleModelPage.vue',
+    ]
+    for (const page of pages) {
+      expect(read('../ui/settings/' + page)).not.toContain('v-if="s.error"')
+    }
+  })
+})
+
 describe('审批规则：能编辑、能恢复默认（用户 2026-11-11）', () => {
   const src = read('../ui/settings/RulesPage.vue')
 

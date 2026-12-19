@@ -15,8 +15,9 @@
  * 页签与页面壳子按名从 UI 目录取（useUiComponent，由主题插件登记）——
  * 不直接 import 组件库，换主题时这里零改动。
  */
-import { computed, onMounted, ref } from 'vue'
-import { useUiComponent } from '@plume-canvas/canvas-render'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useCanvasContextOrRender, useUiComponent } from '@plume-canvas/canvas-render'
+import type { NotifyContract } from '@plume-canvas/plugin-sdk'
 import { FolderPlus, Layers2, Sparkles } from 'lucide-vue-next'
 import { useAgent } from '../../plugin/useAgent.js'
 import './settings.css'
@@ -44,6 +45,14 @@ const SelectValue = useUiComponent('SelectValue')
 
 const agent = useAgent()
 const s = agent.state
+const notify = useCanvasContextOrRender().ctx.tryGet<NotifyContract>('notify')
+
+watch(
+  () => s.error,
+  (message) => {
+    if (message) notify?.error(message)
+  },
+)
 
 /** 「全局（项目共享）」组：不随配置切换 */
 type GlobalTabKey = 'models' | 'title'
@@ -253,8 +262,6 @@ onMounted(async () => {
       </div>
     </Tabs>
 
-    <p v-if="s.error" class="asp-err" :title="s.error">{{ s.error }}</p>
-
     <!-- ==================== 内容区 ==================== -->
     <div class="asp-body">
       <ModelsPage v-if="group === 'global' && globalTab === 'models'" />
@@ -323,6 +330,5 @@ onMounted(async () => {
 .asp-tab { flex: 0 0 auto; }
 
 .asp { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.asp-err { margin: 0; padding: 8px 10px; border: 1px solid var(--ui-danger, #ef4444); border-radius: var(--plume-control-radius, var(--radius-control, 8px)); font-size: var(--plume-size-control-font, 0.875rem); color: var(--ui-danger, #ef4444); }
 .asp-body { display: flex; flex-direction: column; min-width: 0; }
 </style>

@@ -159,8 +159,6 @@ async function restoreAll(): Promise<void> {
 
 <template>
   <div class="ap ap-rules">
-    <p v-if="s.error" class="ap-error">{{ s.error }}</p>
-
     <!-- ==================== 编辑一条规则（二级页） ==================== -->
     <template v-if="editing">
       <div class="ap-rule-detail-head">
