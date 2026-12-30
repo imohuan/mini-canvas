@@ -4,13 +4,14 @@
  *
  * 用户 2026-12-03：设置界面里要能配置对应的 token。
  * 这里直接读写设置单一数据源（ctx.get('settings')）：改完立即保存，
- * 与 Config schema 的字段同名（apiKey / baseUrl / model / tosUploadUrl / tosUploadToken）。
+ * 与 Config schema 的字段同名（seedAudioApiKey / seedAudioBaseUrl / seedAudioModel /
+ * seedAudioTosUploadUrl / seedAudioTosUploadToken）。
  *
  * 不回显 Key 的完整值（只显示末四位）：设置页可能被投屏或截图。
  */
 import { computed, ref } from 'vue'
 import { useCanvasRender, useUiComponent } from '@plume-canvas/canvas-render'
-import { ARK_DEFAULT_BASE, ARK_DEFAULT_MODEL } from './config'
+import { ARK_DEFAULT_BASE, ARK_DEFAULT_MODEL, SEED_AUDIO_SETTING_KEYS as KEYS } from './config'
 import { notifyUser, type OpsCtx } from './jobs'
 
 const { ctx } = useCanvasRender()
@@ -30,11 +31,11 @@ function read(key: string, fallback = ''): string {
   return typeof v === 'string' ? v : fallback
 }
 
-const apiKey = ref(read('apiKey'))
-const baseUrl = ref(read('baseUrl', ARK_DEFAULT_BASE) || ARK_DEFAULT_BASE)
-const model = ref(read('model', ARK_DEFAULT_MODEL) || ARK_DEFAULT_MODEL)
-const uploadUrl = ref(read('tosUploadUrl'))
-const uploadToken = ref(read('tosUploadToken'))
+const apiKey = ref(read(KEYS.apiKey))
+const baseUrl = ref(read(KEYS.baseUrl, ARK_DEFAULT_BASE) || ARK_DEFAULT_BASE)
+const model = ref(read(KEYS.model, ARK_DEFAULT_MODEL) || ARK_DEFAULT_MODEL)
+const uploadUrl = ref(read(KEYS.tosUploadUrl))
+const uploadToken = ref(read(KEYS.tosUploadToken))
 const saved = ref(false)
 
 /** 只露末四位，避免整串 Key 出现在截图中 */
@@ -49,11 +50,11 @@ function save(): void {
   if (!settings) return
   const ops = ctx as unknown as OpsCtx
   try {
-    settings.set('apiKey', apiKey.value.trim())
-    settings.set('baseUrl', baseUrl.value.trim() || ARK_DEFAULT_BASE)
-    settings.set('model', model.value.trim() || ARK_DEFAULT_MODEL)
-    settings.set('tosUploadUrl', uploadUrl.value.trim())
-    settings.set('tosUploadToken', uploadToken.value.trim())
+    settings.set(KEYS.apiKey, apiKey.value.trim())
+    settings.set(KEYS.baseUrl, baseUrl.value.trim() || ARK_DEFAULT_BASE)
+    settings.set(KEYS.model, model.value.trim() || ARK_DEFAULT_MODEL)
+    settings.set(KEYS.tosUploadUrl, uploadUrl.value.trim())
+    settings.set(KEYS.tosUploadToken, uploadToken.value.trim())
     saved.value = true
     notifyUser(ops, 'success', '已保存')
   } catch (err) {

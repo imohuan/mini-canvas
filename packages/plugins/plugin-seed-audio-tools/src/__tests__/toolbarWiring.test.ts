@@ -11,6 +11,7 @@ interface SlotCall {
 
 function fakeCtx(attaches: unknown[], slots: SlotCall[]) {
   return {
+    tryGet: () => undefined,
     nodes: {
       attach(...args: unknown[]) {
         attaches.push(args)
@@ -63,7 +64,15 @@ describe('顶栏接入口', () => {
   it('配置里用同一个分组，面板才收得到', () => {
     const groups = new Set(Object.values(Config).map((f) => f.group))
     expect([...groups]).toEqual([SEED_AUDIO_NAV_ID])
-    expect(Config.apiKey?.label).toBe('方舟 API Key')
+    expect(Config.seedAudioApiKey?.label).toBe('方舟 API Key')
+    // 全局 settings 表是平面命名：键必须带 seedAudio 前缀，不能再用泛化名
+    expect(Object.keys(Config).sort()).toEqual([
+      'seedAudioApiKey',
+      'seedAudioBaseUrl',
+      'seedAudioModel',
+      'seedAudioTosUploadToken',
+      'seedAudioTosUploadUrl',
+    ])
   })
 
   it('插件名与包清单里的 pluginName 一致（重装按名字替换）', () => {

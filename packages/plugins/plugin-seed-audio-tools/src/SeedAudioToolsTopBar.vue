@@ -15,7 +15,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useCanvasRender, useSoleNodeSelected, useUiComponent, ToolbarIcon } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/canvas-data'
-import { ARK_DEFAULT_BASE, ARK_DEFAULT_MODEL } from './config'
+import { ARK_DEFAULT_BASE, ARK_DEFAULT_MODEL, SEED_AUDIO_SETTING_KEYS as KEYS } from './config'
 import { abortJob, endJob, isJobRunning, startJob } from './jobControl'
 import {
   DUBBING_LANGUAGES,
@@ -126,17 +126,17 @@ function readConfig(): { apiKey: string; baseUrl: string; model: string; uploadU
     const v = settings?.get(key)
     return typeof v === 'string' ? v : fallback
   }
-  const apiKey = read('apiKey').trim()
+  const apiKey = read(KEYS.apiKey).trim()
   if (!apiKey) {
     notifyUser(ctx as unknown as OpsCtx, 'error', '还没填方舟 API Key：设置 → 火山音频工具')
     return null
   }
   return {
     apiKey,
-    baseUrl: read('baseUrl', ARK_DEFAULT_BASE) || ARK_DEFAULT_BASE,
-    model: read('model', ARK_DEFAULT_MODEL) || ARK_DEFAULT_MODEL,
-    uploadUrl: read('tosUploadUrl'),
-    uploadToken: read('tosUploadToken'),
+    baseUrl: read(KEYS.baseUrl, ARK_DEFAULT_BASE) || ARK_DEFAULT_BASE,
+    model: read(KEYS.model, ARK_DEFAULT_MODEL) || ARK_DEFAULT_MODEL,
+    uploadUrl: read(KEYS.tosUploadUrl),
+    uploadToken: read(KEYS.tosUploadToken),
   }
 }
 

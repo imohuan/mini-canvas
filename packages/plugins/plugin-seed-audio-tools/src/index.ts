@@ -18,20 +18,30 @@ import SeedAudioToolsTopBar from './SeedAudioToolsTopBar.vue'
 import SettingsNav from './SettingsNav.vue'
 import SettingsPage from './SettingsPage.vue'
 import { Config, SEED_AUDIO_NAV_ID } from './config'
+import { migrateLegacySettings, type LegacySettingsLike } from './settingsMigration'
 
 export const name = 'seed-audio-tools'
 export const inject = [] as string[]
 export { Config, SEED_AUDIO_NAV_ID }
 
 export interface SeedAudioToolsConfig {
-  apiKey?: string
-  baseUrl?: string
-  model?: string
-  tosUploadUrl?: string
-  tosUploadToken?: string
+  seedAudioApiKey?: string
+  seedAudioBaseUrl?: string
+  seedAudioModel?: string
+  seedAudioTosUploadUrl?: string
+  seedAudioTosUploadToken?: string
 }
 
 export function apply(ctx: Context): void {
+  // 设置键从泛化名（apiKey / baseUrl / …）改成带前缀的新名后，启动时把旧的已存值搬过来。
+  // 放在最前面且吞掉异常：settings 还没装配（极简测试 ctx）时不能挡住顶栏 / 设置页注册。
+  try {
+    const settings =
+      typeof ctx.tryGet === 'function' ? ctx.tryGet<LegacySettingsLike>('settings') : undefined
+    if (settings) migrateLegacySettings(settings)
+  } catch {
+    /* settings 未就绪：跳过迁移 */
+  }
   /**
    * 往两种节点的**同一个**顶栏里插一条「音频工具」。
    *
@@ -78,6 +88,8 @@ export type { StemKind, DialogueEnhancement, OpsCtx } from './jobs'
 export { callArk, parseGeneration, translateArkError } from './arkClient'
 export type { ArkGeneration, ArkAudio, ArkSubtitle } from './arkClient'
 export { preparePublicVideo, currentCanvasId, isPublicHttpUrl } from './mediaSource'
+export { migrateLegacySettings, LEGACY_SETTING_PAIRS } from './settingsMigration'
+export type { LegacySettingsLike } from './settingsMigration'
 
 // 开发期热重载：本包源码一改就整棵重装（与其它插件同一条约定）
 if (import.meta.hot) {

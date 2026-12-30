@@ -15,8 +15,20 @@ export const SEED_AUDIO_NAV_ID = '火山音频工具'
 export const ARK_DEFAULT_BASE = 'https://ark.cn-beijing.volces.com/api/v3'
 export const ARK_DEFAULT_MODEL = 'doubao-seed-audio-1-5-261128'
 
+/**
+ * 设置键统一带 `seedAudio` 前缀：settings 表是所有插件共用的全局平面命名，
+ * 泛化 key（`apiKey` / `baseUrl` / `model`）会和其它插件撞名（declareConfig 跳过后者）。
+ */
+export const SEED_AUDIO_SETTING_KEYS = {
+  apiKey: 'seedAudioApiKey',
+  baseUrl: 'seedAudioBaseUrl',
+  model: 'seedAudioModel',
+  tosUploadUrl: 'seedAudioTosUploadUrl',
+  tosUploadToken: 'seedAudioTosUploadToken',
+} as const
+
 export const Config: ConfigSchema = {
-  apiKey: {
+  [SEED_AUDIO_SETTING_KEYS.apiKey]: {
     type: 'string',
     default: '',
     label: '方舟 API Key',
@@ -26,7 +38,7 @@ export const Config: ConfigSchema = {
       '火山方舟的 API Key，调用 Seed Audio 1.5 要用它。只保存在你自己的设置里；' +
       '音频分轨和视频翻译都走这个 Key。',
   },
-  baseUrl: {
+  [SEED_AUDIO_SETTING_KEYS.baseUrl]: {
     type: 'string',
     default: ARK_DEFAULT_BASE,
     label: '方舟服务地址',
@@ -34,7 +46,7 @@ export const Config: ConfigSchema = {
     placeholder: ARK_DEFAULT_BASE,
     description: '默认就是官方地址，一般不用改。改错了会连不上。',
   },
-  model: {
+  [SEED_AUDIO_SETTING_KEYS.model]: {
     type: 'string',
     default: ARK_DEFAULT_MODEL,
     label: '模型 ID',
@@ -42,7 +54,7 @@ export const Config: ConfigSchema = {
     placeholder: ARK_DEFAULT_MODEL,
     description: '默认是 Seed Audio 1.5。开通了别的接入点时可以换成接入点 ID。',
   },
-  tosUploadUrl: {
+  [SEED_AUDIO_SETTING_KEYS.tosUploadUrl]: {
     type: 'string',
     default: '',
     label: '视频公网上传地址（可选）',
@@ -52,7 +64,7 @@ export const Config: ConfigSchema = {
       '视频翻译只收公网能访问的视频地址。填了这一项，插件会先把本地视频 POST 到这里换一个公网地址；' +
       '返回 JSON 里的 url 字段会被使用。没有公网地址时留空，只有已经在线上的视频能翻译。',
   },
-  tosUploadToken: {
+  [SEED_AUDIO_SETTING_KEYS.tosUploadToken]: {
     type: 'string',
     default: '',
     label: '上传服务 token（可选）',
