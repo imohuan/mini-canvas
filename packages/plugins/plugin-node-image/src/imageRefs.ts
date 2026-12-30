@@ -15,18 +15,11 @@ import {
   resourceResolvePort,
   type MediaSourceFields,
   type ResourceResolvePort,
+  type ResourceResolverLike,
 } from '@plume-canvas/canvas-data'
 
-/**
- * 只认 "按名字取服务" 这一件事（插件 ctx 与渲染上下文都满足）。
- *
- * 刻意用 `unknown` 而不是泛型：真实 ctx 的 tryGet 是泛型方法，泛型签名
- * 无法直接赋给“泛型接口字段”，写窄了会让调用方（含测试桩）类型不兼容。
- */
-export interface ResourceResolverLike {
-  tryGet?(name: string): unknown
-  get?(name: string): unknown
-}
+/** 只认「按名字取服务」这一件事（真实类型定义统一在 canvas-data） */
+export type { ResourceResolverLike } from '@plume-canvas/canvas-data'
 
 /** 资源服务里本文件用到的最小形状 */
 export type ImageResourcePort = ResourceResolvePort

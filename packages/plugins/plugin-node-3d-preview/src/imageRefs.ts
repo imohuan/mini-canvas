@@ -10,13 +10,11 @@ import {
   resolveMediaSrc,
   resourceResolvePort,
   type ResourceResolvePort,
+  type ResourceResolverLike,
 } from '@plume-canvas/canvas-data'
 
-/** 只认“按名字取服务”这一件事（用 unknown 兼容真实 ctx 的泛型 tryGet） */
-export interface ResourceResolverLike {
-  tryGet?(name: string): unknown
-  get?(name: string): unknown
-}
+/** 只认「按名字取服务」这一件事（真实类型定义统一在 canvas-data） */
+export type { ResourceResolverLike } from '@plume-canvas/canvas-data'
 
 export type ImageResourcePort = ResourceResolvePort
 

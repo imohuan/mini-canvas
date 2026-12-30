@@ -13,13 +13,11 @@ import {
   resourceResolvePort,
   type MediaSourceFields,
   type ResourceResolvePort,
+  type ResourceResolverLike,
 } from '@plume-canvas/canvas-data'
 
-/** 只认“按名字取服务”这一件事（插件 ctx 与渲染上下文都满足；用 unknown 兼容泛型 tryGet） */
-export interface ResourceResolverLike {
-  tryGet?(name: string): unknown
-  get?(name: string): unknown
-}
+/** 只认「按名字取服务」这一件事（真实类型定义统一在 canvas-data） */
+export type { ResourceResolverLike } from '@plume-canvas/canvas-data'
 
 /** 资源服务里本文件用到的最小形状 */
 export type AudioResourcePort = ResourceResolvePort

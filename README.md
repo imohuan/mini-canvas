@@ -16,7 +16,7 @@
 把一张画布当成工作台：从左侧拖出图片、视频、音频、文本或可视化节点，连上线表示「把这张图交给那个模型」；底栏选择平台和参数后下单，产物自动落回节点，继续作为下一轮的输入。生成任务、素材库、历史记录、云端同步和 Agent 对话都在这张画布上完成。
 
 - **节点即素材**：图片、视频、音频、3D 预览、文本都能当节点摆放、连线、组合。
-- **插件即功能**：35 个插件包，节点、状态栏、右键菜单、设置页、后台接口和 Agent 工具都能独立装卸。
+- **插件即功能**：33 个插件包（其中 25 个随服务自带），节点、状态栏、右键菜单、设置页、后台接口和 Agent 工具都能独立装卸。
 - **平台即配置**：生成平台放在 `providers/*.js` 里，装好插件或丢一个文件就能出现在底栏，不用改前端。
 - **前后端同构**：插件用同一套 `export const name / inject / apply` 写，前端管界面、后台管接口与任务。
 
@@ -190,11 +190,15 @@ apps/
 └── docs/         VitePress 文档站
 packages/
 ├── engine/       kernel / canvas-data / canvas-render / vue-render
-├── libs/         plugin-sdk / editor / ui-kit
-└── plugins/      35 个插件包（节点、工具、主题、Agent、插件管理）
+├── libs/         plugin-sdk / editor / ui-kit / media-thumb / plugin-catalog
+└── plugins/      33 个插件包（节点、工具、主题、Agent、插件管理）
 ```
 
 依赖方向是单向的：`kernel ← canvas-data ← canvas-render ← plugins`。
+
+哪些插件算「自带」只由 `apps/server/src/plugins/builtinPlugins.ts` 里的清单决定（共 25 个），
+插件自己的 `package.json` 不写 `plume.builtin`；共享的缩略图逻辑在 `packages/libs/media-thumb`，
+server 与 dev 的插件清单构建规则统一在 `packages/libs/plugin-catalog`。
 
 ## 常用命令
 

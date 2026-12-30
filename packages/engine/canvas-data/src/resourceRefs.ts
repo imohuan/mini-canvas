@@ -149,6 +149,12 @@ export function isDisplayUrl(value: string): boolean {
   return /^(?:[a-z]+:)?\/\//i.test(value) || /^(?:blob:|data:)/i.test(value) || value.startsWith('/')
 }
 
+/** 只认「按名字取服务」这一件事（插件 ctx 与渲染上下文都满足；用 unknown 兼容泛型 tryGet） */
+export interface ResourceResolverLike {
+  tryGet?(name: string): unknown
+  get?(name: string): unknown
+}
+
 /** 资源服务里解析要用到的最小形状（各节点插件共用） */
 export interface ResourceResolvePort {
   resolve(ref: string): Promise<string | undefined>
@@ -156,7 +162,7 @@ export interface ResourceResolvePort {
 
 /** 从 ctx 取资源服务；取不到 / 没有 resolve 返回 undefined（极简宿主、单测桩） */
 export function resourceResolvePort(
-  ctx: { tryGet?(name: string): unknown; get?(name: string): unknown } | undefined,
+  ctx: ResourceResolverLike | undefined,
 ): ResourceResolvePort | undefined {
   if (!ctx) return undefined
   const port = (typeof ctx.tryGet === 'function'
@@ -192,7 +198,7 @@ export function readMediaSourceFields(data: Record<string, unknown> | undefined)
  * 这种兜底都只有 3D 那份有 —— 同一种数据在不同节点上表现不同，最难查。
  */
 export async function resolveMediaSrc(
-  ctx: { tryGet?(name: string): unknown; get?(name: string): unknown } | undefined,
+  ctx: ResourceResolverLike | undefined,
   data: Record<string, unknown> | undefined,
 ): Promise<string> {
   const { resourceId, url } = readMediaSourceFields(data)
