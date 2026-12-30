@@ -9,8 +9,8 @@
  * 为什么需要拆开：项目页也要能取设置、装插件、使用通用组件，但不该为此启动一张画布。
  * 根级 Provider 常驻的只有这一层；进入画布时再装会话插件，把 doc/selection 等服务补上。
  *
- * 生命周期：根级常驻，不随路由卸载。因此**不声明 core**（core 只影响热卸拦截，
- * 这里由宿主自己持有实例，不需要靠内核的卸载守卫）。
+ * 生命周期：根级常驻，不随路由卸载。声明 core: true —— 它是应用级「环境」，
+ * 拒绝业务层动态热卸（整体生命周期终结时仍由 ctx.stop 正常回收）。
  */
 import { CommandRegistry, type PluginModule, type PluginScope, type SettingsStore } from '@plume-canvas/kernel'
 import { SaveServiceImpl } from '../storage/SaveService'
@@ -135,11 +135,18 @@ export function createCanvasAppBasePlugin(opts: CanvasAppBaseOptions = {}): Canv
           const bridge = createSettingsPersist(store, save)
           services.settingsPersist = bridge
           runtime.settingsPersist = bridge
-          ;(save as SaveServiceImpl & { settings?: SettingsPersistFacade }).settings = {
+          const facade: SettingsPersistFacade = {
             restore: () => bridge.restore(),
             persistNow: () => bridge.persistNow(),
             resetKey: (k) => bridge.resetKey(k),
           }
+          ;(save as SaveServiceImpl & { settings?: SettingsPersistFacade }).settings = facade
+          // 应用级桥归应用底座所有：随应用插件作用域释放（ctx.stop / 卸载），
+          // 不能被画布会话的 host.stop 提前销毁（用户离开画布后设置仍须实时持久化）。
+          ctx.effect(() => () => {
+            bridge.dispose()
+            if (save.settings === facade) save.settings = undefined
+          })
         }
       }
     },

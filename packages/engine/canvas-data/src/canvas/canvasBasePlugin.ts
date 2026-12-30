@@ -311,22 +311,47 @@ export function createCanvasBasePlugin(opts: CanvasBaseOptions = {}): CanvasBase
       // 启动时 restore 注入（**由宿主在插件装载完成后 await restore()**，保证插件 Config 已声明完成）。
       // 注意：settingsPersist 依赖 ctx.settings（能力层内置服务）；纯内核 ctx（不装画布能力层）拿不到，
       // 那种环境下跳过 —— 不静默造假服务。
+      const facadeOf = (bridge: SettingsPersistService): SettingsPersistFacade => ({
+        restore: () => bridge.restore(),
+        persistNow: () => bridge.persistNow(),
+        resetKey: (k) => bridge.resetKey(k),
+      })
+      const previousFacade = save.settings
       if (persistSettings && !app?.settingsPersist) {
         const store = ctx.get<SettingsStore | undefined>('settings')
         if (store) {
-          services.settingsPersist = createSettingsPersist(store, save)
+          const bridge = createSettingsPersist(store, save)
+          services.settingsPersist = bridge
           // 配置持久化并入 save 子对象：插件只认 save.settings；不再占服务名。
-          ;(save as SaveServiceImpl & { settings?: SettingsPersistFacade }).settings = {
-            restore: () => services.settingsPersist!.restore(),
-            persistNow: () => services.settingsPersist!.persistNow(),
-            resetKey: (k) => services.settingsPersist!.resetKey(k),
-          }
-          sessionRuntime.settingsPersist = services.settingsPersist
+          const facade = facadeOf(bridge)
+          ;(save as SaveServiceImpl & { settings?: SettingsPersistFacade }).settings = facade
+          // 会话自建的桥归会话所有：随会话/插件作用域释放，并还原 save.settings 门面。
+          ctx.effect(() => () => {
+            bridge.dispose()
+            if (save.settings === facade) save.settings = previousFacade
+          })
+          sessionRuntime.settingsPersist = bridge
         }
       } else if (app?.settingsPersist) {
         // 应用级底座已经建过同一个桥：画布会话复用它，避免两份订阅同时写 config。
-        services.settingsPersist = app.settingsPersist
-        sessionRuntime.settingsPersist = app.settingsPersist
+        // 会话只拿一个转发句柄——宿主的 host.stop 会调会话句柄 dispose，不能连带销毁应用级桥。
+        const shared = app.settingsPersist
+        const sessionHandle: SettingsPersistService = {
+          restore: () => shared.restore(),
+          persistNow: () => shared.persistNow(),
+          resetKey: (k) => shared.resetKey(k),
+          dispose: () => {},
+        }
+        services.settingsPersist = sessionHandle
+        sessionRuntime.settingsPersist = sessionHandle
+        // save.settings 门面指向应用级桥；若之前缺失则补上，离开会话恢复原样。
+        if (!save.settings) {
+          const facade = facadeOf(shared)
+          ;(save as SaveServiceImpl & { settings?: SettingsPersistFacade }).settings = facade
+          ctx.effect(() => () => {
+            if (save.settings === facade) save.settings = previousFacade
+          })
+        }
       }
     },
   }

@@ -49,13 +49,6 @@ export interface NodeGeometryService {
    * 好让设置里的默认宽高实时生效。`get()` 保持“只读显式尺寸”的语义，两者别混用。
    */
   getEffective(id: string): NodeSize | null
-  /**
-   * 读某节点的**实际尺寸**：自己有 size 就用，没有就跟类型默认值走。
-   *
-   * 画宽高 / 算布局一律用这个（用户 2026-11-18）：图片、视频没画面时故意不放 size，
-   * 好让设置里的默认宽高实时生效。`get()` 保持“只读显式尺寸”的语义，两者别混用。
-   */
-  getEffective(id: string): NodeSize | null
   /** 读绝对矩形（绝对坐标 + 尺寸）；节点不存在或没有尺寸 → `null` */
   getRect(id: string): LayoutRect | null
   /** 全部节点的绝对矩形（只含有尺寸的节点；顺序同 doc） */

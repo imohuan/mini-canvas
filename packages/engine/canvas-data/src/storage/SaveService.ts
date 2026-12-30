@@ -50,13 +50,25 @@ export class SaveServiceImpl implements SaveService {
   }
 
   async get<T>(key: string, type: SaveType = 'config'): Promise<T | undefined> {
+    const prefixed = scopedKey(type, key)
+    // 未落盘的脏值优先：同一轮防抖内 set 后立刻 get 必须读到新值（不能读回旧存档）
+    if (this.dirty.has(prefixed)) return this.dirty.get(prefixed)!.value as T
     const adapter = this.adapters.get(type)! as StorageAdapter
-    return adapter.get<T>(scopedKey(type, key))
+    return adapter.get<T>(prefixed)
   }
 
   async remove(key: string, type: SaveType = 'config'): Promise<void> {
     const prefixed = scopedKey(type, key)
     this.dirty.delete(prefixed)
+    // 等正在运行的落盘结束再删：否则在飞的旧值写完后会把刚删掉的 key 复活。
+    if (this.inflight) {
+      try {
+        await this.inflight
+      } catch {
+        /* 上一轮失败可能把旧值放回脏队列，下面再清一次 */
+      }
+      this.dirty.delete(prefixed)
+    }
     await (this.adapters.get(type)! as StorageAdapter).remove(prefixed)
   }
 
@@ -126,6 +138,7 @@ export class SaveServiceImpl implements SaveService {
     // 资源适配器只属于 'resource' 那一格：它没有 get/set/remove，铺到别处会让文本读写全炸。
     if (isResourceAdapter(adapter)) {
       this.adapters.set('resource', adapter)
+      this.notifyAdapterChange('resource')
       return
     }
     for (const t of SAVE_TYPES) {

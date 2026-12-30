@@ -1,5 +1,5 @@
 /**
- * canvas —— 画布语义层（零 Vue，纯逻辑）。
+ * canvas —— 画布语义层（纯逻辑；本层自身不 import Vue，底层数据层 nodeStore 使用了 Vue 响应式）。
  *
  * 这一层把"通用插件内核"长成一个画布引擎：
  * - 画布能力段：ctx.nodes / ctx.theme / ctx.commands（由 capabilities.ts 收口）

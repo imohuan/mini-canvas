@@ -22,7 +22,7 @@
  * 底层四个实例仍是 nodeStore/edgeStore/graph/history 这些**对象**（名字不再是 ctx 服务名）。
  *
  * 边界：纯转发（读/写/事务/撤销/快照/订阅），**不含任何画布语义**（连接校验在 graph、匿名收敛在
- * nodeStore，门面不重复实现）。零 Vue、零 DOM，Node 可单测。
+ * nodeStore，门面不重复实现）。不直接 import Vue / 不碰 DOM（底层 nodeStore 使用 Vue 响应式），Node 可单测。
  */
 import type { NodeStoreService, CanvasNode, CanvasNodeType, NodePatch, NodePatchEntry, AddNodeInput } from './nodeStore'
 import { nodeSizePatch } from './nodeStore'

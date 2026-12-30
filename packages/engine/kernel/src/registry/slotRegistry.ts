@@ -91,18 +91,23 @@ export class SlotRegistry {
     // 后者会让后注册的插件条目拿到很大的数字，也让 before/after 的兜底不可预期。
     // 同 order 仍按放入顺序稳定排列，老的"按注册顺序"行为不变。
     const order = req.order ?? SLOT_ORDER_FALLBACK
-    // 复用已占 id → 替换；否则新建
+    // 复用已占 id → 替换；否则新建。
+    // 替换语义：没给 meta 保留原 meta（避免只换组件把元数据抹掉）；
+    // before/after 是「本次放置的约束」，没给就清掉，不保留旧条目的过期约束。
     const existed = entries.get(id)
-    const meta = req.meta
     const next: SlotEntry = {
       id,
       order,
       value: req.value,
-      meta,
+      ...(req.meta !== undefined
+        ? { meta: req.meta }
+        : existed?.meta !== undefined
+          ? { meta: existed.meta }
+          : {}),
       ...(req.before !== undefined ? { before: req.before } : {}),
       ...(req.after !== undefined ? { after: req.after } : {}),
     }
-    entries.set(id, existed ? { ...existed, ...next } : next)
+    entries.set(id, next)
     this.notify()
     return id
   }

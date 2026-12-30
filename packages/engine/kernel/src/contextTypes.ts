@@ -1,5 +1,5 @@
-/** Context 生命周期状态 */
-export type ContextState = 'created' | 'started' | 'stopped'
+/** Context 生命周期状态（stop 回到 created，可重新 start；没有独立的 stopped 态） */
+export type ContextState = 'created' | 'started'
 
 /** 单个插件的运行时态快照（P5：宿主/管理器/console 做 fiber 状态可查与 PENDING 诊断的只读视图） */
 export interface PluginRuntimeStatus {

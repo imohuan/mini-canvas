@@ -386,3 +386,80 @@ describe('P0-6 纯具名多口容量独立（C-1）', () => {
     )
   })
 })
+
+describe('自定义端口 canonical 化（去重 / 环检测 / 混用默认口）', () => {
+  const loose: NodeConnectionDef = {
+    inputs: [{ port: 'in-1' }, { port: 'in-2' }, { port: 'target' }],
+    outputs: [{ port: 'out-1' }, { port: 'out-2' }, { port: 'source' }],
+  }
+
+  it('getCanonicalEndpoints：自定义端口保留端口身份，不再返回 null', () => {
+    expect(
+      getCanonicalEndpoints({ source: 'a', sourceHandle: 'out-1', target: 'b', targetHandle: 'in-1' }),
+    ).toEqual({ source: 'a', target: 'b', sourceHandle: 'out-1', targetHandle: 'in-1' })
+    expect(getCanonicalEndpoints({ source: 'a', sourceHandle: 'out-1', target: 'b' })).toEqual({
+      source: 'a',
+      target: 'b',
+      sourceHandle: 'out-1',
+    })
+    expect(getCanonicalEndpoints({ source: 'a', target: 'b', targetHandle: 'in-2' })).toEqual({
+      source: 'a',
+      target: 'b',
+      targetHandle: 'in-2',
+    })
+  })
+
+  it('custom→default 连接合法（不再误判 bad-orientation）', () => {
+    const c = ctx({ a: 'loose', b: 'loose' }, [], { loose })
+    const r = validateConnection({ source: 'a', sourceHandle: 'out-1', target: 'b' }, c)
+    expect(r.ok).toBe(true)
+    expect(r.canonical).toEqual({ source: 'a', target: 'b', sourceHandle: 'out-1' })
+    // 默认输出 → 自定义输入同样合法
+    expect(validateConnection({ source: 'a', target: 'b', targetHandle: 'in-2' }, c).ok).toBe(true)
+  })
+
+  it('custom→custom 参与环检测', () => {
+    const c = ctx(
+      { a: 'loose', b: 'loose' },
+      [{ source: 'a', sourceHandle: 'out-1', target: 'b', targetHandle: 'in-1' }],
+      { loose },
+    )
+    const r = validateConnection(
+      { source: 'b', sourceHandle: 'out-1', target: 'a', targetHandle: 'in-1' },
+      c,
+    )
+    expect(r.reason).toBe('cycle')
+  })
+
+  it('自定义端口重复边按端口身份区分：同端口重复、不同端口允许', () => {
+    const edges: ExistingEdge[] = [
+      { source: 'a', sourceHandle: 'out-1', target: 'b', targetHandle: 'in-1' },
+    ]
+    const c = ctx({ a: 'loose', b: 'loose' }, edges, { loose })
+    // 同一条（同源口 + 同目标口）→ duplicate
+    expect(
+      validateConnection({ source: 'a', sourceHandle: 'out-1', target: 'b', targetHandle: 'in-1' }, c).reason,
+    ).toBe('duplicate')
+    // 不同输出口 → 不是同一条
+    expect(
+      validateConnection({ source: 'a', sourceHandle: 'out-2', target: 'b', targetHandle: 'in-1' }, c).ok,
+    ).toBe(true)
+    // 不同输入口 → 不是同一条
+    expect(
+      validateConnection({ source: 'a', sourceHandle: 'out-1', target: 'b', targetHandle: 'in-2' }, c).ok,
+    ).toBe(true)
+  })
+
+  it('反向连接按 canonical 端口解析（默认输入 + 自定义输出也能连）', () => {
+    const c = ctx({ a: 'out', b: 'in' }, [], {
+      out: { outputs: [{ port: 'out-1' }] },
+      in: { inputs: [{ port: 'in-1' }] },
+    })
+    const r = validateConnection(
+      { source: 'b', sourceHandle: 'target', target: 'a', targetHandle: 'out-1' },
+      c,
+    )
+    expect(r.ok).toBe(true)
+    expect(r.canonical).toEqual({ source: 'a', sourceHandle: 'out-1', target: 'b' })
+  })
+})

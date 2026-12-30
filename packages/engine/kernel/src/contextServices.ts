@@ -25,7 +25,7 @@ export function runPlugin(
  */
 export function buildToolSegment(ctx: PluginScope): {
   tools: {
-    register(def: ToolDef): void
+    register(def: ToolDef): Disposable
     unregister(name: string): boolean
     has(name: string): boolean
     get(name: string): ToolDef | undefined
@@ -36,11 +36,17 @@ export function buildToolSegment(ctx: PluginScope): {
   const reg = (): ToolRegistry | undefined => ctx.get<ToolRegistry | undefined>('tools') ?? undefined
   return {
     tools: {
-      register(def: ToolDef): void {
+      register(def: ToolDef): Disposable {
         const r = reg()
         if (!r) throw new Error('[tools] 内核未提供 tools 服务')
         const handle = r.register(def)
-        ctx.effect(() => () => handle.dispose())
+        const off = ctx.effect(() => () => handle.dispose())
+        return {
+          dispose: () => {
+            off.dispose()
+            handle.dispose()
+          },
+        }
       },
       unregister(name: string): boolean {
         return reg()?.unregister(name) ?? false

@@ -3,7 +3,8 @@
  *
  * 只依赖“节点表 + 边表”，前端（doc）与后台（CanvasDocument.read()）共用。
  * 设计要点：
- * - 不递归，用显式栈，长链路不会爆栈；
+ * - collectAncestors 的默认路径与 upstreamDepth 用显式栈；topoOrderFrom（以及
+ *   collectAncestors 的 cycle='error' 分支）目前仍是递归 DFS；
  * - 环检测：cycle='error' 抛错，'skip' 跳过回边；
  * - 结果稳定：同层按边加入序 + 节点 id 排序兜底。
  */

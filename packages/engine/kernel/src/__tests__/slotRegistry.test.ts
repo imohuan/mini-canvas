@@ -48,6 +48,28 @@ describe('replace / 复用 id', () => {
     expect(r.list('edge')).toHaveLength(1)
     expect(r.get('edge', 'my')!.value).toBe('v2')
   })
+
+  it('替换时没给 meta 保留旧 meta；显式给了 meta 则更新', () => {
+    const r = new SlotRegistry()
+    r.add('edge', { id: 'my', value: 'v1', meta: { mode: 'replace' } })
+    r.add('edge', { id: 'my', value: 'v2' })
+    expect(r.get('edge', 'my')!.meta).toEqual({ mode: 'replace' })
+    r.add('edge', { id: 'my', value: 'v3', meta: { mode: 'append' } })
+    expect(r.get('edge', 'my')!.meta).toEqual({ mode: 'append' })
+  })
+
+  it('替换时没给 before/after 会清掉旧约束（不保留过期 before/after）', () => {
+    const r = new SlotRegistry()
+    r.add('edge', { id: 'my', value: 'v1', before: 'other', after: 'base' })
+    expect(r.get('edge', 'my')!.before).toBe('other')
+    expect(r.get('edge', 'my')!.after).toBe('base')
+    r.add('edge', { id: 'my', value: 'v2' })
+    expect(r.get('edge', 'my')!.before).toBeUndefined()
+    expect(r.get('edge', 'my')!.after).toBeUndefined()
+    r.add('edge', { id: 'my', value: 'v3', after: 'base' })
+    expect(r.get('edge', 'my')!.before).toBeUndefined()
+    expect(r.get('edge', 'my')!.after).toBe('base')
+  })
 })
 
 describe('first（single 语义赢家）', () => {

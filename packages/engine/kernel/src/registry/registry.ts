@@ -187,10 +187,12 @@ export class RegistryImpl<T> implements Registry<T> {
     if (!slots) return false
     const slot = slots.get(id)
     if (!slot) return false
-    // remove 与 dispose 同语义：只摘**最外（最新）**一层 —— 其余层（其它放置方压的）原位不动，
-    // 露出下面那层。这与叠层设计一致：谁放谁撤，互不误伤。
-    const top = slot.layers[slot.layers.length - 1]!
-    slot.layers.pop()
+    // remove 与 dispose 同语义：只摘**最外（可见）**一层（order 最小、同 order 最后放的那层），
+    // 不是数组末尾：显式给更小 order 压进来的外层才是当前可见者。
+    const top = this.visibleOf(slot)
+    if (!top) return false
+    const idx = slot.layers.indexOf(top)
+    slot.layers.splice(idx, 1)
     if (slot.layers.length === 0) slots.delete(id)
     if (slots.size === 0) this.byKey.delete(key) // 键空则回收
     this.emitChange({ type: 'removed', key, entry: top.entry })
@@ -323,9 +325,9 @@ export class RegistryImpl<T> implements Registry<T> {
         keep(d)
         return d
       },
-      remove: (key, id) => self.remove(key, id),
-      clear: (key) => self.clear(key),
-      clearByPrefix: (prefix) => self.clearByPrefix(prefix),
+      remove: (key, id) => self.removeOwnLayer(key, id, source),
+      clear: (key) => self.clearOwn(key, source),
+      clearByPrefix: (prefix) => self.clearOwnByPrefix(prefix, source),
       list: (key) => self.list(key),
       top: (key) => self.top(key),
       get: (key, id) => self.get(key, id),
@@ -438,6 +440,64 @@ export class RegistryImpl<T> implements Registry<T> {
   private outermostOrder(key: string): number {
     const first = this.list(key)[0]
     return first ? first.order - 1 : DEFAULT_ORDER
+  }
+
+  /** bind 视图 remove：只摘本放置方在该 id 下的那层，不碰别人的层 */
+  private removeOwnLayer(key: string, id: string, source: string): boolean {
+    const slots = this.byKey.get(key)
+    const slot = slots?.get(id)
+    if (!slots || !slot) return false
+    const idx = slot.layers.findIndex((l) => l.entry.source === source)
+    if (idx < 0) return false
+    const [gone] = slot.layers.splice(idx, 1)
+    if (slot.layers.length === 0) slots.delete(id)
+    if (slots.size === 0) this.byKey.delete(key)
+    this.emitChange({ type: 'removed', key, entry: gone.entry })
+    this.notify()
+    return true
+  }
+
+  /** 从某 key 摘掉指定放置方的全部层；返回被摘条目（不通知，由调用方统一广播） */
+  private takeOwnLayers(key: string, source: string): Entry<T>[] {
+    const slots = this.byKey.get(key)
+    if (!slots) return []
+    const gone: Entry<T>[] = []
+    for (const [id, slot] of [...slots.entries()]) {
+      const kept: Layer<T>[] = []
+      for (const l of slot.layers) {
+        if (l.entry.source === source) gone.push(l.entry)
+        else kept.push(l)
+      }
+      if (kept.length === slot.layers.length) continue
+      if (kept.length === 0) slots.delete(id)
+      else slot.layers = kept
+    }
+    if (gone.length === 0) return []
+    if (slots.size === 0) this.byKey.delete(key)
+    return gone
+  }
+
+  /** bind 视图 clear：只清本放置方在该 key 下的条目，其它放置方原位保留 */
+  private clearOwn(key: string, source: string): boolean {
+    const gone = this.takeOwnLayers(key, source)
+    if (gone.length === 0) return false
+    for (const entry of gone) this.emitChange({ type: 'removed', key, entry })
+    this.notify()
+    return true
+  }
+
+  /** bind 视图 clearByPrefix：前缀下只清本放置方的条目 */
+  private clearOwnByPrefix(prefix: string, source: string): void {
+    if (!prefix) return
+    let changed = false
+    for (const key of [...this.byKey.keys()]) {
+      if (!key.startsWith(prefix)) continue
+      const gone = this.takeOwnLayers(key, source)
+      if (gone.length === 0) continue
+      for (const entry of gone) this.emitChange({ type: 'removed', key, entry })
+      changed = true
+    }
+    if (changed) this.notify()
   }
 
   private ensure(key: string): Map<string, Slot<T>> {

@@ -351,4 +351,44 @@ describe('Registry · 不同放置方同 id = 叠层（撤销上层，下层露�
     b.add('k', 'B(普通)', { id: 'x', order: 0 })
     expect(r.get('k', 'x')!.value).toBe('A(高级皮)')
   })
+
+  it('remove 摘的是最外（可见）层，不是数组最后插入的那层', () => {
+    const r = new RegistryImpl<string>()
+    r.bind('plugin-a').add('k', 'A(高级皮)', { id: 'x', order: -1 })
+    r.bind('plugin-b').add('k', 'B(普通)', { id: 'x', order: 0 })
+    // 可见的是 A（order -1）；remove 应摘 A，露出 B
+    expect(r.remove('k', 'x')).toBe(true)
+    expect(r.get('k', 'x')!.value).toBe('B(普通)')
+    expect(r.remove('k', 'x')).toBe(true)
+    expect(r.has('k')).toBe(false)
+  })
+
+  it('bind 视图的 remove / clear / clearByPrefix 只影响自己 source 的层', () => {
+    const r = new RegistryImpl<string>()
+    const a = r.bind('plugin-a')
+    const b = r.bind('plugin-b')
+    a.add('k', 'A', { id: 'x' })
+    b.add('k', 'B', { id: 'x' })
+    // b 的 remove 只摘自己那层（摘下后露出 A），再 remove 不会误伤 A 那层
+    expect(b.remove('k', 'x')).toBe(true)
+    expect(r.get('k', 'x')!.value).toBe('A')
+    expect(b.remove('k', 'x')).toBe(false)
+    expect(r.get('k', 'x')!.value).toBe('A')
+
+    // clear 只清自己的条目
+    a.add('k2', 'A2', { id: 'a2' })
+    b.add('k2', 'B2', { id: 'b2' })
+    b.clear('k2')
+    expect(r.get('k2', 'b2')).toBeUndefined()
+    expect(r.get('k2', 'a2')!.value).toBe('A2')
+
+    // clearByPrefix 只清自己前缀下的条目
+    a.add('p/1', 'A3', { id: 'a3' })
+    b.add('p/1', 'B3', { id: 'b3' })
+    b.add('p/2', 'B4', { id: 'b4' })
+    b.clearByPrefix('p/')
+    expect(r.has('p/2')).toBe(false)
+    expect(r.get('p/1', 'b3')).toBeUndefined()
+    expect(r.get('p/1', 'a3')!.value).toBe('A3')
+  })
 })

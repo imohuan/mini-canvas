@@ -15,9 +15,8 @@
  * 依赖方向：内核→插件为空（内核不 import 插件）；插件/宿主 → 内核（import 本助手）。
  * content 组件句柄 opaque，内核不 import Vue。
  *
- * 生命周期：本注册面向"启动时一次性装载"，宿主在 createPlumeHost 里 create NodeRegistry 并注入 ctx
- * ('nodeRegistry')，插件 apply 时调用即完成落表；装载一次不卸载。HMR/热重载的可逆注销
- * 后续再按 dsh effect 语义补。
+ * 生命周期：注册返回的 revoke 已登记进当前插件 Scope（ctx.effect）：插件卸载 / 热重载时
+ * 同步注销 nodeStore 的 type 与 nodeRegistry 的展示段，同名插件可重新注册（HMR 可逆）。
  */
 import type { PluginScope } from '@plume-canvas/kernel'
 // PortDef 是端口约束的**单一来源**（nodeStore 定义、connection 消费）。

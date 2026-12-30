@@ -11,7 +11,8 @@
  * - undo/redo 直接对"节点+边"统一快照生效，并在恢复后同样触发落盘。
  *
  * 设计边界：
- * - 纯逻辑、零 Vue/DOM，Node 可单测；内部仍以 nodeStore/edgeStore 为数据容器
+ * - 本文件不直接 import Vue / 不碰 DOM，Node 可单测（底层 nodeStore 使用 Vue 响应式）；
+ *   内部仍以 nodeStore/edgeStore 为数据容器
  *   （渲染层与存量插件继续订阅它们自动刷新，零改动）。
  * - 旧 API（nodeStore/edgeStore/history/save 直写）保留为"冻结兼容层"；
  *   新写逻辑统一走 graph，避免继续放大各写路径的分歧。
@@ -261,21 +262,25 @@ export class GraphDocument implements GraphDocumentService {
       },
     }
     for (const edge of affected) {
+      // 每轮取当前边集：前一条被删后不能还留在校验上下文里（旧快照会误判后续边的重复/环/容量）
+      const currentEdges = this.edgeStore.getEdges()
+      const current = currentEdges.find((e) => e.id === edge.id)
+      if (!current) continue
       // 校验时排除这条边的自身端点重复判定（它已经存在，去重规则会误判成 duplicate）
-      const rest = edges.filter((e) => e !== edge)
+      const rest = currentEdges.filter((e) => e !== current)
       const res = validateConnection(
         {
-          source: edge.source,
-          sourceHandle: edge.sourceHandle,
-          target: edge.target,
-          targetHandle: edge.targetHandle,
+          source: current.source,
+          sourceHandle: current.sourceHandle,
+          target: current.target,
+          targetHandle: current.targetHandle,
         },
         { ...ctx, edges: rest },
       )
       if (!res.ok && res.reason === 'duplicate') continue
       if (!res.ok) {
-        this.edgeStore.removeEdge(edge.id)
-        this.selection.removeEdge(edge.id)
+        this.edgeStore.removeEdge(current.id)
+        this.selection.removeEdge(current.id)
       }
     }
   }
@@ -327,7 +332,10 @@ export class GraphDocument implements GraphDocumentService {
       if (!transient) {
         // 满额且该口默认可挤 → 先删最老一条再落新边（决策纯函数 pickOverflowEvict，与校验同源）
         evicted = this.pickEvict(input) ?? undefined
-        if (evicted) this.edgeStore.removeEdge(evicted)
+        if (evicted) {
+          this.edgeStore.removeEdge(evicted)
+          this.selection.removeEdge(evicted)
+        }
       }
       return this.edgeStore.addEdge(input)
     })

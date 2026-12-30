@@ -57,7 +57,8 @@ function onMaskClick(): void {
   if (props.closeOnMask) close()
 }
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && props.closeOnEsc) close()
+  if (e.isComposing) return
+  if (e.key === 'Escape' && props.closeOnEsc && !minimized.value) close()
 }
 
 // —— 浮动窗口模式：脱离遮罩，居中→绝对坐标，顶部可拖，右下可 resize，限制不出屏与最小尺寸 ——
@@ -108,6 +109,8 @@ const winGeom = ref<WinGeom>({ left: 0, top: 0, width: DEFAULT_W, height: DEFAUL
  */
 let restoreSize: { width: number; height: number } | null = null
 const dialogEl = ref<HTMLElement | null>(null)
+/** 打开面板前的焦点元素：卸载时归还焦点 */
+let previousFocus: HTMLElement | null = null
 
 /** 浮动窗口与屏幕四边保留的呼吸空隙 */
 const VIEWPORT_PADDING = 10
@@ -463,6 +466,8 @@ const ballStyle = computed<Record<string, string>>(() => {
 })
 
 onMounted(() => {
+  // 打开前焦点所在元素：关闭卸载时归还焦点（无障碍基础）
+  previousFocus = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement | null
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('mousemove', onDocMouseMove)
   window.addEventListener('mouseup', onDocMouseUp)
@@ -471,6 +476,7 @@ onMounted(() => {
   window.addEventListener('mousemove', onBallMouseMove)
   window.addEventListener('mouseup', onBallMouseUp)
   window.addEventListener('resize', onWindowResize)
+  dialogEl.value?.focus({ preventScroll: true })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
@@ -482,6 +488,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('mouseup', onBallMouseUp)
   window.removeEventListener('resize', onWindowResize)
   if (ballAnimTimer !== null) clearTimeout(ballAnimTimer)
+  if (previousFocus && typeof document !== 'undefined' && document.contains(previousFocus)) {
+    previousFocus.focus()
+  }
+  previousFocus = null
 })
 </script>
 
@@ -502,6 +512,7 @@ onBeforeUnmount(() => {
         }"
         role="dialog"
         aria-modal="true"
+        tabindex="-1"
         :style="dialogStyle"
         @click.stop
       >
@@ -576,6 +587,7 @@ onBeforeUnmount(() => {
       @mousedown="onBallMouseDown"
       @click="onBallClick"
       @keydown.enter.prevent="restoreFromBall"
+      @keydown.space.prevent="restoreFromBall"
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

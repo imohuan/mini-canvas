@@ -356,32 +356,70 @@ export class ToolRegistry implements ToolService {
 
     const { interval = DEFAULT_TOOL_INTERVAL, timeoutMs = DEFAULT_TOOL_TIMEOUT, onProgress, ctx = {} } = options
     const startedAt = Date.now()
+    let lastTaskId: string | undefined
+    const TIMED_OUT = Symbol('tool-timeout')
+    type TimeoutMark = typeof TIMED_OUT
 
-    let outcome: ToolOutcome
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<TimeoutMark>((resolve) => {
+      const ms = Math.max(0, Math.min(timeoutMs, 2_147_483_647))
+      timer = setTimeout(() => resolve(TIMED_OUT), ms)
+    })
+    const timeoutResult = (): ToolResult => ({
+      ok: false,
+      error: '任务超时（未在预期时间内完成）',
+      taskId: lastTaskId,
+    })
+
+    /** 等 interval，但超时先到就返回 true（避免长 interval + 悬挂 run/poll 一直不返回） */
+    const sleepOrTimeout = (ms: number): Promise<boolean> =>
+      new Promise((resolve) => {
+        let done = false
+        const sleepTimer = setTimeout(() => {
+          if (done) return
+          done = true
+          resolve(false)
+        }, ms)
+        void timeout.then(() => {
+          if (done) return
+          done = true
+          clearTimeout(sleepTimer)
+          resolve(true)
+        })
+      })
+
     try {
-      outcome = await def.run(input, ctx)
-    } catch (err) {
-      return toError(err, '工具调用失败')
-    }
-
-    // 同步完成
-    if (!isPollFn(outcome)) return outcome
-
-    // 异步：驱动轮询到 done（超时收敛成失败，避免 UI 一直转圈）
-    const poll = outcome
-    while (true) {
-      let state: ToolPollState
+      let outcome: ToolOutcome | TimeoutMark
       try {
-        state = await poll()
+        const runPromise = Promise.resolve().then(() => def.run(input, ctx))
+        outcome = await Promise.race([runPromise, timeout])
       } catch (err) {
-        return toError(err, '工具执行中断')
+        return toError(err, '工具调用失败')
       }
-      if (state.status === 'done') return state.result
-      onProgress?.({ progress: state.progress, message: state.message, taskId: state.taskId })
-      if (Date.now() - startedAt > timeoutMs) {
-        return { ok: false, error: '任务超时（未在预期时间内完成）', taskId: state.taskId }
+      if (outcome === TIMED_OUT) return timeoutResult()
+
+      // 同步完成
+      if (!isPollFn(outcome)) return outcome
+
+      // 异步：驱动轮询到 done（超时收敛成失败，避免 UI 一直转圈；run/poll 悬挂也按超时收敛）
+      const poll = outcome
+      while (true) {
+        let state: ToolPollState | TimeoutMark
+        try {
+          const pollPromise = Promise.resolve().then(() => poll())
+          state = await Promise.race([pollPromise, timeout])
+        } catch (err) {
+          return toError(err, '工具执行中断')
+        }
+        if (state === TIMED_OUT) return timeoutResult()
+        if (state.status === 'done') return state.result
+        lastTaskId = state.taskId ?? lastTaskId
+        onProgress?.({ progress: state.progress, message: state.message, taskId: state.taskId })
+        if (Date.now() - startedAt > timeoutMs) return timeoutResult()
+        if (await sleepOrTimeout(interval)) return timeoutResult()
       }
-      await new Promise((r) => setTimeout(r, interval))
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 }

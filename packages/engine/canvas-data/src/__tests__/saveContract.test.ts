@@ -129,4 +129,59 @@ describe('Save 层契约（api.md §3.1）—— 四类互不干扰 + 可切 ada
     const save2 = new SaveServiceImpl(new LocalStorageAdapter(storage))
     expect(await save2.get('language', 'config')).toBe('zh')
   })
+
+  it('get 优先返回未落盘的脏值（含显式 undefined 覆盖旧存档）', async () => {
+    const save = new SaveServiceImpl(new MemoryStorageAdapter())
+    save.set('k', { a: 1 }, 'config')
+    expect(await save.get('k', 'config')).toEqual({ a: 1 })
+    await save.flush()
+    save.set('k', undefined, 'config')
+    expect(await save.get('k', 'config')).toBeUndefined()
+  })
+
+  it('remove 等待在飞 flush 后再删，避免旧值落盘后复活', async () => {
+    const map = new Map<string, string>()
+    let notifySetStarted!: () => void
+    const setStarted = new Promise<void>((r) => (notifySetStarted = r))
+    const slowAdapter = {
+      id: 'slow',
+      capability: {},
+      async get<T>(key: string): Promise<T | undefined> {
+        const raw = map.get(key)
+        return raw === undefined ? undefined : (JSON.parse(raw) as T)
+      },
+      async set(key: string, value: unknown): Promise<void> {
+        notifySetStarted()
+        await new Promise((r) => setTimeout(r, 15))
+        map.set(key, JSON.stringify(value))
+      },
+      async remove(key: string): Promise<void> {
+        map.delete(key)
+      },
+    }
+    const save = new SaveServiceImpl(slowAdapter)
+    save.set('k', 'old', 'config')
+    const flushing = save.flush()
+    await setStarted
+    const removing = save.remove('k', 'config')
+    await Promise.all([flushing, removing])
+    expect(await slowAdapter.get('k')).toBeUndefined()
+    expect(await save.get('k', 'config')).toBeUndefined()
+  })
+
+  it('useAdapterForAll(resource) 切换资源格并通知订阅者', () => {
+    const save = new SaveServiceImpl(new MemoryStorageAdapter())
+    const changed: string[] = []
+    save.onAdapterChange((t) => changed.push(t))
+    const resourceAdapter = {
+      id: 'res',
+      capability: {},
+      putResource: async () => 'res-1',
+      resolveResource: async () => undefined,
+      removeResource: async () => {},
+    }
+    save.useAdapterForAll(resourceAdapter as never)
+    expect(save.adapterOf('resource')).toBe(resourceAdapter)
+    expect(changed).toContain('resource')
+  })
 })

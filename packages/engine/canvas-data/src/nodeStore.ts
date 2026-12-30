@@ -326,7 +326,7 @@ export interface NodeStoreService {
   /**
    * 订阅节点集变化（add/remove/update/replace 任一触发）。返回取消函数。
    * 宿主(CanvasHost)据此自动把内核 nodeStore 重灌到渲染态，业务代码无需手动同步。
-   * 纯逻辑、零 Vue：addNode 后立刻回调，供渲染层 flush。
+   * 不碰 DOM / 渲染：addNode 后立刻回调，供渲染层 flush。
    */
   subscribe(listener: NodeStoreListener): () => void
 }

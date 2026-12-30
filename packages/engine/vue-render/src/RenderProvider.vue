@@ -91,29 +91,54 @@ onMounted(async () => {
   try {
     const result = await props.bootstrap()
     if (disposed) {
-      try {
-        await result.dispose?.()
-      } finally {
-        if (!result.dispose) (result.ctx as ContextWithSlots & { stop?: () => void }).stop?.()
-      }
+      await shutdownResult(result)
       return
     }
     boot.value = result
     ready.value = true
   } catch (e) {
     if (disposed) return
+    clearPhaseTimer()
     error.value = e instanceof Error ? e : new Error(String(e))
   }
 })
 
 onUnmounted(() => {
   disposed = true
+  clearPhaseTimer()
   const value = boot.value
   if (!value) return
   boot.value = null
   ready.value = false
-  void value.dispose?.()
+  void shutdownResult(value)
 })
+
+/** 统一关闭：优先 dispose；没有 dispose 时兜底 ctx.stop()；dispose 抛错/拒绝也不留未处理异常 */
+function reportShutdownError(err: unknown): void {
+  console.warn('[RenderProvider] 关闭失败', err)
+}
+
+function stopContext(result: RenderBootstrapResult): void {
+  try {
+    ;(result.ctx as ContextWithSlots & { stop?: () => void }).stop?.()
+  } catch (err) {
+    reportShutdownError(err)
+  }
+}
+
+async function shutdownResult(result: RenderBootstrapResult): Promise<void> {
+  if (typeof result.dispose !== 'function') {
+    stopContext(result)
+    return
+  }
+  try {
+    await result.dispose()
+  } catch (err) {
+    reportShutdownError(err)
+    // dispose 失败时兜底 stop，别让插件定时器/订阅泄漏
+    stopContext(result)
+  }
+}
 
 const statusText = computed(() => (error.value ? props.errorPrefix + '：' + error.value.message : props.loadingText))
 
@@ -125,10 +150,14 @@ const statusText = computed(() => (error.value ? props.errorPrefix + '：' + err
  * 才显示慢启动提示。真正失败仍由 error 态接管，这里不猜错误。
  */
 const bootPhase = ref(0)
-const phaseTimer = setInterval(() => {
+let phaseTimer: ReturnType<typeof setInterval> | null = setInterval(() => {
   bootPhase.value += 1
 }, 1200)
-onUnmounted(() => clearInterval(phaseTimer))
+function clearPhaseTimer(): void {
+  if (phaseTimer === null) return
+  clearInterval(phaseTimer)
+  phaseTimer = null
+}
 
 const BOOT_STEPS = ['准备运行环境', '加载内核与插件', '恢复画布数据', '准备界面']
 const bootStep = computed(() => BOOT_STEPS[Math.min(bootPhase.value, BOOT_STEPS.length - 1)])
@@ -138,8 +167,8 @@ const bootHint = computed(() => {
   // 前几秒只在下方写当前阶段（「墨光呼吸」本身不放一堆字）
   return bootStep.value
 })
-/* 启动完成后把计时器停掉，避免后台空转 */
-watch(ready, (value) => { if (value) clearInterval(phaseTimer) })
+/* 启动完成或失败后把计时器停掉，避免后台空转 */
+watch(ready, (value) => { if (value) clearPhaseTimer() })
 
 defineExpose({
   get ctx() {

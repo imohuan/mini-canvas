@@ -42,10 +42,14 @@ export interface NormalizedConnection {
   targetHandle: string
 }
 
-/** canonical 端点对（source=输出端、target=输入端） */
+/** canonical 端点对（source=输出端、target=输入端；自定义端口名保留在可选字段里做去重/容量身份） */
 export interface CanonicalEndpoints {
   source: string
   target: string
+  /** 源侧自定义输出口；缺省 = 默认 source 口 */
+  sourceHandle?: string
+  /** 目标侧自定义输入口；缺省 = 默认 target 口 */
+  targetHandle?: string
 }
 
 
@@ -106,30 +110,53 @@ export function normalizeConnection(c: ConnectionInput): NormalizedConnection {
   }
 }
 
+/**
+ * 构造 canonical 端点：自定义端口名保留（默认 source/target 不写，保持旧形状）；
+ * 端口名决定去重 / 容量身份（同一对节点不同端口是不同连接）。
+ */
+function canonicalEndpoints(
+  source: string,
+  target: string,
+  sourceHandle: string,
+  targetHandle: string,
+): CanonicalEndpoints {
+  const out: CanonicalEndpoints = { source, target }
+  if (sourceHandle !== 'source') out.sourceHandle = sourceHandle
+  if (targetHandle !== 'target') out.targetHandle = targetHandle
+  return out
+}
+
 /** 翻成统一方向（source=输出端, target=输入端）；非法朝向返回 null。
- * P0-6 多端口：sourceHandle/targetHandle 为自定义端口名（非 source/target）时无法仅凭字符串判方向——
- * 按调用侧约定（source 节点=输出端、target 节点=输入端）视为正向，不做翻转；
+ * P0-6 多端口：自定义端口名（非 source/target）可与默认口混用——
+ * 只要不是同侧标记（source→source / target→target）都视为合法；
+ * sourceHandle='target' 或 targetHandle='source' 视为反向连接并翻正。
  * 端口是否存在由 resolveSourceOutputPort/resolveTargetInputPort 在类型声明里校验。
  */
 export function toCanonicalConnection(c: ConnectionInput): CanonicalEndpoints | null {
   const n = normalizeConnection(c)
-  if (n.sourceHandle === 'source' && n.targetHandle === 'target') return { source: n.source, target: n.target }
-  if (n.sourceHandle === 'target' && n.targetHandle === 'source')
+  const sh = n.sourceHandle
+  const th = n.targetHandle
+  if (sh === 'source' && th === 'target') return { source: n.source, target: n.target }
+  if (sh === 'target' && th === 'source')
     return { source: n.target, target: n.source }
-  // 两端都自定义名（多端口）→ 正向；一端默认一端自定义混用 → 仍按默认 source/target 判定
-  if (n.sourceHandle !== 'source' && n.sourceHandle !== 'target' && n.targetHandle !== 'source' && n.targetHandle !== 'target') {
-    return { source: n.source, target: n.target }
+  // 同侧默认标记互连（source→source / target→target）仍非法
+  if (sh === th && (sh === 'source' || sh === 'target')) return null
+  // 带反向标记（源侧是输入口 / 目标侧是输出口）→ 翻正，端口身份跟着换到 canonical 两端
+  if (sh === 'target' || th === 'source') {
+    return canonicalEndpoints(n.target, n.source, th, sh)
   }
-  return null
+  // 其余：默认→自定义 / 自定义→默认 / 自定义→自定义，均按调用侧约定正向处理
+  return canonicalEndpoints(n.source, n.target, sh, th)
 }
 
-/** 已有边 canonical 端点（缺 handle 归一后同 toCanonical 语义） */
+/** 已有边 canonical 端点（缺 handle 归一后同 toCanonical 语义；自定义端口同样保留） */
 export function getCanonicalEndpoints(e: ExistingEdge): CanonicalEndpoints | null {
-  const sh = e.sourceHandle || 'source'
-  const th = e.targetHandle || 'target'
-  if (sh === 'source' && th === 'target') return { source: e.source, target: e.target }
-  if (sh === 'target' && th === 'source') return { source: e.target, target: e.source }
-  return null
+  return toCanonicalConnection({
+    source: e.source,
+    sourceHandle: e.sourceHandle,
+    target: e.target,
+    targetHandle: e.targetHandle,
+  })
 }
 
 /**
@@ -162,11 +189,17 @@ export function wouldCreateCycle(source: string, target: string, edges: Existing
   return false
 }
 
-/** 一条已有边是否与 canonical 端点相同（跨 handle 归一比较） */
+/** 一条已有边是否与 canonical 端点相同（跨 handle 归一比较；自定义端口按端口身份区分） */
 export function isSameConnection(edge: ExistingEdge, canonical: CanonicalEndpoints): boolean {
   if (isTransient(edge)) return false
   const ep = getCanonicalEndpoints(edge)
-  return !!ep && ep.source === canonical.source && ep.target === canonical.target
+  if (!ep) return false
+  if (ep.source !== canonical.source || ep.target !== canonical.target) return false
+  const edgeSourcePort = ep.sourceHandle ?? 'source'
+  const edgeTargetPort = ep.targetHandle ?? 'target'
+  const canonicalSourcePort = canonical.sourceHandle ?? 'source'
+  const canonicalTargetPort = canonical.targetHandle ?? 'target'
+  return edgeSourcePort === canonicalSourcePort && edgeTargetPort === canonicalTargetPort
 }
 
 /** 找已存在的同一条连接（去重用，忽略中间态边） */
@@ -208,19 +241,18 @@ export function validateConnection(
   const tgtConn = ctx.getNodeConn?.(tgt.id) ?? ctx.getTypeConn(tgt.type)
 
   // 输出/输入端口能力：type 声明 outputs 存在且非空才算有 source 口；未声明默认都有（BaseNode 人人带 source+target）
-  const norm = normalizeConnection(conn)
-  // P0-6 多端口：端口能力与目标口解析统一走 resolve* —— 声明了 inputs/outputs 的类型，
-  // 自定义 handle 必须精确命中声明端口（否则 no-source-port/no-target-port）；缺省 handle/未声明类型兼容旧语义。
-  const srcOutputDef = resolveSourceOutputPort(srcConn, norm.sourceHandle)
-  const inputDef = resolveTargetInputPort(tgtConn, norm.targetHandle)
+  // P0-6 多端口：端口能力与目标口解析统一走 resolve* —— 按 canonical 后的端口名解析
+  // （反向连接的端口随 canonical 一起换边）；自定义 handle 必须精确命中声明端口（否则 no-source-port/no-target-port）。
+  const srcOutputDef = resolveSourceOutputPort(srcConn, canonical.sourceHandle)
+  const inputDef = resolveTargetInputPort(tgtConn, canonical.targetHandle)
   // 未声明 outputs/inputs 或声明非空 → 有口（旧语义）；声明非空时自定义 handle 需命中（srcOutputDef/inputDef 已解析）
   const hasSourcePort = !srcConn?.outputs || srcConn.outputs.length > 0
   if (!hasSourcePort) return fail('no-source-port')
   const hasTargetPort = !tgtConn?.inputs || tgtConn.inputs.length > 0
   if (!hasTargetPort) return fail('no-target-port')
   // 自定义 handle 精确匹配失败（类型声明了端口但 handle 不在其中）→ 该端口不存在
-  if (norm.sourceHandle !== 'source' && srcConn?.outputs && srcConn.outputs.length > 0 && !srcOutputDef) return fail('no-source-port')
-  if (norm.targetHandle !== 'target' && tgtConn?.inputs && tgtConn.inputs.length > 0 && !inputDef) return fail('no-target-port')
+  if (canonical.sourceHandle !== undefined && srcConn?.outputs && srcConn.outputs.length > 0 && !srcOutputDef) return fail('no-source-port')
+  if (canonical.targetHandle !== undefined && tgtConn?.inputs && tgtConn.inputs.length > 0 && !inputDef) return fail('no-target-port')
   if (inputDef?.accepts && inputDef.accepts.length > 0 && !inputDef.accepts.includes(src.type)) {
     return fail('type-not-accepted')
   }
@@ -262,16 +294,15 @@ export function validateConnection(
       // 容量只统计"连到同一口"的现有边（C-1：纯具名多口类型各口容量独立，互不挤占）。
       // 传统默认口(无具名)归一为 "target"；具名声明的 "target" 与"默认 target 口"是**同一个口**。
       const effectivePort = inputDef.port ?? 'target'
-      const intoInput = ctx.edges.filter(
-        (e) =>
-          !isTransient(e) &&
-          // 多端口已有边(自定义 handle) canonical 提取失败，直接用 e.target 判目标节点
-          (getCanonicalEndpoints(e)?.target === canonical.target || (!getCanonicalEndpoints(e) && e.target === canonical.target)) &&
-          // 现有边 handle 归一到目标口：**无 handle = 默认 target 口**（edgeStore 不存默认 handle，
-          // 真实拖拽建出的边 targetHandle 是 null —— 用户实测报的"3d 预览限制一条连接线没有效果"就是它）。
-          // 具名口精确匹配；其它具名口之间互不影响。
-          ((e.targetHandle ?? 'target') === effectivePort),
-      ).length
+      const intoInput = ctx.edges.filter((e) => {
+        if (isTransient(e)) return false
+        const ep = getCanonicalEndpoints(e)
+        if (!ep || ep.target !== canonical.target) return false
+        // 现有边落到目标的口：按 canonical 后的端口名（反接边也能正确归位），
+        // 默认 handle 解析回类型声明的默认输入口（多口类型里缺省落第一个口）。
+        const edgePort = resolveTargetInputPort(tgtConn, ep.targetHandle)?.port ?? 'target'
+        return edgePort === effectivePort
+      }).length
       const full = intoInput >= capacity
       // 满额且明确要求"不挤" → 才拒。缺省 evictOnFull = true（挤老边，放行）。
       if (full && inputDef.evictOnFull === false) return fail('limit-reached')
@@ -409,7 +440,7 @@ export function pickOverflowEvict(input: {
     (e) =>
       !isTransient(e) &&
       e.target === input.target &&
-      (e.targetHandle ?? 'target') === effectivePort,
+      (resolveInputDefForEvict(input.typeConn, e.targetHandle)?.port ?? 'target') === effectivePort,
   )
   if (incoming.length < capacity) return null
   return incoming[0]?.id ?? null

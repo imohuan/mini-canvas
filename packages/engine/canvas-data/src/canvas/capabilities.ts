@@ -215,6 +215,7 @@ export function buildCapabilities(
     get(key: string): string | number | boolean
     onChange(scope: string, cb: (key: string, value: unknown) => void): { dispose(): void }
     groups(): string[]
+    orderGroups(defs: ReadonlyArray<{ group: string; order?: number; before?: string; after?: string }>): void
   }
   /** 设置面板的 0/1/2 级菜单注册（与组件场域同一套 order / 叠层规则） */
   settingsMenu: SettingsMenuScope
@@ -572,6 +573,11 @@ export function buildCapabilities(
       },
       groups(): string[] {
         return settingsStore().groups()
+      },
+      orderGroups(defs: ReadonlyArray<{ group: string; order?: number; before?: string; after?: string }>): void {
+        const store = settingsStore()
+        if (!store || typeof store.orderGroups !== 'function') return
+        store.orderGroups(defs)
       },
     },
 

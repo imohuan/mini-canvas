@@ -121,6 +121,18 @@ describe('GraphDocument —— 输出类型由节点数据决定', () => {
     graph.updateNode(ui, { data: { label: '换个名字' } })
     expect(edgeStore.getEdges()).toHaveLength(1)
   })
+
+  it('改类型断开无效连线时同时清掉它的选中态', () => {
+    const { graph, edgeStore, selection } = setup()
+    const ui = graph.createNode('ui', { x: 0, y: 0 }, { kind: 'image' })
+    const img = graph.createNode('img', { x: 100, y: 0 })
+    const edgeId = graph.connectEdge({ source: ui, target: img }).edgeId
+    selection.setEdges([edgeId])
+    expect(selection.hasEdge(edgeId)).toBe(true)
+    graph.updateNode(ui, { data: { kind: 'audio' } })
+    expect(edgeStore.getEdges()).toHaveLength(0)
+    expect(selection.hasEdge(edgeId)).toBe(false)
+  })
 })
 
 describe('GraphDocument —— 唯一写入口', () => {
@@ -288,6 +300,19 @@ describe('GraphDocument —— 唯一写入口', () => {
       graph.undo()
       const kept = edgeStore.getEdges().filter((e) => e.target === t).map((e) => e.source)
       expect(kept).toEqual([a])
+    })
+
+    it('挤出旧边时同步清掉它的选中态（不留幽灵选中）', () => {
+      const { graph, selection } = bootWithCap(1)
+      const t = graph.createNode('t', { x: 0, y: 0 })
+      const a = graph.createNode('t', { x: 1, y: 0 })
+      const b = graph.createNode('t', { x: 2, y: 0 })
+      const first = graph.connectEdge({ source: a, target: t, sourceHandle: 'source', targetHandle: 'target' })
+      selection.setEdges([first.edgeId])
+      expect(selection.hasEdge(first.edgeId)).toBe(true)
+      const second = graph.connectEdge({ source: b, target: t, sourceHandle: 'source', targetHandle: 'target' })
+      expect(second.evictedEdgeId).toBe(first.edgeId)
+      expect(selection.hasEdge(first.edgeId)).toBe(false)
     })
   })
 

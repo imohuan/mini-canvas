@@ -7,6 +7,7 @@ import { resolveSegment } from '../registry/nodeRenderer'
 import { ThemeRegistry } from '../registry/themeRegistry'
 import { CommandRegistry } from '@plume-canvas/kernel'
 import { NodeFactory } from '../nodeFactory'
+import { buildCapabilities } from '../capabilities'
 import type { PluginModule, PluginScope } from '@plume-canvas/kernel'
 
 /** 测试组件 stub（opaque 句柄） */
@@ -266,6 +267,37 @@ describe('ctx.settings 配置单一数据源（插件导出 Config schema，appl
     expect(raw.get('c')).toBe('#111')
     ctx.settings.set('c', '#333')
     expect(raw.get('c')).toBe('#333')
+  })
+
+  it('ctx.settings.orderGroups 转发到 SettingsStore，分组顺序生效', async () => {
+    const { ctx } = await boot([
+      mk('set-a', (c) => {
+        c.settings.define('a', { x: { type: 'number', default: 1 } })
+        c.settings.define('b', { y: { type: 'number', default: 1 } })
+        expect(c.settings.groups()).toEqual(['a', 'b'])
+        c.settings.orderGroups([{ group: 'b', before: 'a' }])
+        expect(c.settings.groups()).toEqual(['b', 'a'])
+      }),
+    ])
+    expect(ctx.settings.groups()).toEqual(['b', 'a'])
+  })
+
+  it('ctx.settings.orderGroups 在缺 SettingsStore 时不抛错', () => {
+    const fakeScope = {
+      get: () => undefined,
+      tryGet: (name: string) =>
+        name === 'settingsMenu'
+          ? {
+              forPlugin: (_plugin: string, keep: (fn: () => void) => void) => {
+                keep(() => {})
+                return {}
+              },
+            }
+          : undefined,
+      effect: () => ({ dispose: () => {} }),
+    } as unknown as PluginScope
+    const caps = buildCapabilities(fakeScope, 'p')
+    expect(() => caps.settings.orderGroups([{ group: 'a', order: 1 }])).not.toThrow()
   })
 })
 

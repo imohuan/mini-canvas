@@ -148,6 +148,32 @@ describe('ToolRegistry.invoke 异步形态归一化', () => {
     expect(result.taskId).toBe('slow')
   })
 
+  it('run 悬挂不返回 → 到超时立刻返回失败（不永久挂起）', async () => {
+    const reg = new ToolRegistry()
+    reg.register(syncTool({
+      name: 'demo.hang-run',
+      run: () => new Promise(() => {}),
+    }))
+    const started = Date.now()
+    const result = await reg.invoke('demo.hang-run', {}, { timeoutMs: 10 })
+    expect(Date.now() - started).toBeLessThan(1000)
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/超时/)
+  })
+
+  it('poll 悬挂不返回 → 到超时立刻返回失败（不永久挂起）', async () => {
+    const reg = new ToolRegistry()
+    reg.register(syncTool({
+      name: 'demo.hang-poll',
+      run: () => () => new Promise<ToolPollState>(() => {}),
+    }))
+    const started = Date.now()
+    const result = await reg.invoke('demo.hang-poll', {}, { timeoutMs: 10, interval: 1 })
+    expect(Date.now() - started).toBeLessThan(1000)
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/超时/)
+  })
+
   it('调用不存在的工具 → 明确报错（不静默成功）', async () => {
     const reg = new ToolRegistry()
     const r = await reg.invoke('nope', {})
@@ -291,6 +317,26 @@ describe('内核接入：ctx.tools 与 ctx.get("tools") 是同一个表', () => 
     await ctx.start()
     expect(activated).toBe(true)
     ctx.stop()
+  })
+})
+
+describe('ctx.tools.register 返回 Disposable 句柄（与类型声明一致）', () => {
+  it('register 返回可 dispose 句柄，手动 dispose 注销工具', async () => {
+    const ctx = new Context()
+    let handle: { dispose(): void } | undefined
+    ctx.plugin({
+      name: 'tool-provider',
+      apply(c: Context) {
+        handle = c.tools.register(syncTool({ name: 'handle.tool' }))
+      },
+    })
+    await ctx.start()
+    expect(typeof handle?.dispose).toBe('function')
+    expect(ctx.get<ToolRegistry>('tools').has('handle.tool')).toBe(true)
+    handle!.dispose()
+    expect(ctx.get<ToolRegistry>('tools').has('handle.tool')).toBe(false)
+    // 已手动释放后，卸载插件再 dispose 不报错
+    expect(() => ctx.stop()).not.toThrow()
   })
 })
 

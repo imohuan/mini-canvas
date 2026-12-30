@@ -344,7 +344,7 @@ describe('P1 fiber 集成（ctx.fiber 句柄 + 生命周期状态推进）', () 
     expect(ctx.fiber('hot')?.stateName).toBe('active')
   })
 
-  it('apply 抛错 → fiber 置 FAILED（保留供诊断，可重装复用）', async () => {
+  it('apply 抛错 → 回滚到 created、fiber 保留 FAILED 供诊断，可重装重启复用', async () => {
     const ctx = new Context()
     ctx.plugin({
       name: 'bad',
@@ -353,11 +353,13 @@ describe('P1 fiber 集成（ctx.fiber 句柄 + 生命周期状态推进）', () 
       },
     })
     await expect(ctx.start()).rejects.toThrow(/boom/)
+    expect(ctx.getState()).toBe('created')
     expect(ctx.fiber('bad')?.stateName).toBe('failed')
-    // 重装同 name 复用 fiber：换成功实现后转 ACTIVE
-    ctx.uninstallPlugin('bad')
-    ctx.installPlugin({ name: 'bad', apply: () => {} })
+    // 重装同 name 复用 fiber：换成功实现后重新 start 转 ACTIVE
+    ctx.plugin({ name: 'bad', apply: () => {} })
+    await ctx.start()
     expect(ctx.fiber('bad')?.stateName).toBe('active')
+    ctx.stop()
   })
 
   it('uninstallPlugin 后 fiber 移除；fiber() 返回 undefined', async () => {

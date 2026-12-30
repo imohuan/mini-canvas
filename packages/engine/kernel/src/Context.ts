@@ -155,10 +155,35 @@ export class Context implements PluginScope {
   async start(): Promise<void> {
     this.assertState('created', 'start')
     this._state = 'started'
-
-    // 依赖满足即可激活：无依赖的插件先激活（登记序）；其 provide/inject 的服务与 ACTIVE 插件成为后续依赖的满足来源。
-    const activated = this.drain()
+    const activated: string[] = []
+    try {
+      // 依赖满足即可激活：无依赖的插件先激活（登记序）；其 provide/inject 的服务与 ACTIVE 插件成为后续依赖的满足来源。
+      this.drain(activated)
+    } catch (err) {
+      // 任一插件 Config 校验 / apply 抛错：回滚本次已激活的插件并回到 created，允许修正后重试 start。
+      await this.rollbackStart(activated)
+      throw err
+    }
     this.bus.emit('ctx:ready', { plugins: activated })
+  }
+
+  /**
+   * start 失败回滚：逆序释放本次已激活插件（副作用/服务/注册一并回收），
+   * 移出 fiber 让下一次 start 可重新激活；状态回到 created。
+   */
+  private async rollbackStart(activated: string[]): Promise<void> {
+    const settling: Array<Promise<void>> = []
+    for (const name of [...activated].reverse()) {
+      const fiber = this.fibers.get(name)
+      if (!fiber) continue
+      this.setLifecycle(name, Lifecycle.UNINSTALLING)
+      settling.push(fiber.dispose())
+      this.fibers.delete(name)
+      this.setLifecycle(name, Lifecycle.UNINSTALLED)
+      this.bus.emit('ctx:plugin-uninstalled', { name })
+    }
+    this._state = 'created'
+    if (settling.length) await Promise.allSettled(settling)
   }
 
   /**
@@ -170,10 +195,9 @@ export class Context implements PluginScope {
    * 激活顺序 = plugins map 登记序（确定性）。
    * @returns 本批实际激活(含已 ACTIVE 的计数)的插件名数组
    */
-  private drain(): string[] {
+  private drain(activated: string[] = []): string[] {
     if (this.draining) return [] // 已在扫描中（避免 provide 触发 reentrant drain）
     this.draining = true
-    const activated: string[] = []
     try {
       let progressed = true
       while (progressed) {
