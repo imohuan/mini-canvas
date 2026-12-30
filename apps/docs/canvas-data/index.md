@@ -197,8 +197,8 @@ const { host, api, manager } = await createPlumeHost({
 | 渲染装配核心 | `packages/engine/canvas-render/src/host/canvasHostCore.ts` | 从 `host.nodeRegistry` / `host.themeRegistry` 读整幅画布的外观装配 |
 | 文本节点插件 | `packages/plugins/plugin-node-text/src/nodeTextPlugin.ts` | `ctx.nodes.register` 注册类型、`doc` 事务建节点 |
 | 云客户端插件 | `packages/plugins/plugin-cloud-client/src/plugin.ts` | `save.useAdapter('canvas' \| 'resource' \| 'config' \| 'shortcut', …)` 整包切云端 |
-| 自动保存插件 | `packages/plugins/plugin-auto-save/src/autoSavePlugin.ts` | `doc.subscribe` 置脏 + 周期 `save.flush()` |
-| 成品应用装配清单 | `apps/web/src/assembly.ts` | 声明 `APP_PLUGINS`、给 `createDefaultStorageAdapter()` |
+| 自动保存引擎 | `packages/engine/canvas-data/src/autoSave.ts` | 纯逻辑定时落盘引擎（`createAutoSaveEngine`），宿主 / 插件可挂到 `save.autoSave` |
+| 成品应用装配入口 | `apps/web/src/assembly.ts` | `resolveAppPlugins()` / `resolveCanvasPlugins()` 决定装哪些插件、`createDefaultStorageAdapter()` 提供本地存储 |
 
 ## 完整例子
 

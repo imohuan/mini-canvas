@@ -22,7 +22,7 @@
 | 插件名（`name`） | `'context-menu'` | `src/contextMenuPlugin.ts` |
 | 包名 | `@plume-canvas/plugin-context-menu` | `package.json` |
 | 硬依赖（`inject`） | `['doc', 'selection', 'canvas']` | 同上 |
-| 自带件 | `plume.builtin: true` | `package.json` |
+| 自带件 | 在 `BUILTIN_PLUGINS` 清单里 | `apps/server/src/plugins/builtinPlugins.ts` |
 
 ## 注意事项
 

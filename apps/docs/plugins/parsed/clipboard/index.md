@@ -21,7 +21,7 @@
 | 插件名（`name`） | `'clipboard'` | `src/clipboardPlugin.ts` |
 | 包名 | `@plume-canvas/plugin-clipboard` | `package.json` |
 | 硬依赖（`inject`） | `['doc', 'selection']` | 同上 |
-| 自带件 | `plume.builtin: true` | `package.json` |
+| 自带件 | 在 `BUILTIN_PLUGINS` 清单里 | `apps/server/src/plugins/builtinPlugins.ts` |
 
 ## 注意事项
 

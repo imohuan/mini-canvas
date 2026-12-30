@@ -2,6 +2,7 @@ import { defineLoader } from 'vitepress'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BUILTIN_PLUGINS } from '../../../server/src/plugins/builtinPlugins'
 
 /**
  * 构建期数据加载器：扫 packages/plugins，把每个插件的「声明」抽出来给文档用。
@@ -16,6 +17,8 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 /** 从 apps/docs/.vitepress/data 往上 4 层到仓库根，再进 packages/plugins */
 const PLUGINS_DIR = path.resolve(HERE, '../../../..', 'packages/plugins')
+/** 自带归属只看项目的内置清单，不读插件 package.json 的 plume.builtin */
+const BUILTIN_DIRS = new Set(BUILTIN_PLUGINS.map((e) => e.dir))
 
 export interface PluginDocEntry {
   /** 目录名，稳定身份 */
@@ -46,7 +49,6 @@ interface PlumeMeta {
   title?: string
   description?: string
   pluginName?: string
-  builtin?: boolean
   installable?: boolean
   /** 自带插件配套的后台半（后台内置跑着，不单独产出文件） */
   serverBuiltin?: boolean
@@ -85,7 +87,7 @@ export default defineLoader({
         continue
       }
       const mc = pkg.plume ?? {}
-      const builtin = mc.builtin === true
+      const builtin = BUILTIN_DIRS.has(dirName)
       const installable = mc.installable === true
       // 两个标记都没有 = 不是给文档展示的插件（与插件管理口径一致）
       if (!builtin && !installable) continue

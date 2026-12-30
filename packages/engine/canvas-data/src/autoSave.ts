@@ -1,7 +1,7 @@
 /**
  * autoSave —— 定时自动保存引擎（纯逻辑，零 Vue / 零 DOM）。
  *
- * 归属从 plugin-auto-save 收进 canvas-data：它描述的是 SaveService 的用法，
+ * 归属从旧插件收进 canvas-data：它描述的是 SaveService 的用法，
  * 不该占一个插件服务名。插件只负责把引擎挂到 save.autoSave 并在卸载时停表。
  */
 export interface AutoSaveEngineOptions {

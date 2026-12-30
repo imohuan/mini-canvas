@@ -260,7 +260,7 @@ railway ssh --service mini-canvas -- node -e "console.log(require('/usr/local/li
 4. **页面能打开但请求全 403**：Host 白名单少了公网域名。检查 Dockerfile 的
    `--trusted-host ${RAILWAY_PUBLIC_DOMAIN}`；手动加的话格式是**不带端口**的裸域名；
 5. **首次设置密码报「只允许在本机操作」**：这是安全设计不是 bug，按第 5 步进容器设置；
-6. **构建超时**：别把整个工作区搬进 Docker 构建（35 个插件构建 10 分钟打底），
+6. **构建超时**：别把整个工作区搬进 Docker 构建（33 个插件构建 10 分钟打底），
    用 npm 包形态。
 7. **发了新版本，容器里还是旧版本**：Docker 层缓存命中了 `npm install` 那一层。
    检查 Dockerfile 是不是 `ARG PLUME_VERSION` + `@${PLUME_VERSION}` 的写法；

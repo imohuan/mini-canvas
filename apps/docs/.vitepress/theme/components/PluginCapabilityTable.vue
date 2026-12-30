@@ -39,7 +39,7 @@ const filtered = computed(() => {
   </div>
 
   <div v-if="plugins.length === 0" class="plume-empty">
-    没扫到插件。请确认 packages/plugins 下有声明 plume.builtin / installable 的插件。
+    没扫到插件。请确认 packages/plugins 下的插件有 `plume` 元数据（自带件由 `builtinPlugins.ts` 指定，可装卸件声明 `plume.installable`）。
   </div>
 
   <div v-else-if="filtered.length === 0" class="plume-empty">没有匹配的插件。</div>

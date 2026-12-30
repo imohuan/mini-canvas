@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `doc` | canvas-data | 节点、边、事务、撤销、快照、订阅 |
 | `selection` | canvas-data | 选中集 |
-| `save` | canvas-data | 存储；`save.settings`、`save.autoSave` 是它的子对象 |
+| `save` | canvas-data | 存储；`save.settings` 是配置持久化子对象，`save.autoSave` 可由自动保存引擎挂上 |
 | `resources` | canvas-data | Blob / object URL 生命周期 |
 | `nodeGeometry` | canvas-data | 节点尺寸 / 矩形的唯一读写口（尺寸只存 `node.size`） |
 | `view` | canvas-render | 节点几何 + 视口 + 唯一取景算法 `fitTo` |
@@ -33,7 +33,7 @@
 | `command` | `ctx.commands.register` 注册；`canvas.runCommand / listCommands` 执行与枚举 |
 | `nodeRegistry` / `themeRegistry` | 宿主句柄 `host.nodeRegistry` / `host.themeRegistry`，插件用 `ctx.nodes` / `ctx.theme` 糖 |
 | `settingsPersist` | `ctx.get('save').settings` |
-| `auto-save` | `ctx.get('save').autoSave` |
+| `auto-save` | `ctx.get('save').autoSave`，或直接用 canvas-data 的 `createAutoSaveEngine` |
 | `pluginManager` | `useCanvasRender().host.manager` |
 
 ### 由默认主题额外提供的服务

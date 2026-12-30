@@ -145,7 +145,7 @@ export interface SaveService {
    */
   settings?: SettingsPersistFacade
   /**
-   * 自动保存子对象（由 plugin-auto-save 挂上；未装插件时不执行周期落盘）。
+   * 自动保存子对象（由使用 `createAutoSaveEngine` 的插件挂上；未挂时不执行周期落盘）。
    */
   autoSave?: AutoSaveService
 }

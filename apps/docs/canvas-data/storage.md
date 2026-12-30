@@ -286,7 +286,7 @@ export function isResourceAdapter(a: unknown): a is ResourceAdapter
 | 渲染宿主组件 | `packages/engine/canvas-render/src/host/CanvasHost.vue` | 读写视口键、在 hidden / pagehide 时 flush |
 | 配置持久化桥 | `packages/engine/canvas-data/src/settingsPersist.ts` | 整份配置快照存 `'config'`、订阅 `onAdapterChange` 重读（入口是 `save.settings`） |
 | 资源服务 | `packages/engine/canvas-data/src/resourceService.ts` | 现取 `save.adapterOf('resource')` —— 不自己攥后端 |
-| 自动保存插件 | `packages/plugins/plugin-auto-save/src/autoSavePlugin.ts` | 周期调 `save.flush()` 兜底 |
+| 自动保存引擎 | `packages/engine/canvas-data/src/autoSave.ts` | `createAutoSaveEngine` 周期调 `save.flush()` 兜底（可选挂到 `save.autoSave`） |
 | 云客户端插件 | `packages/plugins/plugin-cloud-client/src/plugin.ts` | 四个抽屉整体切云端 + 首次上云迁移 |
 | 快捷键插件 | `packages/plugins/plugin-shortcut-manager/src/shortcutRemapEngine.ts` | 重映射表存 `'shortcut'` 抽屉 |
 | 成品应用 | `apps/web/src/assembly.ts` | `createDefaultStorageAdapter()` 返回 `LocalStorageAdapter` |

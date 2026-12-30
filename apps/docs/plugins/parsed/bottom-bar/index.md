@@ -27,7 +27,7 @@
 | 插件名（`name`） | `'bottom-bar'` | `src/nodeBarPlugin.ts` |
 | 包名 | `@plume-canvas/plugin-bottom-bar` | `package.json` |
 | 硬依赖（`inject`） | `['doc']` | 同上 |
-| 自带件 | `plume.builtin: true` | `package.json` |
+| 自带件 | 在 `BUILTIN_PLUGINS` 清单里 | `apps/server/src/plugins/builtinPlugins.ts` |
 | 产物出口 | `pluginBottomBar: PluginModule` | `src/index.ts` |
 
 > **装配顺序很重要**：底栏插件必须在**三个节点插件之前**装载 —— 节点插件 `apply` 时 `nodeBar` 已在，

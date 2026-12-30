@@ -38,10 +38,13 @@ packages/plugins/plugin-my-thing/
 | 主题与组件库 | `plugin-theme-canvas`、`plugin-theme-components` |
 | 插件管理 / 热重载 | `plugin-manager`、`plugin-hot-reload` |
 
-## 尚未接入主程序的包
+## 插件归属与清单
 
-`plugin-auto-save` 与 `plugin-history` 目前仍是实验包（`private: true`、`0.0.0`、无 `plume` 元数据与构建脚本），
-不在 dev 清单与内置清单里；需要用到它们的能力时先确认现状再动手。
+- 仓库现有 33 个插件目录，全部接入 dev 清单与运行清单；没有未接入的实验包。
+- 插件是不是「自带件」只由项目的 `apps/server/src/plugins/builtinPlugins.ts` 决定，
+  不在插件 `package.json` 里写 `plume.builtin`；`plume.installable: true` 才表示可从清单 / 市场装卸。
+- 前端清单（dev 的 `apps/web/catalogPlugin.mjs` 与后台 `apps/server/src/plugins/catalog.ts`）都调用
+  `packages/libs/plugin-catalog` 里的同一个构建函数，不要在两处各写一套扫描规则。
 
 ## 常用命令
 

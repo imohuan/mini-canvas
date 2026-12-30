@@ -38,7 +38,7 @@
 | 插件名（`name`） | `'node-ui'` | `src/nodeUiPlugin.ts` |
 | 包名 | `@plume-canvas/plugin-node-ui` | `package.json` |
 | 硬依赖（`inject`） | `['doc']` | 同上 |
-| 自带件 | `plume.builtin: true` | `package.json` |
+| 自带件 | 在 `BUILTIN_PLUGINS` 清单里 | `apps/server/src/plugins/builtinPlugins.ts` |
 | 节点类型名 | `'ui'`（`UI_NODE_TYPE`） | `src/nodeUiPlugin.ts` |
 | 产物出口 | `nodeUiPlugin`（前端） + `dist/server.js`（后台半，单文件自包含） | `src/index.ts` · `scripts/build-server.mjs` |
 

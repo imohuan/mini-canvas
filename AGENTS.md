@@ -32,7 +32,9 @@ apps/web、apps/server 装配插件与 Shell；apps/docs 是文档站
 | `packages/libs/plugin-sdk` | 给插件作者的薄入口，重导出 kernel 和 canvas-data 的类型与常用 API。 |
 | `packages/libs/editor` | 富文本编辑器组件包，供文本节点使用。 |
 | `packages/libs/ui-kit` | shadcn-vue 设计系统库：按钮、下拉、弹窗、字体与圆角选项。 |
-| `packages/plugins/*` | 插件库：35 个插件目录。其中 `plugin-auto-save`、`plugin-history` 尚未接入构建与运行清单（实验包）；`plugin-demo-kit` 是可安装演示件。 |
+| `packages/libs/media-thumb` | 媒体缩略图公共库：档位解析、尺寸拟合、引用缓存键与 Object URL 托管（图片 / 视频节点共用）。 |
+| `packages/libs/plugin-catalog` | 插件清单构建共享库：server 与 dev 用同一套插件扫描 / 产物解析规则，只依赖 Node 内置模块。 |
+| `packages/plugins/*` | 插件库：33 个插件目录，全部接入构建与运行清单；其中 25 个由 `apps/server/src/plugins/builtinPlugins.ts` 归为自带件，`plugin-demo-kit` 是可安装演示件。 |
 | `apps/web` | 成品应用：装配插件、路由、外壳和设置面板，开发时用 `pnpm dev` 打开画布。 |
 | `apps/server` | 自托管云端：画布与资源存储、静态页面托管、MCP 接口。Agent 后台实现住在 `plugin-agent`，这里只做装配与端口注入。 |
 | `apps/docs` | VitePress 文档站（端口 5290）：用户使用指南 + 开发者文档 + 插件解析 + API 参考。 |

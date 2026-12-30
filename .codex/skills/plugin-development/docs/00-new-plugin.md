@@ -44,8 +44,10 @@ packages/plugins/plugin-my-thing/
 
 - `plume.pluginName` = 内核里的插件名，**必须和 `index.ts` 的 `export const name` 一致**，
   重装与卸载都按它找。不一致的典型症状是「装了两次、界面出现两份」。
-- `builtin: true` 表示随产品冷启动；`installable: true` 表示从清单/市场安装。
-  两者别同时写，`apps/web/src/__tests__/appPluginRegistry.test.ts` 会校验。
+- `installable: true` 表示能从清单 / 市场装卸。
+- 是不是「自带件」不在插件 `package.json` 里写 `plume.builtin`：由项目在
+  `apps/server/src/plugins/builtinPlugins.ts` 里登记（同一个插件在不同发行版可以归属不同）。
+  宿主启动时只认这份项目清单。
 - 有后台半时加 `"server": { "entry": "dist/server.js" }`，构建脚本要额外打单文件（见 docs/06）。
 
 ## vite.config.ts

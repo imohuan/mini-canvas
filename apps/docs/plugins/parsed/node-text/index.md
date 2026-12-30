@@ -24,7 +24,7 @@
 | 插件名（`name`） | `'text'` | `src/nodeTextPlugin.ts` |
 | 包名 | `@plume-canvas/plugin-node-text` | `package.json` |
 | 硬依赖（`inject`） | `['doc']` | 同上 |
-| 自带件 | `plume.builtin: true` | `package.json` |
+| 自带件 | 在 `BUILTIN_PLUGINS` 清单里 | `apps/server/src/plugins/builtinPlugins.ts` |
 | 产物出口 | `nodeTextPlugin: PluginModule` | `src/index.ts` |
 
 ## 注意事项
