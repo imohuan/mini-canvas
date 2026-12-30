@@ -6,7 +6,6 @@
     "title": "音频节点",
     "description": "音频节点：波形进度条 + 拖拽 seek + 播放动画",
     "pluginName": "audio",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-node-audio.js"
     }

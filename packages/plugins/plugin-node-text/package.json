@@ -6,7 +6,6 @@
     "title": "文本节点",
     "description": "文本节点：双击编辑 + 生成",
     "pluginName": "text",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-node-text.js"
     }

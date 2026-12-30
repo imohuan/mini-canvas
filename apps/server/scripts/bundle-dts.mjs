@@ -29,28 +29,43 @@ const OUT_FILE = path.join(PACKAGE_ROOT, 'dist', 'index.d.ts')
 await fs.mkdir(TMP_DIR, { recursive: true })
 
 /**
- * 先把 @plume-canvas/kernel 的声明单独编译出来。
+ * 先把私有工作区包的声明单独编译出来。
  *
- * 它的 package.json `types` 指向 .ts 源码，api-extractor 直接把源码当声明读会崩
- *（Unable to determine semantic information）。编译出一份真正的 .d.ts 再让它解析。
+ * 它们的 package.json `types` 指向 .ts 源码，api-extractor 直接把源码当声明读会崩/告警
+ *（Unable to determine semantic information / Incorrect file type）。
+ * 编译出一份真正的 .d.ts 再让它解析；这些包在发布时也要一起内联，用户机上装不到。
  */
-const KERNEL_DTS = path.join(TMP_DIR, 'kernel')
+const DTS_PACKAGES = [
+  {
+    name: '@plume-canvas/kernel',
+    srcDir: path.join(REPO_ROOT, 'packages/engine/kernel/src'),
+    outDir: path.join(TMP_DIR, 'kernel'),
+  },
+  {
+    name: '@plume-canvas/plugin-catalog',
+    srcDir: path.join(REPO_ROOT, 'packages/libs/plugin-catalog/src'),
+    outDir: path.join(TMP_DIR, 'plugin-catalog'),
+  },
+]
 const run = promisify(execFile)
 const require = createRequire(import.meta.url)
 const TSC_BIN = path.join(path.dirname(require.resolve('typescript')), '..', 'bin', 'tsc')
-await run(process.execPath, [
-  TSC_BIN,
-  '--declaration', '--emitDeclarationOnly',
-  '--outDir', KERNEL_DTS,
-  '--rootDir', path.join(REPO_ROOT, 'packages/engine/kernel/src'),
-  '--module', 'ESNext', '--moduleResolution', 'Bundler', '--target', 'ES2023',
-  '--skipLibCheck', '--strict', '--verbatimModuleSyntax',
-  path.join(REPO_ROOT, 'packages/engine/kernel/src/index.ts'),
-], { cwd: REPO_ROOT })
+for (const pkg of DTS_PACKAGES) {
+  await run(process.execPath, [
+    TSC_BIN,
+    '--declaration', '--emitDeclarationOnly',
+    '--outDir', pkg.outDir,
+    '--rootDir', pkg.srcDir,
+    '--module', 'ESNext', '--moduleResolution', 'Bundler', '--target', 'ES2023',
+    '--types', 'node',
+    '--skipLibCheck', '--strict', '--verbatimModuleSyntax',
+    path.join(pkg.srcDir, 'index.ts'),
+  ], { cwd: REPO_ROOT })
+}
 
 /**
- * 临时 tsconfig：让 `@plume-canvas/kernel` 解析到刚编译出来的 .d.ts，
- * 而不是它 package.json 里指向的 .ts 源码。
+ * 临时 tsconfig：让私有工作区包解析到刚编译出来的 .d.ts，
+ * 而不是它们 package.json 里指向的 .ts 源码。
  */
 const TMP_TSCONFIG = path.join(TMP_DIR, 'tsconfig.json')
 await fs.writeFile(
@@ -60,7 +75,9 @@ await fs.writeFile(
       extends: path.join(PACKAGE_ROOT, 'tsconfig.build.json'),
       compilerOptions: {
         baseUrl: PACKAGE_ROOT,
-        paths: { '@plume-canvas/kernel': [path.join(KERNEL_DTS, 'index.d.ts')] },
+        paths: Object.fromEntries(
+          DTS_PACKAGES.map((pkg) => [pkg.name, [path.join(pkg.outDir, 'index.d.ts')]]),
+        ),
       },
     },
     null,
@@ -74,9 +91,9 @@ const config = ExtractorConfig.prepare({
     $schema: 'https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json',
     projectFolder: PACKAGE_ROOT,
     mainEntryPointFilePath: path.join(PACKAGE_ROOT, 'dist', 'index.d.ts'),
-    // 内联 kernel 的类型：用户机上没有这个 private 包，留着类型就坏了。
+    // 内联私有工作区包的类型：用户机上没有这些 private 包，留着类型就坏了。
     // 解析走下面临时目录里的 .d.ts（不是 package.json 指向的 .ts 源码）。
-    bundledPackages: ['@plume-canvas/kernel'],
+    bundledPackages: DTS_PACKAGES.map((pkg) => pkg.name),
     compiler: { tsconfigFilePath: TMP_TSCONFIG },
     apiReport: {
       enabled: false,

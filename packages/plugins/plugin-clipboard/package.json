@@ -6,7 +6,6 @@
     "title": "复制粘贴",
     "description": "Ctrl/Cmd+C/V/X/D",
     "pluginName": "clipboard",
-    "builtin": true,
     "web": {
       "entry": "dist/web.js"
     }

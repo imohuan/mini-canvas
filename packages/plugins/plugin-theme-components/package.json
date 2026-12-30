@@ -6,7 +6,6 @@
     "title": "主题通用组件",
     "description": "默认主题的通用件：组件库目录 / 设置面板 / 外观变量 / 通知服务（应用级常驻）",
     "pluginName": "theme-components",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-theme-components.js"
     }

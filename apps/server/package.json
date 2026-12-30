@@ -54,6 +54,7 @@
     "@microsoft/api-extractor": "7.58.9",
     "@plume-canvas/kernel": "workspace:*",
     "@plume-canvas/plugin-agent": "workspace:*",
+    "@plume-canvas/plugin-catalog": "workspace:*",
     "@types/node": "^24.12.3",
     "esbuild": "^0.28.2",
     "tsx": "^4.22.4",

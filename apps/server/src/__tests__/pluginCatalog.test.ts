@@ -183,20 +183,20 @@ describe('插件管理清单 /plugin-catalog.json', () => {
     }
   })
 
-  it('自带与否由项目清单决定：目录在 builtinPlugins.ts 里才带 builtin 标记，插件自己写的不算', async () => {
+  it('自带与否由项目清单决定：目录在 builtinPlugins.ts 里才带 builtin 标记，包元数据不参与判定', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cloud-doc-'))
     const pluginsDir = await makePluginsDir({
-      // 目录名在项目内置清单里 → 自带
+      // 目录名在项目内置清单里 → 自带（判据是 builtinDir 列表，不是 package.json）
       'plugin-node-text': {
         file: 'plugin-node-text.js',
         content: UMD('PlumePluginBuiltinX', 'e.Vue'),
         pkg: { name: '@plume-canvas/plugin-node-text', plume: { title: '自带件', pluginName: 'builtin-x' } },
       },
-      // 目录名不在清单里，但 package.json 自己写了 builtin: true → 仍按可装卸件处理
-      'plugin-claims-builtin': {
-        file: 'plugin-claims-builtin.js',
+      // 目录名不在内置清单里 → 仍按可装卸件处理（包元数据不再提供 builtin 标记）
+      'plugin-external': {
+        file: 'plugin-external.js',
         content: UMD('PlumePluginExt', 'e.Vue'),
-        pkg: { name: '@plume-canvas/plugin-claims-builtin', plume: { builtin: true, pluginName: 'ext' } },
+        pkg: { name: '@plume-canvas/plugin-external', plume: { pluginName: 'ext' } },
       },
     })
     const s = await createCloudServer({ dir, pluginsDir, watchProviders: false })
@@ -206,7 +206,7 @@ describe('插件管理清单 /plugin-catalog.json', () => {
       }
       const byId = new Map(json.plugins.map((p) => [p.id, p]))
       expect(byId.get('plugin-node-text')?.builtin).toBe(true)
-      expect(byId.get('plugin-claims-builtin')?.builtin).toBeUndefined()
+      expect(byId.get('plugin-external')?.builtin).toBeUndefined()
     } finally {
       await s.shutdown()
       await rmTempDir(dir)
@@ -214,9 +214,10 @@ describe('插件管理清单 /plugin-catalog.json', () => {
     }
   })
 
-  it('两份清单互不干扰：ESM 进 /plugin-manifest.json，UMD+installable 进 /plugin-catalog.json', async () => {
+  it('两份清单互不干扰：ESM 进 /plugin-manifest.json；catalog 收录 UMD 与可加载 ESM', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cloud-doc-'))
     const pluginsDir = await makePluginsDir({
+      // 没有 package.json / web.entry：按共享的入口规则回退扫 dist（排序取 plugin-esm.js）
       'plugin-esm': { file: 'plugin-esm.js', content: 'export const name = "esm"' },
       'plugin-umd': { file: 'plugin-umd.js', content: UMD('PlumePluginUmd'), pkg: { plume: { installable: true } } },
     })
@@ -228,8 +229,9 @@ describe('插件管理清单 /plugin-catalog.json', () => {
       const catalog = (await (await s.app.fetch(new Request('http://localhost/plugin-catalog.json'))).json()) as {
         plugins: Array<{ id: string }>
       }
+      // manifest 只收 ESM；UMD 只能走 catalog（两种可加载形态都列）
       expect(manifest.plugins.map((p) => p.id)).toEqual(['plugin-esm'])
-      expect(catalog.plugins.map((p) => p.id)).toEqual(['plugin-umd'])
+      expect(catalog.plugins.map((p) => p.id)).toEqual(['plugin-esm', 'plugin-umd'])
     } finally {
       await s.shutdown()
       await rmTempDir(dir)
@@ -265,20 +267,21 @@ describe('插件管理清单 /plugin-catalog.json', () => {
 })
 
 describe('前后端成对插件（Task 7）', () => {
-  it('自带插件声明 serverBuiltin → 清单带 server 标记（让界面能显示自带件的后台状态）', async () => {
+  it('自带插件声明 serverBuiltin 但盘上没有后台产物 → 清单不伪造 server 段', async () => {
     const pluginsDir = await makePluginsDir({
-      'plugin-builtin-with-be': {
-        file: 'plugin-builtin-with-be.js',
+      // 目录名在项目内置清单（builtinPlugins.ts）里 → 自带；自带归属只看目录，不读包元数据
+      'plugin-node-ui': {
+        file: 'plugin-node-ui.js',
         content: UMD('PlumePluginBuiltinWithBe'),
         pkg: {
-          name: '@plume-canvas/plugin-builtin-with-be',
-          plume: { builtin: true, pluginName: 'bwb', serverBuiltin: true },
+          name: '@plume-canvas/plugin-node-ui',
+          plume: { pluginName: 'bwb', serverBuiltin: true },
         },
       },
-      'plugin-builtin-fe-only': {
-        file: 'plugin-builtin-fe-only.js',
+      'plugin-clipboard': {
+        file: 'plugin-clipboard.js',
         content: UMD('PlumePluginBuiltinFeOnly'),
-        pkg: { name: '@plume-canvas/plugin-builtin-fe-only', plume: { builtin: true, pluginName: 'bfo' } },
+        pkg: { name: '@plume-canvas/plugin-clipboard', plume: { pluginName: 'bfo' } },
       },
     })
     const srv = await createCloudServer({ port: 0, pluginsDir, watchProviders: false })
@@ -287,8 +290,9 @@ describe('前后端成对插件（Task 7）', () => {
     }
     // 统一后：声明 serverBuiltin 但盘上没有后台产物时，不再伪造 server 段（清单只为真实产物出 server）
     // 旧行为需要一个空 url 的占位段，新链路里前端只按真实 server.url 装载，占位反而会引发下载 404。
-    expect(body.plugins.find((p) => p.id === 'plugin-builtin-with-be')?.server).toBeUndefined()
-    expect(body.plugins.find((p) => p.id === 'plugin-builtin-fe-only')?.server, '纯前端自带件没有 server').toBeUndefined()
+    expect(body.plugins.find((p) => p.id === 'plugin-node-ui')?.builtin).toBe(true)
+    expect(body.plugins.find((p) => p.id === 'plugin-node-ui')?.server).toBeUndefined()
+    expect(body.plugins.find((p) => p.id === 'plugin-clipboard')?.server, '纯前端自带件没有 server').toBeUndefined()
     await srv.shutdown()
   })
 

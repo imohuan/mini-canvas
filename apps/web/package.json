@@ -37,6 +37,7 @@
     "@plume-canvas/canvas-render": "workspace:*",
     "@plume-canvas/kernel": "workspace:*",
     "@plume-canvas/plugin-agent": "workspace:*",
+    "@plume-canvas/plugin-catalog": "workspace:*",
     "@plume-canvas/plugin-align-arrange": "workspace:*",
     "@plume-canvas/plugin-align-guide": "workspace:*",
     "@plume-canvas/plugin-auto-layout": "workspace:*",

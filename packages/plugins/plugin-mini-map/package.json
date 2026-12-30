@@ -6,7 +6,6 @@
     "title": "迷你地图",
     "description": "画布右上角小地图：拖动视口框查看全局",
     "pluginName": "mini-map",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-mini-map.js"
     }

@@ -4,14 +4,12 @@
  * 用户口径（2026-10-12）：「把这几个插件作为自带插件：① 复制粘贴 ② 右键菜单 ③ 文件拖入分组
  * ④ 多选 ⑤ 连线切割」（「文件拖入分组」对应「文件拖入」与「分组」两个插件，故共 6 个）。
  *
- * 「自带」是**两个地方同时声明**才成立的，任何一处漏了都会静默出错：
- * 1. 插件的 package.json 写 plume.builtin: true（与 server 的 BUILTIN_PLUGINS 保持一致；
- *    服务端清单的 builtin 归属以 BUILTIN_PLUGINS 目录为准，元数据供 dev 清单与工具核对）；
- *    若还声明 installable，它就会同时出现在「本地清单」页并带上安装/卸载按钮（同一插件两个身份）。
- * 2. dev 的 DEV_CANVAS_PLUGINS 静态装配它 —— 光声明 builtin 而不装配，面板里显示「已装」但画布上
+ * 「自带」归属的唯一事实源是 server 的 BUILTIN_PLUGINS（builtinPlugins.ts），
+ * 插件 package.json 不再声明 plume.builtin：
+ * 1. 这 6 个目录必须在 BUILTIN_PLUGINS 清单里，且包元数据不再写 builtin / installable；
+ *    installable 会让插件在「本地清单」页也出现，同一插件两个身份。
+ * 2. dev 的 DEV_CANVAS_PLUGINS 静态装配它 —— 光在清单里而不装配，面板里显示「已装」但画布上
  *    其实没有这个能力（复制粘贴按了没反应），属于最难查的一类假绿灯。
- *
- * 所以要两边一起核，且两边必须**互相印证**（包声明 builtin 的就得在清单里，反之亦然）。
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -21,6 +19,13 @@ import { DEV_APP_PLUGINS, DEV_CANVAS_PLUGINS } from '../dev-plugins'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLUGINS_DIR = path.resolve(HERE, '../../../../packages/plugins')
+const SERVER_BUILTIN_FILE = path.resolve(HERE, '../../../../apps/server/src/plugins/builtinPlugins.ts')
+
+/** 直属 server BUILTIN_PLUGINS 的目录名列表 */
+function readServerBuiltinDirs(): string[] {
+  const text = readFileSync(SERVER_BUILTIN_FILE, 'utf-8')
+  return [...text.matchAll(/\bdir:\s*['"]([^'"]+)['"]/g)].map((m) => m[1]!)
+}
 
 /** 目录名 → 该插件在画布里的运行名（= 源码 export 的 name = package.json 的 pluginName） */
 const BUILTIN_INTERACTIVE = {
@@ -47,11 +52,13 @@ function plumeOf(dir: string): Plume {
 }
 
 describe('6 个基础交互插件 = 自带件', () => {
-  it('每个包的 package.json 声明 builtin（不是 installable）', () => {
+  it('每个包都在 server BUILTIN_PLUGINS 里；包元数据不再写 builtin、不声明 installable', () => {
+    const builtinDirs = new Set(readServerBuiltinDirs())
     for (const [dir, pluginName] of Object.entries(BUILTIN_INTERACTIVE)) {
+      expect(builtinDirs.has(dir), dir + ' 应在 server BUILTIN_PLUGINS 清单里').toBe(true)
       const mc = plumeOf(dir)
-      expect(mc.builtin, dir + ' 应声明 plume.builtin: true').toBe(true)
-      // installable 与 builtin 语义互斥：同时声明会让插件在"自带"与"本地清单"两页各出现一次
+      expect(mc.builtin, dir + ' 不应再声明 plume.builtin（归属只看 BUILTIN_PLUGINS）').toBeUndefined()
+      // installable 与自带身份互斥：同时声明会让插件在"自带"与"本地清单"两页各出现一次
       expect(mc.installable, dir + ' 不该再声明 plume.installable').toBeUndefined()
       // pluginName 是面板「已装」判定与内核索引用的名字，两处对不上就会显示未装
       expect(mc.pluginName, dir + ' 的 pluginName 应为 ' + pluginName).toBe(pluginName)

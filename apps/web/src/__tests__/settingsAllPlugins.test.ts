@@ -44,9 +44,6 @@ import { fileDropPlugin } from '@plume-canvas/plugin-file-drop'
 import { groupPlugin } from '@plume-canvas/plugin-group'
 import { multiSelectPlugin } from '@plume-canvas/plugin-multi-select'
 import { edgeCuttingPlugin } from '@plume-canvas/plugin-edge-cutting'
-// 按运行环境选装、不在 ui 依赖里：同样走相对路径
-import { autoSavePlugin } from '../../../../packages/plugins/plugin-auto-save/src/index'
-import { historyPlugin } from '../../../../packages/plugins/plugin-history/src/index'
 
 /** 本地全部插件（顺序无妨；settings 只按 Config 收分组） */
 const ALL_PLUGINS = [
@@ -82,8 +79,6 @@ const ALL_PLUGINS = [
   groupPlugin,
   multiSelectPlugin,
   edgeCuttingPlugin,
-  autoSavePlugin,
-  historyPlugin,
 ] as unknown as PluginModule[]
 
 interface MenuView {

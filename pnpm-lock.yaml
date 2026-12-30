@@ -90,6 +90,9 @@ importers:
       '@plume-canvas/plugin-agent':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-agent
+      '@plume-canvas/plugin-catalog':
+        specifier: workspace:*
+        version: link:../../packages/libs/plugin-catalog
       '@types/node':
         specifier: ^24.12.3
         version: 24.13.2
@@ -141,6 +144,9 @@ importers:
       '@plume-canvas/plugin-canvas-export':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-canvas-export
+      '@plume-canvas/plugin-catalog':
+        specifier: workspace:*
+        version: link:../../packages/libs/plugin-catalog
       '@plume-canvas/plugin-clipboard':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-clipboard
@@ -426,6 +432,27 @@ importers:
         specifier: ^2.2.0
         version: 2.2.12(typescript@5.9.3)
 
+  packages/libs/media-thumb:
+    devDependencies:
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@24.13.2)(happy-dom@21.0.4)(jiti@2.7.0)(lightningcss@1.32.0)(stylus@0.57.0)(tsx@4.22.4)(yaml@2.9.1)
+
+  packages/libs/plugin-catalog:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.12.3
+        version: 24.13.2
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@24.13.2)(happy-dom@21.0.4)(jiti@2.7.0)(lightningcss@1.32.0)(stylus@0.57.0)(tsx@4.22.4)(yaml@2.9.1)
+
   packages/libs/plugin-sdk:
     dependencies:
       '@plume-canvas/canvas-data':
@@ -551,9 +578,6 @@ importers:
       '@plume-canvas/plugin-sdk':
         specifier: workspace:*
         version: link:../../libs/plugin-sdk
-      '@plume-canvas/plugin-theme-components':
-        specifier: workspace:*
-        version: link:../plugin-theme-components
       '@plume-canvas/ui-kit':
         specifier: workspace:*
         version: link:../../libs/ui-kit
@@ -688,21 +712,6 @@ importers:
       vue:
         specifier: ^3.5.34
         version: 3.5.38(typescript@6.0.3)
-
-  packages/plugins/plugin-auto-save:
-    devDependencies:
-      '@plume-canvas/canvas-data':
-        specifier: workspace:*
-        version: link:../../engine/canvas-data
-      '@plume-canvas/plugin-sdk':
-        specifier: workspace:*
-        version: link:../../libs/plugin-sdk
-      typescript:
-        specifier: ~6.0.2
-        version: 6.0.3
-      vitest:
-        specifier: ^3.0.0
-        version: 3.2.7(@types/node@24.13.2)(happy-dom@21.0.4)(jiti@2.7.0)(lightningcss@1.32.0)(stylus@0.57.0)(tsx@4.22.4)(yaml@2.9.1)
 
   packages/plugins/plugin-bottom-bar:
     dependencies:
@@ -1061,24 +1070,6 @@ importers:
         specifier: ^3.5.0
         version: 3.5.38(typescript@6.0.3)
 
-  packages/plugins/plugin-history:
-    devDependencies:
-      '@plume-canvas/canvas-data':
-        specifier: workspace:*
-        version: link:../../engine/canvas-data
-      '@plume-canvas/kernel':
-        specifier: workspace:*
-        version: link:../../engine/kernel
-      '@plume-canvas/plugin-sdk':
-        specifier: workspace:*
-        version: link:../../libs/plugin-sdk
-      typescript:
-        specifier: ~6.0.2
-        version: 6.0.3
-      vitest:
-        specifier: ^3.0.0
-        version: 3.2.7(@types/node@24.13.2)(happy-dom@21.0.4)(jiti@2.7.0)(lightningcss@1.32.0)(stylus@0.57.0)(tsx@4.22.4)(yaml@2.9.1)
-
   packages/plugins/plugin-hot-reload:
     dependencies:
       '@plume-canvas/canvas-render':
@@ -1376,6 +1367,9 @@ importers:
       '@plume-canvas/kernel':
         specifier: workspace:*
         version: link:../../engine/kernel
+      '@plume-canvas/media-thumb':
+        specifier: workspace:*
+        version: link:../../libs/media-thumb
       '@plume-canvas/plugin-sdk':
         specifier: workspace:*
         version: link:../../libs/plugin-sdk
@@ -1557,6 +1551,9 @@ importers:
       '@plume-canvas/kernel':
         specifier: workspace:*
         version: link:../../engine/kernel
+      '@plume-canvas/media-thumb':
+        specifier: workspace:*
+        version: link:../../libs/media-thumb
       '@plume-canvas/plugin-sdk':
         specifier: workspace:*
         version: link:../../libs/plugin-sdk

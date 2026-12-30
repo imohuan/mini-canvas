@@ -6,7 +6,6 @@
     "title": "分组",
     "description": "选中多个 Ctrl+G 打组 / Ctrl+Shift+G 解组",
     "pluginName": "group",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-group.js"
     }

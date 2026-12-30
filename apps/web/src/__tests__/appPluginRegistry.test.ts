@@ -4,7 +4,7 @@
  * 验收要求（docs/问题整理/18-…）：
  * - 自带归属的唯一事实源是 server 的 BUILTIN_PLUGINS，dev 清单不能漏装（含托管附加）；
  * - installable 不混进静态注册表（除显式登记的 DEV_STATIC_INSTALLABLE）；
- * - packages/plugins/*\/package.json 的 builtin / installable 元数据与事实源一致。
+ * - 插件 package.json 不再声明 builtin 字段，归属只看 BUILTIN_PLUGINS。
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -74,23 +74,30 @@ describe('DEV_PLUGIN_REGISTRY（dev 静态清单）', () => {
     }
   })
 
-  it('builtin 插件全都登记；installable 插件不混进静态注册表', () => {
+  it('builtin 插件全都登记；installable 插件不混进静态注册表（归属只看 server BUILTIN_PLUGINS）', () => {
+    const builtinDirs = new Set(readServerBuiltinDirs())
     const registered = new Set(
       DEV_PLUGIN_REGISTRY.map((e) => (e.plugin as { name?: string }).name),
+    )
+    const hostedNames = new Set(
+      devHostedExtras().map((p) => (p as { name?: string }).name),
     )
     for (const { dir, pkg } of readPackages()) {
       const mc = pkg.plume ?? {}
       const pluginName = mc.pluginName
       if (!pluginName) continue
-      if (mc.builtin === true) {
+      if (builtinDirs.has(dir)) {
         // 主题拆成了两个独立包：dir（包目录名）与 plume.pluginName 不同，
         // 两边都按 pluginName 核对（theme-components / theme-canvas 都在注册表里）。
         const themeSplit = dir === 'plugin-theme-components' || dir === 'plugin-theme-canvas'
         if (!themeSplit) {
-          expect(registered.has(pluginName), dir + ' 声明 builtin 但没登记').toBe(true)
+          expect(
+            registered.has(pluginName) || hostedNames.has(pluginName),
+            dir + ' 在 BUILTIN_PLUGINS 里但没登记（静态注册表或托管附加）',
+          ).toBe(true)
         }
       }
-      if (mc.installable === true && mc.builtin !== true) {
+      if (mc.installable === true && !builtinDirs.has(dir)) {
         if (DEV_STATIC_INSTALLABLE.has(pluginName)) continue
         expect(registered.has(pluginName), dir + ' 是 installable，不该进静态注册表').toBe(false)
       }
@@ -119,14 +126,20 @@ describe('DEV_PLUGIN_REGISTRY（dev 静态清单）', () => {
     }
   })
 
-  it('server BUILTIN_PLUGINS 与包元数据一致（cloud-client 例外：dev manifest 仍按 installable 收它）', () => {
-    const byDir = new Map(readPackages().map(({ dir, pkg }) => [dir, pkg]))
-    for (const dir of readServerBuiltinDirs()) {
+  it('server BUILTIN_PLUGINS 是自带归属的唯一来源；包元数据不再声明 builtin', () => {
+    const dirs = readServerBuiltinDirs()
+    expect(dirs.length, '没有读到 server BUILTIN_PLUGINS，判据可能写错了').toBeGreaterThan(10)
+    const packages = readPackages()
+    const byDir = new Map(packages.map(({ dir, pkg }) => [dir, pkg]))
+    // 自带归属不看插件自己的 package.json：全仓插件都不再声明 plume.builtin
+    for (const { dir, pkg } of packages) {
+      expect(pkg.plume?.builtin, dir + ' 不应再声明 plume.builtin（归属只看 BUILTIN_PLUGINS）').toBeUndefined()
+    }
+    for (const dir of dirs) {
       // cloud-client 在 server 清单里是自带件，但 dev 的 /plugin-manifest.json 契约仍要求它
       // 作为可加载 ESM 出现（见 devPluginRoutes.test.ts），所以 package.json 保留 installable。
       if (dir === 'plugin-cloud-client') continue
       const mc = byDir.get(dir)?.plume ?? {}
-      expect(mc.builtin, dir + ' 应声明 plume.builtin: true').toBe(true)
       expect(mc.installable, dir + ' 不该再声明 plume.installable').toBeUndefined()
     }
   })

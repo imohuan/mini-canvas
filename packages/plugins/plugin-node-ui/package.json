@@ -6,7 +6,6 @@
     "title": "可视化节点",
     "description": "一块空白画布：内容由 Agent 生成（HTML 就地渲染，可调画布接口）",
     "pluginName": "node-ui",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-node-ui.js"
     },

@@ -11,7 +11,9 @@
  * （只收非自带、且是 ESM 的产物；自带件与 UMD 产物都不进）。
  */
 import { describe, it, expect } from 'vitest'
-import { dirname, resolve } from 'node:path'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // @ts-expect-error -- 本包 vite 插件是 .mjs（无类型声明）；这里按它的真实运行时口径断言
 import { buildCatalog, buildManifest, catalogPlugin } from '../../catalogPlugin.mjs'
@@ -85,6 +87,11 @@ describe('dev 插件路由（apps/web 的 catalogPlugin）', () => {
     for (const e of entries) {
       expect(e.url.startsWith('/plugins/'), e.id + ' 的地址不是 /plugins/ 下').toBe(true)
     }
+    // 入口解析：按 plume.web.entry 选中 dist 里的前端产物，URL 按 dist 内相对路径拼
+    // （与 cloud-server 的 buildManifest 同一实现）
+    expect(entries.find((e) => e.id === 'plugin-cloud-client')?.url).toBe(
+      '/plugins/plugin-cloud-client/plugin-cloud-client.js',
+    )
   })
 
   it('GET /plugin-manifest.json 直接回清单 JSON（不回落到 index.html）', async () => {
@@ -128,19 +135,34 @@ describe('dev 插件管理清单（buildCatalog，与 server catalog.ts 同口�
     expect(byId.get('plugin-shortcut-manager')?.builtin).toBe(true)
     expect(byId.get('plugin-cursor-effect')?.builtin).toBe(true)
     expect(byId.get('plugin-cloud-client')?.builtin).toBe(true)
-    // 自带件只读展示，不给可装卸 url
-    expect(byId.get('plugin-cursor-effect')?.url).toBe('')
+    // 自带件也按声明的 plume.web.entry 给出产物地址（与 server catalog 同一套规则；面板对自带件只读展示）
+    expect(byId.get('plugin-cursor-effect')?.url).toBe(
+      '/plugins/plugin-cursor-effect/dist/plugin-cursor-effect.js',
+    )
     // 可装卸件仍带按 web.entry 拼出的产物地址
     const ext = byId.get('plugin-align-guide')
     expect(ext?.builtin).toBeUndefined()
     expect(ext?.url).toBe('/plugins/plugin-align-guide/dist/plugin-align-guide.js')
   })
 
-  it('没有 plume.web.entry 的包被跳过并给出原因（死包 auto-save / history）', async () => {
-    const c = (await buildCatalog(PLUGINS_DIR)) as { skipped: Array<{ file: string; reason: string }> }
-    const skipped = new Map(c.skipped.map((s) => [s.file, s.reason]))
-    expect(skipped.get('plugin-auto-save')).toContain('plume.web.entry')
-    expect(skipped.get('plugin-history')).toContain('plume.web.entry')
+  it('没有 plume.web.entry 的包被跳过并给出原因', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'plume-catalog-'))
+    try {
+      const pkgDir = join(dir, 'plugin-no-entry')
+      await mkdir(pkgDir)
+      await writeFile(
+        join(pkgDir, 'package.json'),
+        JSON.stringify({ name: '@plume-canvas/plugin-no-entry', version: '1.0.0' }),
+        'utf8',
+      )
+      const c = (await buildCatalog(dir)) as { plugins: CatalogEntry[]; skipped: Array<{ file: string; reason: string }> }
+      expect(c.plugins).toEqual([])
+      expect(c.skipped).toHaveLength(1)
+      expect(c.skipped[0]!.file).toBe('plugin-no-entry')
+      expect(c.skipped[0]!.reason).toContain('plume.web.entry')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('GET /plugin-catalog.json 直接回清单 JSON', async () => {

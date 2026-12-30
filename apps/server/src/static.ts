@@ -13,8 +13,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Hono } from 'hono'
 import { getConnInfo } from '@hono/node-server/conninfo'
+import { buildPluginManifest, type PluginManifestEntry } from '@plume-canvas/plugin-catalog'
 import { buildPluginCatalog } from './plugins/catalog.js'
-import { BUILTIN_BY_DIR, BUILTIN_PLUGINS, FIRST_INSTALL_DIRS } from './plugins/builtinPlugins.js'
+import { BUILTIN_PLUGINS, FIRST_INSTALL_DIRS } from './plugins/builtinPlugins.js'
 import { resolvePluginDir, type PluginRoots } from './plugins/pluginRoots.js'
 
 /**
@@ -166,179 +167,26 @@ export function packagedPluginsDir(): string {
   return path.join(PACKAGE_ROOT, 'assets/plugins')
 }
 
-/** 清单里的一项（与计划 §四 的 /plugin-manifest.json 形状一致） */
-export interface ManifestPluginEntry {
-  /** 稳定身份（取自 package.json 的 name，退回落目录名） */
-  id: string
-  /** 浏览器要 fetch 的插件地址（同源） */
-  url: string
-  disabled?: boolean
-}
+/** 清单里的一项（与 /plugin-manifest.json 形状一致） */
+export type ManifestPluginEntry = PluginManifestEntry
 
 /**
- * 扫描插件目录，生成清单条目。
+ * 扫描插件目录，生成外部 ESM 清单条目。
  *
- * 收录条件（三条都要满足，宁可少列也不要列出装不上的）：
- * 1. `dist/` 下存在 .js（源码包不算：浏览器装不了 .ts）；
- * 2. 该产物是**可以按 URL 直接 import 的 ES 模块**（见 looksLikeEsm）；
- * 3. 目录名不以 `_`/`.` 开头。
- *
- * 为什么第 2 条必须卡住：画布那边的加载路径是 fetch 文本 → `import(data:text/javascript,...)`。
- * 仓库里多数插件打的是 UMD（给 `<script>` 用，靠全局 Vue/VueFlow 注入），这种产物走 data: URL
- * 会**在加载时直接抛错**。把它们列进清单只会让画布每次开都在 console 里刷一串告警，
- * 却什么也没装上——不如不列。想被外部装载，就把该插件改成 `formats: ['es']`（参考 plugin-cloud-client）。
+ * 扫描规则统一在 @plume-canvas/plugin-catalog（与 apps/web 的 dev 插件共用）：
+ * 优先按 plume.web.entry 取前端入口，没声明才在 dist 里排序扫描并排除后台半；
+ * 冷启动自带件（BUILTIN_PLUGINS 里的目录）不进外部清单（显式 installable 的除外）。
  */
 export async function buildManifest(pluginsDir: string | undefined): Promise<ManifestPluginEntry[]> {
   if (!pluginsDir) return []
-  let names: string[]
-  try {
-    names = await fs.readdir(pluginsDir)
-  } catch {
-    return []
-  }
-  const out: ManifestPluginEntry[] = []
-  for (const name of names.sort()) {
-    if (name.startsWith('_') || name.startsWith('.')) continue
-
-    // 冷启动自带插件（项目内置清单里的目录）不进外部清单。
-    // 为什么必须卡：它们由应用 APP_PLUGINS 装配，产物多为「external @plume-canvas/* 的 ESM」，
-    // 被 install({ url }) 走 import(data:…) 加载时裸模块名解析不了，每次开页必炸一条
-    // "Failed to resolve module specifier"（实测：plugin-bottom-bar）。
-    if (isBuiltinPluginDir(name)) continue
-
-    // —— 形态一：目录下直接放的单个 .js 文件 ——
-    // 这是给"手写个小插件试一下"准备的：扔一个 js 进来就行，不用搭 <包名>/dist/ 那套目录。
-    // 前提同样是它得是 ESM（有顶层 export），否则浏览器那边加载会炸。
-    if (name.endsWith('.js') && !name.endsWith('.min.js')) {
-      if (!(await looksLikeEsm(path.join(pluginsDir, name)))) continue
-      out.push({ id: name.slice(0, -'.js'.length), url: `/plugins/${name}` })
-      continue
-    }
-
-    // —— 形态二：<包名>/dist/<产物>.js （vite 打包出来的插件包） ——
-    const dist = path.join(pluginsDir, name, 'dist')
-    if (!(await isDir(dist))) continue
-    const files = (await fs.readdir(dist)).filter((f) => f.endsWith('.js') && !f.endsWith('.min.js'))
-    const file = files[0]
-    if (!file) continue
-    if (!(await looksLikeEsm(path.join(dist, file)))) continue
-    out.push({ id: await readPluginId(path.join(pluginsDir, name), name), url: `/plugins/${name}/${file}` })
-  }
-  return out
+  return buildPluginManifest({
+    pluginsRoot: pluginsDir,
+    builtinDirs: BUILTIN_PLUGINS.map((e) => e.dir),
+  })
 }
 
-/**
- * 该插件目录是否为**冷启动自带件**。
- *
- * 与 /plugin-catalog.json 的 builtin 判据同源：只看项目自己的内置清单
- * （plugins/builtinPlugins.ts），不读插件 package.json 里的 plume.builtin。
- */
-function isBuiltinPluginDir(dirName: string): boolean {
-  return BUILTIN_BY_DIR.has(dirName)
-}
-
-/**
- * 判断一个打包产物能不能当 URL 模块加载（即是不是 ES 模块）。
- *
- * 判据是"有顶层 export 语句"。UMD 产物整个包在 `(function(){...})()` 里、没有任何顶层
- * export，于是被排除；ESM 一定有 export。
- *
- * 要把 ESM 的各种写法都认出来 —— 最初只认 `export {` 和 `export default`，害得**手写的
- * 单文件插件**（最常见就是 `export const name = ...` 开头）被当成 UMD 拒之门外，用户把
- * 文件丢进插件目录却怎么刷都不出现。这些形式都得认：
- *   export const/let/var/function/class/async      命名声明导出
- *   export { a, b as c }                           导出列表
- *   export default ...                             默认导出
- *   export * from '...'                            再导出
- *
- * 实现上先剥掉注释与字符串再扫，避免"注释里写了 export"造成误判；
- * 不做完整 JS 解析（没必要，也省一个依赖）。
- */
-async function looksLikeEsm(file: string): Promise<boolean> {
-  try {
-    const text = await fs.readFile(file, 'utf8')
-    return hasTopLevelExport(text)
-  } catch {
-    return false
-  }
-}
-
-/** 是否存在顶层 `export` 语句（词法扫描，跳过注释与字符串） */
-export function hasTopLevelExport(source: string): boolean {
-  const code = stripCommentsAndStrings(source)
-  return /(^|[\n;{}(])\s*export\b/.test(code)
-}
-
-/**
- * 把注释与字符串字面量替换成等长空白（保留换行，行号/位置关系不被打乱）。
- * 目的是不让注释或字符串里出现的 `export` 造成误判。
- */
-function stripCommentsAndStrings(src: string): string {
-  let out = ''
-  let i = 0
-  const n = src.length
-  while (i < n) {
-    const c = src[i]
-    const next = src[i + 1]
-    // 行注释
-    if (c === '/' && next === '/') {
-      while (i < n && src[i] !== '\n') {
-        out += ' '
-        i++
-      }
-      continue
-    }
-    // 块注释
-    if (c === '/' && next === '*') {
-      out += '  '
-      i += 2
-      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
-        out += src[i] === '\n' ? '\n' : ' '
-        i++
-      }
-      if (i < n) {
-        out += '  '
-        i += 2
-      }
-      continue
-    }
-    // 字符串字面量（' " ` 三种引号；模板串里的 ${} 也一并当字符串处理，足够用）
-    if (c === '"' || c === "'" || c === '`') {
-      const quote = c
-      out += ' '
-      i++
-      while (i < n && src[i] !== quote) {
-        if (src[i] === '\\') {
-          out += '  '
-          i += 2
-          continue
-        }
-        out += src[i] === '\n' ? '\n' : ' '
-        i++
-      }
-      if (i < n) {
-        out += ' '
-        i++
-      }
-      continue
-    }
-    out += c
-    i++
-  }
-  return out
-}
-
-/** 插件 id：优先 package.json 的 name（去掉 @plume-canvas/ 作用域，稳定且人可读），否则用目录名 */
-async function readPluginId(pkgDir: string, fallback: string): Promise<string> {
-  try {
-    const raw = await fs.readFile(path.join(pkgDir, 'package.json'), 'utf8')
-    const name = (JSON.parse(raw) as { name?: string }).name
-    if (typeof name === 'string' && name) return name.replace(/^@[^/]+\//, '')
-  } catch {
-    /* 没有/坏掉的 package.json 不致命：用目录名当 id */
-  }
-  return fallback
-}
+/** 是否存在顶层 `export` 语句（统一实现在 @plume-canvas/plugin-catalog） */
+export { hasTopLevelExport } from '@plume-canvas/plugin-catalog'
 
 /**
  * 读取托管根下的一个文件（挡住路径穿越）。

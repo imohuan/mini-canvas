@@ -6,7 +6,6 @@
     "title": "快捷键",
     "description": "快捷键帮助面板与设置页的快捷键配置（Ctrl/Cmd+/ 开合）",
     "pluginName": "shortcut-settings",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-shortcut-manager.js"
     }
