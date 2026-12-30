@@ -299,22 +299,30 @@ describe('写操作的审计成对：attempt → ok / rejected（M3）', () => {
   })
 
   /**
-   * ★ 整画布覆盖（PUT）不要令牌（首版取舍），但它必须留审计。
+   * ★ 整画布覆盖（PUT）同样要登录，并记 attempt + ok（canvas/overwrite）。
    *
-   * 审查 N2 实测：写完整张画布后 audit.log 一行没多 —— 而它是最彻底的一种改法。
+   * 以前是「不要令牌、只留审计」；现在写接口统一要登录，审计随鉴权中间件成对记录。
    */
-  it('★ PUT 整画布覆盖：不要求令牌，但记 attempt + ok（canvas/overwrite）', async () => {
+  it('★ PUT 整画布覆盖：无令牌 403；带令牌 200 且记 attempt + ok（canvas/overwrite）', async () => {
     const { port } = await boot()
-    const res = await fetch('http://127.0.0.1:' + port + '/api/canvases/default', {
+    const denied = await fetch('http://127.0.0.1:' + port + '/api/canvases/default', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ nodes: [], edges: [] }),
+    })
+    expect(denied.status).toBe(403)
+    await denied.text()
+
+    const res = await fetch('http://127.0.0.1:' + port + '/api/canvases/default', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-admin-token': TOKEN },
       body: JSON.stringify({ nodes: [], edges: [] }),
     })
     expect(res.status).toBe(200)
     const lines = await readAudit()
     const mine = lines.filter((l) => l.action === 'canvas/overwrite' && l.method === 'PUT')
     expect(mine.map((l) => l.result)).toEqual(['attempt', 'ok'])
-    expect(mine[0]!.token).toBe('missing')
+    expect(mine[0]!.token).toBe('ok')
   })
 })
 

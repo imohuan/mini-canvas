@@ -4,9 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   createAdminAuth,
-  isAdminPath,
-  ADMIN_WRITE_PREFIXES,
-  ADMIN_POST_ONLY_PREFIXES,
+  needsAuthFor,
+  PUBLIC_HOST_DIRECT_WRITE_PREFIXES,
 } from '../adminAuth'
 
 let dir: string
@@ -104,102 +103,37 @@ describe('verify', () => {
   })
 })
 
-describe('isAdminPath', () => {
-  it('只认四种写方法；读方法与预检一律放行', () => {
-    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-      expect(isAdminPath(method, '/api/task/call')).toBe(true)
+describe('needsAuthFor：显式声明 + 宿主直挂兜底', () => {
+  it('显式 public：读和写都放行', () => {
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(needsAuthFor(method, '/api/anything', 'public'), method).toBe(false)
     }
+  })
+
+  it('显式 admin：要求登录', () => {
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(needsAuthFor(method, '/api/anything', 'admin'), method).toBe(true)
+    }
+  })
+
+  it('未声明（宿主直挂）：读方法放行，写方法默认要登录', () => {
     for (const method of ['GET', 'HEAD', 'OPTIONS']) {
-      expect(isAdminPath(method, '/api/task/call')).toBe(false)
+      expect(needsAuthFor(method, '/api/publish', undefined), method).toBe(false)
+    }
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(needsAuthFor(method, '/api/publish', undefined), method).toBe(true)
+      expect(needsAuthFor(method, '/api/updates/read', undefined), method).toBe(true)
+      expect(needsAuthFor(method, '/api/assets', undefined), method).toBe(true)
+      expect(needsAuthFor(method, '/api/kv/config', undefined), method).toBe(true)
+      expect(needsAuthFor(method, '/api/history/h1', undefined), method).toBe(true)
+      expect(needsAuthFor(method, '/api/canvases/x', undefined), method).toBe(true)
     }
   })
 
-  it('任意写方法前缀命中；GET 命中也不拦', () => {
-    for (const prefix of ADMIN_WRITE_PREFIXES) {
-      const exact = prefix.replace(/\/$/, '')
-      expect(isAdminPath('PUT', exact)).toBe(true)
-      expect(isAdminPath('POST', exact + '/child')).toBe(true)
-    }
-  })
-
-  it('/api/canvases/ 与 /api/canvas/ 只拦 POST（PUT 是整画布保存）', () => {
-    for (const prefix of ADMIN_POST_ONLY_PREFIXES) {
-      const exact = prefix.replace(/\/$/, '')
-      expect(isAdminPath('POST', exact + '/x/nodes')).toBe(true)
-      expect(isAdminPath('PUT', exact + '/x/nodes')).toBe(false)
-      expect(isAdminPath('PATCH', exact + '/x')).toBe(false)
-      expect(isAdminPath('DELETE', exact + '/x')).toBe(false)
-      expect(isAdminPath('GET', exact + '/x')).toBe(false)
-    }
-  })
-
-  it('前缀边界：/api/tasks、/api/taskfoo 不命中', () => {
-    expect(isAdminPath('POST', '/api/tasks')).toBe(false)
-    expect(isAdminPath('POST', '/api/taskfoo')).toBe(false)
-  })
-
-  /**
-   * ★ 名字前缀（以 `-` 结尾）必须命中 —— 它们没有「目录」语义。
-   *
-   * 2026-10-20：有人给 matchesPrefix 加 `/` 边界时，`/api/node-ui/debug-` 就不匹配
-   * `debug-accept` / `debug-result` 了 —— 这两条调试写接口等于凭空放开令牌校验。
-   */
-  it('★ /api/node-ui/debug- 是名字前缀：debug-accept / debug-result 都要保护', () => {
-    expect(isAdminPath('POST', '/api/node-ui/debug-accept')).toBe(true)
-    expect(isAdminPath('POST', '/api/node-ui/debug-result')).toBe(true)
-    // GET 调试下行仍然放行（SSE / 轮询）
-    expect(isAdminPath('GET', '/api/node-ui/debug-events')).toBe(false)
-    expect(isAdminPath('GET', '/api/node-ui/debug-poll')).toBe(false)
-  })
-
-  it('不在清单里的写接口放行（资产/项目/历史/KV）', () => {
-    expect(isAdminPath('POST', '/api/assets')).toBe(false)
-    expect(isAdminPath('PUT', '/api/projects/x')).toBe(false)
-    expect(isAdminPath('PUT', '/api/kv/x')).toBe(false)
-  })
-
-  it('★ 发布与更新检查写接口必须受管理令牌保护', () => {
-    expect(isAdminPath('POST', '/api/publish')).toBe(true)
-    expect(isAdminPath('POST', '/api/updates/read')).toBe(true)
-    expect(isAdminPath('POST', '/api/updates/refresh')).toBe(true)
-    // 读接口 /api/updates 仍然公开
-    expect(isAdminPath('GET', '/api/updates')).toBe(false)
-  })
-
-  /**
-   * ★ 每个前缀都要有一个**真实存在的路由形态**能命中。
-   *
-   * 这条挡的是「改了匹配规则，某个前缀悄悄失效」—— 上面那条 debug- 的回归就是这么漏出去的
-   * （当时只有个 scratch 脚本能发现）。这里用具体路径逐个过一遍。
-   */
-  it('★ 每个白名单前缀都有真实路径能命中（前缀表不会悄悄失效）', () => {
-    const samples: Record<string, string> = {
-      '/api/server-plugins/': '/api/server-plugins/install',
-      '/api/npm-plugins/': '/api/npm-plugins/install',
-      '/api/agent/mcp': '/api/agent/mcp',
-      '/api/agent/skills': '/api/agent/skills',
-      '/api/agent/system-prompt': '/api/agent/system-prompt',
-      '/api/agent/template/': '/api/agent/template/restore',
-      '/api/agent/prompts': '/api/agent/prompts',
-      '/api/agent/policy': '/api/agent/policy',
-      '/api/agent/title-model': '/api/agent/title-model',
-      '/api/agent/models': '/api/agent/models',
-      '/api/agent/chat/completion': '/api/agent/chat/completion',
-      '/api/task/': '/api/task/call',
-      '/api/node-packages/': '/api/node-packages/import',
-      '/api/node-ui/debug-': '/api/node-ui/debug-accept',
-      '/api/style-library/': '/api/style-library/settings',
-      '/api/effect-library/': '/api/effect-library/settings',
-      '/api/agent/canvases/': '/api/agent/canvases/x/sessions',
-      '/api/jobs': '/api/jobs',
-      '/api/providers/': '/api/providers/web2api-image.js/config',
-      '/api/publish': '/api/publish',
-      '/api/updates/': '/api/updates/refresh',
-    }
-    for (const prefix of ADMIN_WRITE_PREFIXES) {
-      const sample = samples[prefix]
-      expect(sample, '前缀表新增了 ' + prefix + '，请补一个真实路径样本').toBeTruthy()
-      expect(isAdminPath('POST', sample), prefix).toBe(true)
-    }
+  it('★ 宿主直挂的公开写例外只有本地 test-model 端点', () => {
+    expect([...PUBLIC_HOST_DIRECT_WRITE_PREFIXES]).toEqual(['/api/test-model/'])
+    expect(needsAuthFor('POST', '/api/test-model/v1/chat/completions', undefined)).toBe(false)
+    // 前缀边界：兄弟路径不会被连带放行
+    expect(needsAuthFor('POST', '/api/test-model-other/x', undefined)).toBe(true)
   })
 })

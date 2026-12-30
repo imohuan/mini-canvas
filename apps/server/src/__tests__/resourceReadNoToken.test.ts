@@ -16,7 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createCloudServer, type CloudServer } from '../server.js'
 import { rmTempDir } from './helpers/rmTempDir'
-import { isAdminPath } from '../adminAuth.js'
+import { needsAuthFor } from '../adminAuth.js'
 
 /** 最小 PNG 头（够被 looksLikeMedia 认出来） */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
@@ -66,7 +66,7 @@ async function boot(): Promise<{ base: string; port: number }> {
 }
 
 describe('资源读取不需要管理令牌（用户口径）', () => {
-  it('★ 写白名单里的前缀只拦写方法：GET / HEAD 永远放行', () => {
+  it('★ 读接口一律放行：GET / HEAD 永远不需要登录', () => {
     // 这一条不依赖服务：直接查判定函数，防止有人把「读」也塞进令牌中间件。
     for (const p of [
       '/api/style-library/file',
@@ -75,8 +75,8 @@ describe('资源读取不需要管理令牌（用户口径）', () => {
       '/api/canvases/default/resources/x.png',
       '/api/assets/files/x.png',
     ]) {
-      expect(isAdminPath('GET', p), p).toBe(false)
-      expect(isAdminPath('HEAD', p), p).toBe(false)
+      expect(needsAuthFor('GET', p, undefined), p).toBe(false)
+      expect(needsAuthFor('HEAD', p, undefined), p).toBe(false)
     }
   })
 
@@ -113,7 +113,7 @@ describe('资源读取不需要管理令牌（用户口径）', () => {
     const { base } = await boot()
     const up = await fetch(base + '/api/assets?name=a.png', {
       method: 'POST',
-      headers: { 'content-type': 'application/octet-stream' },
+      headers: { 'content-type': 'application/octet-stream', 'x-admin-token': 'f'.repeat(64) },
       body: PNG,
     })
     expect(up.status).toBe(200)

@@ -87,8 +87,7 @@ export interface RouteRegistrar {
 }
 
 /** 路由的鉴权声明 */
-/** `'legacy'` 只给 adopt() 用：沿用 cloud-server 原来的前缀表（内置路由行为不变） */
-export type RouteAuth = 'admin' | 'public' | 'legacy'
+export type RouteAuth = 'admin' | 'public'
 
 /**
  * 按「当前请求方法 + 路径」找它对应的鉴权声明。
@@ -197,10 +196,11 @@ export function createRouteRegistrar(ctx: PluginScope, scopeName: string): Route
      * 「注册时声明、默认要验」只对**改后端状态**的写方法生效。
      * GET / HEAD / OPTIONS 默认公开：图片、资源、SSE、模型清单这些读接口
      * 一旦被要求登录，浏览器里 `<img src>` 与 EventSource 直接全部失效。
-     * 真要限制某条读接口，插件显式写 `auth: 'admin'` 即可。
+     * ALL 也按写方法处理（它同时接写请求，缺省公开会让 `routes.all(...)` 悄悄免检）。
      */
+    const upper = method.toUpperCase()
     const resolvedAuth: RouteAuth =
-      auth ?? (AUTH_WRITE_METHODS.has(method.toUpperCase()) ? 'admin' : 'public')
+      auth ?? (AUTH_WRITE_METHODS.has(upper) || upper === 'ALL' ? 'admin' : 'public')
     /*
      * ⚠️ 键上的 method 必须统一大写：`a.req.method` 给的是大写，但 adopt(app) 里
      * Hono 的 `r.method` 可能是小写/`ALL`。热装兜底按 method 做模板匹配时，
@@ -240,13 +240,77 @@ export function createRouteRegistrar(ctx: PluginScope, scopeName: string): Route
         // 这里原样搬过来即可。
         /*
          * `adopt` 是“把现成的 Hono 子应用原样搬进来”，没有地方写声明。
-         * 这种情况下**按写方法默认要验**（add 里不传 auth，判据同插件新注册的路由）——
-         * 宁可多拦，也不让搬进来的写接口悄悄免检。确实要公开的，改用 mount(prefix, app, 'public')
-         * 或在子应用里显式注册。
+         * 默认按**写方法要验、读方法放行**（同新注册的路由）——
+         * 确实要公开的写接口，用 registerAdoptedRoutes 的 publicWrites 显式列出来。
          */
-        add(r.method, r.path, r.handler as unknown as Handler, 'legacy')
+        add(r.method, r.path, r.handler as unknown as Handler)
       }
     },
+  }
+}
+
+/**
+ * 把现成的 Hono 子应用逐条摊平进注册场，并**逐条写明鉴权声明**：
+ * - 读方法（GET / HEAD 等）→ `'public'`
+ * - 写方法（POST / PUT / PATCH / DELETE / ALL）→ `'admin'`
+ * - `opts.publicWrites` 明确列出的写路由 → `'public'`
+ *
+ * 保持子应用原本的注册顺序（Hono 先注册者优先）。
+ * `app.use` 在 Hono 的 `app.routes` 里是 `ALL` + 通配路径，按中间件（`use`）登记，
+ * 否则会被当成一条普通路由吃掉其它方法。
+ */
+export interface AdoptRoutesOptions {
+  /** 明确公开的写路由：`'METHOD /path'` 精确匹配，或 RegExp（匹配 `'METHOD /path'`） */
+  publicWrites?: Array<string | RegExp>
+}
+
+function matchesPublicWrite(method: string, path: string, patterns: Array<string | RegExp>): boolean {
+  const key = method.toUpperCase() + ' ' + normalizePath(path)
+  return patterns.some((p) => {
+    if (typeof p !== 'string') return p.test(key)
+    const sp = p.indexOf(' ')
+    const normalized =
+      sp < 0 ? p : p.slice(0, sp).toUpperCase() + ' ' + normalizePath(p.slice(sp + 1).trim())
+    return normalized === key
+  })
+}
+
+export function registerAdoptedRoutes(
+  ctx: PluginScope,
+  app: Hono,
+  opts: AdoptRoutesOptions = {},
+): void {
+  const publicWrites = opts.publicWrites ?? []
+  for (const r of app.routes) {
+    const method = r.method.toUpperCase()
+    const handler = r.handler as unknown as Handler
+    if (method === 'ALL' && r.path.endsWith('*')) {
+      ctx.routes.use(r.path, handler)
+      continue
+    }
+    const isWrite = method === 'ALL' || AUTH_WRITE_METHODS.has(method)
+    const auth: RouteAuth =
+      isWrite && !matchesPublicWrite(method, r.path, publicWrites) ? 'admin' : 'public'
+    switch (method) {
+      case 'GET':
+        ctx.routes.get(r.path, handler, auth)
+        break
+      case 'POST':
+        ctx.routes.post(r.path, handler, auth)
+        break
+      case 'PUT':
+        ctx.routes.put(r.path, handler, auth)
+        break
+      case 'PATCH':
+        ctx.routes.patch(r.path, handler, auth)
+        break
+      case 'DELETE':
+        ctx.routes.delete(r.path, handler, auth)
+        break
+      default:
+        ctx.routes.all(r.path, handler, auth)
+        break
+    }
   }
 }
 

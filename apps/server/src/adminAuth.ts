@@ -16,21 +16,28 @@ export interface AdminAuth {
   verify(v: string | undefined): 'ok' | 'missing' | 'bad'
 }
 
-/** 一条受保护路由的鉴权声明（由注册场给出；缺省按写方法处理） */
-export type RouteAuthDecl = 'admin' | 'public' | 'legacy'
+/** 一条受保护路由的鉴权声明（由注册场给出） */
+export type RouteAuthDecl = 'admin' | 'public'
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/**
+ * 宿主直挂、不在插件注册场里的**公开写接口**（明确例外，必须逐个列）。
+ *
+ * 目前只有本地测试模型端点：Agent 对话走它，不登录也要能用。
+ * 其余宿主直挂写接口（`/api/publish`、`/api/updates/*` 等）都按「写方法要登录」处理。
+ */
+export const PUBLIC_HOST_DIRECT_WRITE_PREFIXES = ['/api/test-model/'] as const
 
 /**
  * 这条请求要不要登录。
  *
- * 规则（2026-11-12 收口，替换原来的“手写前缀表”）：
  * - 路由显式 `public` → 不要；
  * - 路由显式 `admin` → 要；
- * - 路由没声明 → 写方法要、读方法不要（和历史行为一致）；
- * - `legacy`（adopt 搬进来的内置路由）→ 沿用旧前缀表 `isAdminPath` 的判断。
+ * - 路由未声明（宿主直挂、不在注册场里）→ 读方法放行；写方法默认要，
+ *   只有 `PUBLIC_HOST_DIRECT_WRITE_PREFIXES` 里的例外放行。
  *
- * 为什么要分 `legacy`：内置那 12 组路由本来就是按前缀表设计的（读一律放行、
- * 写入口逐个列出），一次性改成“所有读也要令牌”会让 <img src> 全部失效。
- * 新插件注册的路由没有这个包袱，默认按“写要验、读放行”执行。
+ * 插件路由（含 adopt 搬进来的）都由注册场给出显式声明，不落到最后一个分支。
  */
 export function needsAuthFor(
   method: string,
@@ -39,84 +46,17 @@ export function needsAuthFor(
 ): boolean {
   if (decl === 'public') return false
   if (decl === 'admin') return true
-  if (decl === 'legacy') return isAdminPath(method, pathname)
-  /*
-   * 没声明（宿主直挂的路由，例如 `/api/test-model/...`、MCP 相关的旁路）：
-   * 回退到原来的前缀白名单。
-   *
-   * 为什么**不能**直接按“写方法就要验”处理：那条规则会把本来公开的本地测试模型端点
-   * （`/api/test-model/v1/chat/completions`）一起拦掉，Agent 每次对话都 403
-   * （2026-11-12 用户实测：启动成功、密码也输过，但对话仍报“需要登录”）。
-   * 插件新注册的路由不受影响：它们走 `authDeclForRoute` 拿到 `'admin'` 或 `'public'`，
-   * 不会落到这个分支（缺省即写要验，见 serverFramework/routes.ts 的 RouteEntry.auth）。
-   */
-  return isAdminPath(method, pathname)
+  if (!WRITE_METHODS.has(method.toUpperCase())) return false
+  return !PUBLIC_HOST_DIRECT_WRITE_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))
 }
 
 /**
- * 任意写方法都保护的路径前缀（结尾带斜杠，避免误伤同名前缀的兄弟路径）。
- *
- * **只影响写方法**。资源读取（GET / HEAD）一律不在这里拦：
- *   - 风格库 `/api/style-library/file?name=…`
- *   - 特效库 `/api/effect-library/file?name=…`
- *   - 画布资源 `/api/canvases/:id/resources/:name`（上传后拿到的 URL）
- *   - 资产文件 `/api/assets/files/:name`
- * 这几类地址会进 `<img src>`、参考图、导出，挂上令牌就全变成「图片失效」。
- * 下面虽然列了 `/api/style-library/` 等前缀，但 `isAdminPath` 先按方法过滤，
- * GET / HEAD 永远返回 false。
- */
-export const ADMIN_WRITE_PREFIXES = [
-  '/api/npm-plugins/',
-  '/api/providers/',
-  '/api/agent/mcp',
-  '/api/agent/skills',
-  '/api/agent/system-prompt',
-  '/api/agent/template/',
-  '/api/agent/prompts',
-  '/api/agent/policy',
-  '/api/agent/title-model',
-  '/api/agent/models',
-  '/api/agent/chat/completion',
-  '/api/task/',
-  '/api/node-packages/',
-  '/api/node-ui/debug-',
-  '/api/style-library/',
-  '/api/effect-library/',
-  '/api/agent/canvases/',
-  '/api/jobs',
-  // 发布 / 更新检查的写接口（宿主直挂，不在插件注册场里，必须列入前缀表）：
-  //   POST /api/publish（打 tgz 并推 registry，等于发布产物）、
-  //   POST /api/updates/read（改写通知状态）、POST /api/updates/refresh（强制联网重算）。
-  '/api/publish',
-  '/api/updates/',
-] as const
-
-/** 只保护 POST 的路径前缀：PUT 是整画布保存，首版不在范围。 */
-export const ADMIN_POST_ONLY_PREFIXES = ['/api/canvases/', '/api/canvas/'] as const
-
-const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
-
-/**
- * 前缀匹配：带尾斜杠的前缀按「目录」算；不带尾斜杠的必须**整段相等**或后面接 `/`。
- *
- * 2026-10-20 审查：原来对不带的直接 `startsWith`，`/api/jobs` 会连带保护 `/api/jobsfoo`、
- * `/api/agent/mcp` 会连带 `/api/agent/mcpfoo`。方向是「多保护」，不会漏，但会和注释说的
- * 「避免误伤兄弟路径」相反，也让排查 403 时多一层困惑。
+ * 前缀匹配（宿主直挂的公开写例外用）：带尾斜杠的前缀按「目录」算；
+ * 不带尾斜杠的必须**整段相等**或后面接 `/`，避免误伤同名前缀的兄弟路径。
  */
 function matchesPrefix(pathname: string, prefix: string): boolean {
   if (prefix.endsWith('/')) return pathname.startsWith(prefix) || pathname === prefix.slice(0, -1)
-  // 例外：以 `-` 结尾的前缀是**名字前缀**（`/api/node-ui/debug-accept`、`debug-result`），
-  // 它们本来就没有「目录」语义，硬加 `/` 边界会把这两条漏掉。
-  if (prefix.endsWith('-')) return pathname.startsWith(prefix)
   return pathname === prefix || pathname.startsWith(prefix + '/')
-}
-
-/** method + path 判断是否受令牌保护（首版白名单）。 */
-export function isAdminPath(method: string, pathname: string): boolean {
-  if (!WRITE_METHODS.has(method)) return false
-  if (ADMIN_WRITE_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) return true
-  if (method === 'POST' && ADMIN_POST_ONLY_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) return true
-  return false
 }
 
 /**

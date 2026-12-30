@@ -77,29 +77,42 @@ describe('鉴权分类体检', () => {
   })
 
   /**
-   * 这条**记录现状**，不是理想状态：历史白名单（资产 / 项目 / 历史 / KV / 整画布覆盖）
-   * 一直没有要令牌，靠来源边界兜底。要收紧时把下面的期望改成 `[]` 即可，
-   * 但必须同时给那些前端调用补登录凭据，否则会一次性打断资产、项目、自动保存。
+   * 公开写接口只允许明确例外：登录接口、本机在场心跳、只读计算的文案接口。
+   * 资产 / 项目 / 历史 / KV / 整画布保存等写接口一律要登录。
    */
-  it('写接口的公开项：登录接口 + 已知历史白名单（资产 / 项目 / 历史 / KV / 整画布）', async () => {
+  it('写接口的公开项只剩明确例外（登录 / 在场心跳 / 动作文案）', async () => {
     const rows = await audit()
     const publicWrites = rows.filter((r) => r.method !== 'GET' && r.method !== 'HEAD' && !r.need)
     const paths = publicWrites.map((r) => r.method + ' ' + r.path).sort()
     const allowedPatterns = [
       /^POST \/api\/auth\//,
       /^POST \/api\/plugin-presence\//, // 只收本机回环（路由里自校验 Host）
-      /^(POST|PUT|PATCH|DELETE) \/api\/(assets|asset-folders)\b/,
-      // 历史白名单：资产 / 项目 / 历史 / KV 的写接口这一版仍靠来源边界（已知取舍）。
-      /^(POST|PUT|PATCH|DELETE) \/api\/(projects|history|kv)\b/,
       // 动作文案（下拉标题 / 发送按钮里的价格）：只读计算，等于「算一下这段字是什么」。
       // 不建任务、不读写文件、不扣费，所以与 GET /api/actions 同级公开；
       // 真正的执行入口 /api/jobs 仍要令牌。
       /^POST \/api\/actions\/labels$/,
-      /^PUT \/api\/canvases\/\S+$/, // 整画布保存：历史取舍，靠来源边界
-      /^PUT \/api\/canvases\/\S+\/view$/,
     ]
     const unexpected = paths.filter((p) => !allowedPatterns.some((re) => re.test(p)))
-    expect(unexpected).toEqual([])
+    expect(unexpected, '不允许公开的写接口：' + JSON.stringify(unexpected)).toEqual([])
+  })
+
+  it('★ 资产 / KV / 历史 / 画布写接口全部要求登录', async () => {
+    const rows = await audit()
+    const mustProtect: Array<[string, string]> = [
+      ['DELETE', '/api/assets/:id'],
+      ['PUT', '/api/kv/:type/:key'],
+      ['DELETE', '/api/history/:id'],
+      ['PUT', '/api/canvases/:id'],
+      ['PUT', '/api/canvases/:id/view'],
+      ['POST', '/api/canvases/:id/resources'],
+      ['POST', '/api/canvases/:id/nodes'],
+    ]
+    for (const [method, path] of mustProtect) {
+      const row = rows.find((r) => r.method === method && r.path === path)
+      expect(row, '找不到路由 ' + method + ' ' + path).toBeTruthy()
+      expect(row!.decl, method + ' ' + path).toBe('admin')
+      expect(row!.need, method + ' ' + path).toBe(true)
+    }
   })
 
   it('★ 删除 / 改名画布属于危险写操作，必须登录', async () => {
@@ -138,9 +151,11 @@ describe('宿主直挂接口的鉴权（生产里 middleware 的默认分支）'
 })
 
 describe('needsAuthFor 的兜底分支', () => {
-  it('未声明：读放行、写按前缀表', async () => {
+  it('未声明（宿主直挂）：读放行、写默认要登录；test-model 例外', async () => {
     expect(needsAuthFor('GET', '/api/anything', undefined)).toBe(false)
     expect(needsAuthFor('POST', '/api/agent/models', undefined)).toBe(true)
+    expect(needsAuthFor('POST', '/api/publish', undefined)).toBe(true)
+    expect(needsAuthFor('POST', '/api/updates/refresh', undefined)).toBe(true)
     expect(needsAuthFor('POST', '/api/test-model/v1/chat/completions', undefined)).toBe(false)
   })
 })

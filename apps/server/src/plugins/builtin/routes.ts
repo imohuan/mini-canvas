@@ -2,8 +2,9 @@
  * builtins —— 每个现有路由组 → 一个内置后台插件。
  *
  * 设计（关键，别写成别样）：
- * **每个插件内部照样调原来的 `xxxRoutes(依赖)` 工厂拿到 Hono，再用 `ctx.routes.adopt()`
- * 把它的路由逐条摊平进注册场**。为什么不重写路由体：
+ * **每个插件内部照样调原来的 `xxxRoutes(依赖)` 工厂拿到 Hono，再用
+ * `registerAdoptedRoutes()` 把它的路由逐条摊平进注册场，并逐条写明鉴权声明**
+ * （读公开、写要登录，明确例外走 publicWrites）。为什么不重写路由体：
  *   - 那 12 个工厂已经过测试、写成另一种形状只会引入无谓的回归风险；
  *   - 「行为不变」是这一步的硬要求（Task 3），**复用原实现**是最强的保证。
  *
@@ -51,7 +52,7 @@ import type { ResourceProbe } from '../../providers/resourceProbe.js'
 import { authRoutes } from '../../routes/auth.js'
 import type { AuthAccount } from '../../authAccount.js'
 import type { AuthSession } from '../../authSession.js'
-import { AUTH_WRITE_METHODS } from '../../serverFramework/routes.js'
+import { registerAdoptedRoutes } from '../../serverFramework/routes.js'
 
 /** 服务名常量（与 server.ts 的 inject 一一对应，改名要一起改） */
 export const S = {
@@ -100,7 +101,7 @@ export const eventsPlugin: PluginModule = {
       ctx.tryGet<CanvasStore>(S.canvasStore),
       registry ? (listener) => registry.onTaskStream(listener as (e: unknown) => void) : undefined,
     )
-    ctx.routes.adopt(routes)
+    registerAdoptedRoutes(ctx, routes)
   },
 }
 
@@ -126,36 +127,10 @@ export const authPlugin: PluginModule = {
       // 部署在自建反向代理后才打开：显式配置才信任 x-forwarded-for（缺省直接认连接对端地址）
       trustProxy: process.env.PLUME_TRUST_PROXY === '1' || process.env.PLUME_TRUST_PROXY === 'true',
     })
-    // 逐条显式标 public：登录接口自己不能被登录挡住
-    for (const r of app.routes) {
-      const handler = r.handler as never
-      switch (r.method) {
-        case 'GET':
-          ctx.routes.get(r.path, handler, 'public')
-          break
-        case 'POST':
-          ctx.routes.post(r.path, handler, 'public')
-          break
-        case 'PUT':
-          ctx.routes.put(r.path, handler, 'public')
-          break
-        case 'PATCH':
-          ctx.routes.patch(r.path, handler, 'public')
-          break
-        case 'DELETE':
-          ctx.routes.delete(r.path, handler, 'public')
-          break
-        case 'ALL':
-          // Hono 的 app.use 在 app.routes 里同样是 ALL；带通配路径的按中间件（use）注册，
-          // 否则全局 cache-control 头中间件会变成一条“只收 POST”的普通路由（GET 漏掉 no-store）。
-          if (r.path.endsWith('*')) ctx.routes.use(r.path, handler)
-          else ctx.routes.all(r.path, handler, 'public')
-          break
-        default:
-          ctx.routes.all(r.path, handler, 'public')
-          break
-      }
-    }
+    // 登录接口自己就是拿来换会话/清会话的，全部显式标 public（不能反被登录挡住）。
+    // 其中 change 在路由里自己验当前会话与旧密码；setup 只允许本机回环。
+    // 转成 ALL/WILDCARD 中间件（no-store 头）由 registerAdoptedRoutes 按 use 处理。
+    registerAdoptedRoutes(ctx, app, { publicWrites: [/^POST \/api\/auth\//] })
   },
 }
 
@@ -177,7 +152,8 @@ export const pluginPresencePlugin: PluginModule = {
       presence,
       kv: need<KvStore>(ctx, S.kvStore),
     })
-    ctx.routes.adopt(built.app)
+    // 心跳 / 告别是 POST，但只收本机回环（路由里自校验 Host），显式保持公开。
+    registerAdoptedRoutes(ctx, built.app, { publicWrites: [/^POST \/api\/plugin-presence\//] })
     // 扫超时的定时器跟随插件作用域：卸载即停（不在路由工厂里自己起 setInterval）
     const timer = setInterval(() => void built.sweep(), PRESENCE_SWEEP_MS)
     ;(timer as unknown as { unref?: () => void }).unref?.()
@@ -190,7 +166,8 @@ export const canvasesPlugin: PluginModule = {
   inject: [S.canvasStore, S.canvasResources, S.doc, S.docPool],
   apply(ctx) {
     const pool = need<CanvasDocumentPool>(ctx, S.docPool)
-    ctx.routes.adopt(
+    registerAdoptedRoutes(
+      ctx,
       canvasesRoutes(
         need<CanvasStore>(ctx, S.canvasStore),
         need<CanvasResourceStore>(ctx, S.canvasResources),
@@ -214,29 +191,15 @@ export const projectsPlugin: PluginModule = {
   inject: [S.projectStore, S.canvasStore, S.assetStore],
   apply(ctx) {
     /*
-     * `adopt()` 会把这些路由标成 `legacy`（沿用旧前缀白名单）。列表 / 读取没问题，
-     * 但历史白名单漏了若干写接口 —— 最严重的是 `DELETE /api/canvases/:id`：
-     * 不登录就能删画布（2026-11-12 体检实测 200）。
-     * 这里逐条注册：**写方法默认要登录**，读方法继续公开；规则与新插件一致。
+     * 读公开、写要登录（DELETE /api/canvases/:id、PATCH /api/canvases/:id/meta
+     * 与项目新建/改名/删除都必须带登录会话或管理令牌）。
      */
     const app = projectsRoutes(
       need<ProjectStore>(ctx, S.projectStore),
       need<CanvasStore>(ctx, S.canvasStore),
       need<AssetStore>(ctx, S.assetStore),
     )
-    for (const r of app.routes) {
-      const handler = r.handler as never
-      const write = AUTH_WRITE_METHODS.has(r.method.toUpperCase())
-      const auth = write ? 'admin' : 'public'
-      switch (r.method) {
-        case 'GET': ctx.routes.get(r.path, handler, auth); break
-        case 'POST': ctx.routes.post(r.path, handler, auth); break
-        case 'PUT': ctx.routes.put(r.path, handler, auth); break
-        case 'PATCH': ctx.routes.patch(r.path, handler, auth); break
-        case 'DELETE': ctx.routes.delete(r.path, handler, auth); break
-        default: ctx.routes.all(r.path, handler, auth); break
-      }
-    }
+    registerAdoptedRoutes(ctx, app)
   },
 }
 
@@ -245,7 +208,7 @@ export const assetsPlugin: PluginModule = {
   name: 'assets',
   inject: [S.assetStore],
   apply(ctx) {
-    ctx.routes.adopt(assetsRoutes(need<AssetStore>(ctx, S.assetStore)))
+    registerAdoptedRoutes(ctx, assetsRoutes(need<AssetStore>(ctx, S.assetStore)))
   },
 }
 
@@ -256,7 +219,8 @@ export const actionsPlugin: PluginModule = {
     // 账号清单来自 providerAdmin（配置里的 platforms）。
     // 注意：本插件排在 providerAdmin 之前，装配那一刻它还不在 —— 延迟到请求时再取，
     // 否则（实测）动作清单永远拿不到账号列表，二级菜单就出不来。
-    ctx.routes.adopt(
+    registerAdoptedRoutes(
+      ctx,
       actionsRoutes(need<ProviderRegistry>(ctx, S.providerRegistry), (id) => {
         const admin = ctx.tryGet<{ accountsOf(id: string): Array<{ id: string; name?: string; default?: boolean }> }>(
           'providerAdmin',
@@ -283,11 +247,14 @@ export const actionsPlugin: PluginModule = {
     //
     // 素材探测（用户 2026-12-02）：token 计价要量输入素材的尺寸。宿主注入了
     // `resourceProbe` 就顺带带上；没有（纯框架单测）就只按条数算。
-    ctx.routes.adopt(
+    registerAdoptedRoutes(
+      ctx,
       actionLabelsRoutes(
         need<ProviderRegistry>(ctx, S.providerRegistry),
         ctx.tryGet<ResourceProbe>(S.resourceProbe),
       ),
+      // 明确例外：动作文案只读计算，不读写文件、不扣费。
+      { publicWrites: ['POST /api/actions/labels'] },
     )
   },
 }
@@ -300,7 +267,8 @@ export const providerAdminPlugin: PluginModule = {
   name: 'provider-admin',
   inject: [S.providerRegistry, 'providerAdmin'],
   apply(ctx) {
-    ctx.routes.adopt(
+    registerAdoptedRoutes(
+      ctx,
       providerAdminRoutes(
         need<ProviderRegistry>(ctx, S.providerRegistry),
         need<ProviderAdminService>(ctx, 'providerAdmin'),
@@ -313,7 +281,7 @@ export const jobsPlugin: PluginModule = {
   name: 'jobs',
   inject: [S.taskManager],
   apply(ctx) {
-    ctx.routes.adopt(jobsRoutes(need<TaskManager>(ctx, S.taskManager)))
+    registerAdoptedRoutes(ctx, jobsRoutes(need<TaskManager>(ctx, S.taskManager)))
   },
 }
 
@@ -321,7 +289,10 @@ export const historyPlugin: PluginModule = {
   name: 'history',
   inject: [S.history, S.assetStore],
   apply(ctx) {
-    ctx.routes.adopt(historyRoutes(need<HistoryStore>(ctx, S.history), need<AssetStore>(ctx, S.assetStore)))
+    registerAdoptedRoutes(
+      ctx,
+      historyRoutes(need<HistoryStore>(ctx, S.history), need<AssetStore>(ctx, S.assetStore)),
+    )
   },
 }
 
@@ -330,7 +301,7 @@ export const providerCallsPlugin: PluginModule = {
   name: 'provider-calls',
   inject: [S.providerCalls],
   apply(ctx) {
-    ctx.routes.adopt(providerCallsRoutes(need<ProviderCallLog>(ctx, S.providerCalls)))
+    registerAdoptedRoutes(ctx, providerCallsRoutes(need<ProviderCallLog>(ctx, S.providerCalls)))
   },
 }
 
@@ -338,7 +309,7 @@ export const kvPlugin: PluginModule = {
   name: 'kv',
   inject: [S.kvStore],
   apply(ctx) {
-    ctx.routes.adopt(kvRoutes(need<KvStore>(ctx, S.kvStore)))
+    registerAdoptedRoutes(ctx, kvRoutes(need<KvStore>(ctx, S.kvStore)))
   },
 }
 
@@ -350,7 +321,8 @@ export const canvasOpsPlugin: PluginModule = {
     // 多画布：增量写接口写哪张由路由的 :id 决定。
     // 文档从池里取（同一张画布永远同一个实例 = 同一把写锁）—— 从前每次请求 new 一个，
     // 于是「与 MCP / 网页同一把写锁」这句话在非默认画布上不成立，并发写会互相覆盖。
-    ctx.routes.adopt(
+    registerAdoptedRoutes(
+      ctx,
       canvasOpsRoutes(
         need<CanvasDocument>(ctx, S.doc),
         (canvasId) => pool.for(canvasId),
@@ -368,7 +340,7 @@ export const pluginCatalogPlugin: PluginModule = {
     // 有 pluginRoots（正常服务）就按「全局优先 + 随包兜底」解析；
     // 只有 pluginsDir（单测的最小装配）时退化成单目录。
     const roots = ctx.tryGet<PluginRoots | undefined>(S.pluginRoots)
-    ctx.routes.adopt(pluginRoutes(roots ?? ctx.tryGet<string | undefined>(S.pluginsDir)))
+    registerAdoptedRoutes(ctx, pluginRoutes(roots ?? ctx.tryGet<string | undefined>(S.pluginsDir)))
   },
 }
 
@@ -382,7 +354,7 @@ export const pluginWatchPlugin: PluginModule = {
   name: 'plugin-watch',
   inject: [S.pluginsDir],
   apply(ctx) {
-    ctx.routes.adopt(pluginWatchRoutes(ctx.tryGet<string | undefined>(S.pluginsDir)))
+    registerAdoptedRoutes(ctx, pluginWatchRoutes(ctx.tryGet<string | undefined>(S.pluginsDir)))
   },
 }
 
@@ -394,7 +366,8 @@ export const npmPluginsPlugin: PluginModule = {
   name: 'npm-plugins',
   inject: [S.pluginsDir],
   apply(ctx) {
-    ctx.routes.adopt(
+    registerAdoptedRoutes(
+      ctx,
       createNpmPluginsRoutes({
         pluginsDir: need<string>(ctx, S.pluginsDir),
         // scope 白名单：环境变量 PLUME_NPM_SCOPES 可覆盖（逗号分隔，如 "@imohuan/,@acme/"）

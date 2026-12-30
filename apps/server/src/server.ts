@@ -81,7 +81,7 @@ import { testModelRoutes, testModelBaseUrl, TEST_PROVIDER, TEST_API_KEY, ensureS
 import type { AgentServices } from '@plume-canvas/plugin-agent/server/agent/assembleAgent.js'
 import { buildRuntimeContext, runtimeContextSection } from '@plume-canvas/plugin-agent/server/agent/runtimeContext.js'
 import { listAgentPromptSections, runAgentMiddleware } from './serverFramework/agent.js'
-import { adminActionFor, createAdminAuth, isAdminPath, needsAuthFor } from './adminAuth.js'
+import { adminActionFor, createAdminAuth, needsAuthFor } from './adminAuth.js'
 import { createAuthAccount } from './authAccount.js'
 import { createAuthSession, AUTH_COOKIE_NAME, readCookie } from './authSession.js'
 import { authDeclForRoute } from './serverFramework/routes.js'
@@ -805,7 +805,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     app.use('*', trust as never)
   }
 
-  // ①.3 管理令牌：只拦「能执行代码 / 改画布 / 花钱」的入口（白名单在 adminAuth.ts）。
+  // ①.3 登录鉴权：写方法（POST/PUT/PATCH/DELETE）都要登录，读方法与 OPTIONS 放行。
   //      OPTIONS 放行（预检不带令牌）；GET/HEAD 放行（读接口靠来源边界）。
   //      审计成对：令牌通过 → 记 attempt，路由跑完 → 补 ok（非 2xx/3xx 记 rejected）。
   //      没有成功记录的话，令牌泄露后根本回答不了「它被用来做了什么」。
@@ -813,14 +813,11 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     const method = c.req.method.toUpperCase()
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next()
     /*
-     * 要不要登录：**先问这条路由自己怎么声明**（2026-11-12 收口）。
+     * 要不要登录：**先问这条路由自己怎么声明**（2026-12-19 收口）。
      *
-     * - 插件 `ctx.routes.post(..., { auth: 'public' })` → 不验；
-     * - 插件写了 `'admin'` 或没写 → 写方法要验；
-     * - adopt() 搬进来的内置路由（'legacy'）→ 沿用原来的前缀表；
-     * - 宿主直挂、不在注册场里的（/api/auth/*、MCP 等）→ 按前缀表判断（多为放行）。
-     *
-     * 这条替代了「新插件写接口只要不在手写名单里就免检」的旧行为。
+     * - 每条插件路由（含内置路由）都在注册时显式标了 `public` 或 `admin`；
+     * - 宿主直挂、不在注册场里的写接口默认也要登录，只有明确列出的本地例外
+     *   （`PUBLIC_HOST_DIRECT_WRITE_PREFIXES`，目前只有 test-model）放行。
      */
     const decl = authDeclForRoute(host.ctx, method, c.req.path)
     if (!needsAuthFor(method, c.req.path, decl)) return next()
@@ -876,36 +873,6 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
       status = c.res?.status ?? 0
     } catch (err) {
       // 路由抛异常 = 这次写没有成功；记下结局再把错误抛回去，别吞掉。
-      await audit.append({ ...base, result: 'rejected', reason: 'threw' })
-      throw err
-    }
-    await audit.append(
-      status >= 200 && status < 400
-        ? { ...base, result: 'ok' }
-        : { ...base, result: 'rejected', reason: 'http-' + status },
-    )
-  })
-
-  // ①.4 整画布覆盖（`PUT /api/canvases/:id` 与 `/view`）：**不要令牌**（首版取舍，
-  //      靠来源边界），但必须留审计 —— 它是最彻底的一种改法（少一个节点它就没了），
-  //      不留痕等于「谁把整张画布换掉了」这个问题永远答不出来。
-  //      审查 N2 的实测就是这条：写完整张画布，audit.log 一行没多。
-    app.use('/api/canvases/*', async (c, next) => {
-    if (c.req.method.toUpperCase() !== 'PUT' || isAdminPath('PUT', c.req.path)) return next()
-    const base = {
-      action: 'canvas/overwrite' as const,
-      method: 'PUT',
-      path: c.req.path,
-      token: (adminAuth.source === 'disabled' ? 'disabled' : 'missing') as 'disabled' | 'missing',
-      ...(c.req.header('origin') ? { origin: c.req.header('origin')! } : {}),
-      ...(c.req.header('host') ? { host: c.req.header('host')! } : {}),
-    }
-    await audit.append({ ...base, result: 'attempt' })
-    let status = 0
-    try {
-      await next()
-      status = c.res?.status ?? 0
-    } catch (err) {
       await audit.append({ ...base, result: 'rejected', reason: 'threw' })
       throw err
     }
