@@ -14,6 +14,7 @@ import type { CanvasParams } from '../contracts/canvasParamKey'
 import type { CanvasDebug } from '../contracts/debugContext'
 import type { NodeWritePatch } from '../contracts/nodeRegistryKey'
 import { LAYERS } from '@plume-canvas/vue-render/contracts/layers'
+import { DEFAULT_THEME_DEBUG } from '../theme/defaults'
 
 // ============================================================================
 // 节点写回 patch 拆分
@@ -148,7 +149,7 @@ export function nodesFromStore(
         if (seen.has(cur.parentId)) break
         seen.add(cur.parentId)
         const p = store.getNode(cur.parentId)
-        if (!p || p.type !== 'group') break
+        if (!p || store.types.get(p.type)?.transparent !== true) break
         depth += 1
         cur = p
       }
@@ -479,11 +480,11 @@ export const DEFAULT_HANDLE_VISUAL: CanvasParams = {
   portZoneArcRatio: 0.8,
 }
 
-/** 调试可视化开关默认值（**默认开**：端口调试 + 吸附调试都开，方便设计/排错直观看到端口几何 + 吸附范围） */
+/** 调试可视化开关默认值（从 theme/defaults 的 DEFAULT_THEME_DEBUG 派生，单一事实源；默认开） */
 export const DEFAULT_DEBUG_VISUAL: CanvasDebug = {
-  handleDebug: true,
-  connectionSnapDebugVisible: true,
-  slotDebug: false,
+  handleDebug: DEFAULT_THEME_DEBUG.handleDebug,
+  connectionSnapDebugVisible: DEFAULT_THEME_DEBUG.connectionSnapDebugVisible,
+  slotDebug: DEFAULT_THEME_DEBUG.slotDebug,
 }
 
 /** VueFlow 消费的边最小形状（含端口句柄，B 项：多端口边按 handle 匹配端点） */

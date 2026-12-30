@@ -30,7 +30,10 @@ export const CANVAS_BOOT_TIMEOUT_MS = 8000
 export interface CanvasBootHandle {
   /**
    * 登记「宿主读画布之前要先完成」的动作（典型：换存储后端）。
-   * 返回的 Promise 在该动作完成（或失败）时 resolve，成功/失败都不 reject。
+   *
+   * 只登记，不立即执行；动作在宿主调用 `runBeforeRestore()` 时按登记顺序跑。
+   * 返回的 Promise 在该动作完成（或失败）时 resolve，成功/失败都不 reject；
+   * 阶段已经跑过之后再登记（晚到插件）不再执行，返回已完成的 Promise。
    */
   beforeRestore(fn: () => Promise<unknown> | void, label?: string): Promise<void>
   /**
@@ -85,7 +88,7 @@ function settle(label: string, phase: string, fn: () => Promise<unknown> | void)
 export function createCanvasBoot(opts: { timeoutMs?: number } = {}): CanvasBootHandle {
   const timeoutMs = opts.timeoutMs ?? CANVAS_BOOT_TIMEOUT_MS
   /** 阶段① 的任务（按登记顺序执行） */
-  const beforeJobs: Array<{ label: string; fn: () => Promise<unknown> | void }> = []
+  const beforeJobs: Array<{ label: string; fn: () => Promise<unknown> | void; resolve: () => void }> = []
   /** 阶段② 还没开跑的任务（登记顺序 = 执行顺序） */
   const pendingReady: Array<{ label: string; fn: () => Promise<unknown> | void }> = []
   /** 阶段② 的未落地任务 */
@@ -109,8 +112,10 @@ export function createCanvasBoot(opts: { timeoutMs?: number } = {}): CanvasBootH
 
   return {
     beforeRestore(fn, label = 'plugin') {
-      beforeJobs.push({ label, fn })
-      return Promise.resolve()
+      if (beforeRan) return Promise.resolve()
+      return new Promise<void>((resolve) => {
+        beforeJobs.push({ label, fn, resolve })
+      })
     },
 
     ready(fn, label = 'plugin') {
@@ -125,7 +130,10 @@ export function createCanvasBoot(opts: { timeoutMs?: number } = {}): CanvasBootH
     async runBeforeRestore() {
       if (beforeRan) return
       beforeRan = true
-      for (const job of beforeJobs) await settle(job.label, '准备数据源', job.fn)
+      for (const job of beforeJobs) {
+        await settle(job.label, '准备数据源', job.fn)
+        job.resolve()
+      }
       beforeJobs.length = 0
     },
 

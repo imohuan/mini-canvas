@@ -19,6 +19,7 @@ import {
   DEFAULT_DEBUG_VISUAL,
 } from '../canvasHostCore'
 import { LAYERS } from '@plume-canvas/vue-render/contracts/layers'
+import { DEFAULT_THEME_DEBUG } from '../../theme/defaults'
 
 function makeStore(): NodeStore {
   const s = new NodeStore()
@@ -130,6 +131,30 @@ describe('nodesFromStore', () => {
     expect(LAYERS.node).toBeLessThan(LAYERS.nodeSelected)
     expect(LAYERS.nodeSelected).toBeLessThan(LAYERS.edgeTop)
     void g2
+  })
+  it('非 group 的 transparent 容器（如 storyboard）也参与嵌套深度分层；非透明父不计数', () => {
+    const s = makeStore()
+    s.registerType({ type: 'storyboard', label: '分镜', defaultSize: { w: 300, h: 200 }, transparent: true })
+    const outer = s.addNode('storyboard', { x: 0, y: 0 })
+    s.addNodes([{ id: 'inner-sb', type: 'storyboard', position: { x: 10, y: 10 }, parentId: outer }])
+    // 透明容器挂在非透明父下面：父不透明 → 深度 0（groupBase）
+    const text = s.addNode('text', { x: 100, y: 100 })
+    s.addNodes([{ id: 'sb-in-text', type: 'storyboard', position: { x: 1, y: 1 }, parentId: text }])
+    const flow = nodesFromStore(s)
+    expect(flow.find((n) => n.id === outer)!.zIndex).toBe(LAYERS.groupBase)
+    expect(flow.find((n) => n.id === 'inner-sb')!.zIndex).toBe(LAYERS.groupNested)
+    expect(flow.find((n) => n.id === 'sb-in-text')!.zIndex).toBe(LAYERS.groupBase)
+  })
+  it('transparent 容器父链成环：环保护生效不无限循环', () => {
+    const s = makeStore()
+    s.registerType({ type: 'storyboard', label: '分镜', defaultSize: { w: 300, h: 200 }, transparent: true })
+    s.replaceAll([
+      { id: 'a', type: 'storyboard', position: { x: 0, y: 0 }, data: {}, parentId: 'b' },
+      { id: 'b', type: 'storyboard', position: { x: 0, y: 0 }, data: {}, parentId: 'a' },
+    ] as never)
+    const flow = nodesFromStore(s)
+    expect(flow.find((n) => n.id === 'a')!.zIndex).toBe(LAYERS.groupNested)
+    expect(flow.find((n) => n.id === 'b')!.zIndex).toBe(LAYERS.groupNested)
   })
   it('data.transient 节点：在 VueFlow DTO 上关掉 draggable/selectable/deletable/focusable（防 pane click removeSelectedElements 误删）', () => {
     const s = new NodeStore()
@@ -511,6 +536,11 @@ describe('默认外观常量', () => {
   it('debug 开关默认均开（handleDebug/connectionSnapDebugVisible=true，开关设计默认给可视化）', () => {
     expect(DEFAULT_DEBUG_VISUAL.handleDebug).toBe(true)
     expect(DEFAULT_DEBUG_VISUAL.connectionSnapDebugVisible).toBe(true)
+  })
+  it('debug 默认值与 theme/defaults 单一事实源保持一致（防再次双源漂移）', () => {
+    expect(DEFAULT_DEBUG_VISUAL.handleDebug).toBe(DEFAULT_THEME_DEBUG.handleDebug)
+    expect(DEFAULT_DEBUG_VISUAL.connectionSnapDebugVisible).toBe(DEFAULT_THEME_DEBUG.connectionSnapDebugVisible)
+    expect(DEFAULT_DEBUG_VISUAL.slotDebug).toBe(DEFAULT_THEME_DEBUG.slotDebug)
   })
 })
 

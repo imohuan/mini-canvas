@@ -197,7 +197,15 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
   // dev 开关落到 ctx.isDev（决策 9 的 needs 缺项裁决要用；缺省 false = 生产语义）
   const ctx = opts.ctx ?? new Context({ dev: opts.dev ?? false })
   const ownsCtx = !opts.ctx
+  /**
+   * 本次装配创建的会话资源清理表（逆序执行）。
+   * 共享根 Context 时任一步 await 拒绝都要把注入的服务/槽/订阅收干净，
+   * 否则残留的 view 会被下一次 mount 当已有服务复用（stale view）。
+   */
+  const rollbackTasks: Array<() => void> = []
+  if (ownsCtx) rollbackTasks.push(() => ctx.stop())
 
+  try {
   // —— 应用底座：save / resources / 注册表容器 / 命令表 / 配置桥。
   // 根级 Provider 时由调用方传入已启动的 appBase；独立宿主则在这里就地建一份并启动。
   const ownAppBase = opts.appBase
@@ -225,7 +233,16 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
   })
   // 根级 Context 已经 started：会话必须先热装，后面 inject view/canvas 与 slot 注册才有效。
   // 独立宿主仍走文件末尾的 plugin() + start()。
-  if (opts.ctx) ctx.installPlugin(base.plugin)
+  if (opts.ctx) {
+    ctx.installPlugin(base.plugin)
+    rollbackTasks.push(() => {
+      try {
+        ctx.uninstallPlugin(CANVAS_DATA_PLUGIN_NAME)
+      } catch {
+        /* 已卸载则忽略 */
+      }
+    })
+  }
   const { save, doc, nodeStore, edgeStore, resources, nodeRegistry, themeRegistry, selection, history, graph, command, nodeFactory } =
     base.services
 
@@ -240,6 +257,7 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
   const view = new ViewService({ nodeStore, layout: nodeLayout, viewport })
   // 根级 Context 里可能已经有上一次会话残留：卸载时统一清掉，这里只在缺的时候注入。
   const revokeView = ctx.hasService('view') ? undefined : ctx.inject('view', view)
+  if (revokeView) rollbackTasks.push(revokeView)
 
   /*
    * 画布启动时序（服务名 canvasBoot）：插件在这里登记「换数据源」与「异步初始化」两件事，
@@ -247,6 +265,7 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
    */
   const canvasBoot = createCanvasBoot()
   const revokeCanvasBoot = ctx.hasService('canvasBoot') ? undefined : ctx.inject('canvasBoot', canvasBoot)
+  if (revokeCanvasBoot) rollbackTasks.push(revokeCanvasBoot)
 
   // 工具注册表（外部能力调用：文生图/图生图/文生文…）由内核 Context 构造时内置上架为 'tools'，
   // 基础插件不重复注入（同一实例由插件的 ctx.tools 与节点的 ctx.get('tools') 共享）。
@@ -269,11 +288,22 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
   // 提示跟随鼠标、可撤回、多持有者不互盖。
   const canvas = new CanvasService(ctx)
   const revokeCanvas = ctx.hasService('canvas') ? undefined : ctx.inject('canvas', canvas)
+  if (revokeCanvas) rollbackTasks.push(revokeCanvas)
   // 节点上下状态栏的会话与模式注册：属于渲染层基础设施，**不能**住在主题插件里
   // （否则卸载主题就丢模式，这是 Spec D4 要修的真实缺陷）。业务插件启动前注入。
   const nodeToolbar = new NodeToolbarService()
   nodeToolbar.docPeek = doc
   const revokeNodeToolbar = ctx.hasService('nodeToolbar') ? undefined : ctx.inject('nodeToolbar', nodeToolbar)
+  if (revokeNodeToolbar) rollbackTasks.push(revokeNodeToolbar)
+
+  // overlay 槽的提示层随会话注册；离开画布时一并摘掉，避免共享根 ctx 上残留。
+  const tipSlotId = ctx.slots.register('overlay', {
+      id: 'canvas-render/tip-layer',
+      order: 95,
+      component: TipLayer,
+      meta: { title: '鼠标提示' },
+    })
+  if (tipSlotId) rollbackTasks.push(() => { ctx.slots.remove('overlay', tipSlotId) })
 
   // 会话级服务的撤销函数（共享根 Context 时由 host.stop 调用；独立宿主由 ctx.stop 统一回收）。
   const disposeSessionServices = (): void => {
@@ -282,18 +312,13 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
     revokeCanvasBoot?.()
     revokeCanvas?.()
     revokeNodeToolbar?.()
+    if (tipSlotId) ctx.slots.remove('overlay', tipSlotId)
     // doc / selection 随 canvas-data 的 fiber 回收；共享根 Context 时再显式摘一次，
     // 保证离开画布后 ctx.tryGet('doc') 一定是 undefined。
     base.services.revokeDoc?.()
     base.services.revokeNodeGeometry?.()
     base.services.revokeSelection?.()
   }
-  ctx.slots.register('overlay', {
-      id: 'canvas-render/tip-layer',
-      order: 95,
-      component: TipLayer,
-      meta: { title: '鼠标提示' },
-    })
 
   // —— 冷启动插件：manifest 模式走 applyManifest(disabled/config覆盖/同id换版本)；缺省 coldPlugins(顺序装载) ——
   if (opts.manifest) {
@@ -355,9 +380,11 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
   // 色板落值：把"用户改过的那些格"写进 <html> 内联 CSS 变量（没改过的不写，CSS 侧默认值生效）。
   // 这步必须在 restore() 之后 —— 否则用户上次存的配色要等下一次改动才可见。
   const disposeThemePalette = installThemePalette(interactionSettings)
+  rollbackTasks.push(disposeThemePalette)
   // 主题模式落值：把持久化的亮/暗写进 <html class="dark">。这步也必须在 restore() 之后 ——
   // 否则用户上次存的模式要等下一次改动才生效（刷新后主题回退的成因）。
   const disposeThemeMode = installThemeMode(interactionSettings)
+  rollbackTasks.push(disposeThemeMode)
 
   // 恢复上次画布；从未保存过才跑 seedDefault（若有）。已保存的空图([])也必须原样恢复，
   // 否则用户删光节点后刷新会重新长出默认 seed。
@@ -374,7 +401,10 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
   for (const hook of opts.sessionHooks ?? []) {
     try {
       const dispose = hook.onCanvasReady(ctx)
-      if (typeof dispose === 'function') sessionDisposers.push(dispose)
+      if (typeof dispose === 'function') {
+        sessionDisposers.push(dispose)
+        rollbackTasks.push(dispose)
+      }
     } catch (err) {
       console.warn('[canvas-data] onCanvasReady 失败：' + hook.name, err)
     }
@@ -509,4 +539,16 @@ export async function createPlumeHost(opts: PlumeOptions = {}): Promise<{
   }
 
   return { host, api, manager, exposeToWindow, sessionDisposers }
+  } catch (err) {
+    // 中途失败（如 save.get 拒绝）：把本次挂到共享根 Context 上的服务、槽、订阅与钩子全部收回，
+    // 下一次 mount 才能拿到干净的 ctx（不会复用上一次残留的 view）。
+    for (const task of rollbackTasks.reverse()) {
+      try {
+        task()
+      } catch {
+        /* 单项回滚失败不掩盖原始错误 */
+      }
+    }
+    throw err
+  }
 }

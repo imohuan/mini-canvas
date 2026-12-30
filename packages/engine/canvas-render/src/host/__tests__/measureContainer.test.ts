@@ -13,6 +13,7 @@
  * 本测试把「容器解析」这个接缝钉死：容器必须非空、且能覆盖到 .vue-flow__node。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { NodeLayoutService } from '../../layout/nodeLayout'
 import { NodeStore } from '@plume-canvas/canvas-data'
 import { useNodeMeasure, resolveMeasureContainer } from '../useNodeMeasure'
@@ -110,5 +111,17 @@ describe('量测容器解析（Vue Flow 1.48 无 .vue-flow__renderer）', () => 
     expect(() => m.start()).not.toThrow()
     expect(FakeRO.instances[0]?.observed.length ?? 0).toBe(0)
     m.stop()
+  })
+})
+
+describe('CanvasSurface 不启动无消费方的节点量测', () => {
+  it('不再调用 useNodeMeasure()/measure.start()，仍用 resolveMeasureContainer 解析 rendererEl', () => {
+    const src = readFileSync(new URL('../CanvasSurface.vue', import.meta.url), 'utf-8')
+    // NodeLayoutService.measured 无任何读口（nodeSize 读 store.effectiveSize），
+    // 停止观察避免白付 ResizeObserver/MutationObserver + 逐节点强制回流。
+    expect(src).not.toMatch(/\buseNodeMeasure\s*\(/)
+    expect(src).not.toContain('measure.start()')
+    expect(src).not.toContain('measure.stop()')
+    expect(src).toContain('resolveMeasureContainer(flowRoot)')
   })
 })

@@ -84,6 +84,47 @@ describe('usePaneSizeObserver —— pane 尺寸跟随容器变化', () => {
     expect(seen).toEqual([800, 1024])
   })
 
+  it('换 pane 元素但尺寸相同、位置不同：必须重新上报（不能被旧宽高去重吞掉）', () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const rects: Array<{ x: number; y: number; width: number; height: number }> = []
+    const o = usePaneSizeObserver((r) => {
+      if (r) rects.push({ x: r.x, y: r.y, width: r.width, height: r.height })
+    })
+    const paneAt = (x: number, y: number, width = 800, height = 600) =>
+      ({
+        getBoundingClientRect: () =>
+          ({ x, y, left: x, top: y, width, height, right: x + width, bottom: y + height }) as DOMRect,
+      }) as unknown as HTMLElement
+
+    o.observe(paneAt(0, 0))
+    o.observe(paneAt(120, 40))
+
+    expect(rects).toEqual([
+      { x: 0, y: 0, width: 800, height: 600 },
+      { x: 120, y: 40, width: 800, height: 600 },
+    ])
+  })
+
+  it('同一 pane 位置变化后 refresh 也重新上报', () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const rects: Array<{ x: number; y: number }> = []
+    const o = usePaneSizeObserver((r) => {
+      if (r) rects.push({ x: r.x, y: r.y })
+    })
+    let x = 0
+    const pane = {
+      getBoundingClientRect: () =>
+        ({ x, y: 0, left: x, top: 0, width: 800, height: 600, right: x + 800, bottom: 600 }) as DOMRect,
+    } as unknown as HTMLElement
+    o.observe(pane)
+    x = 60
+    o.refresh()
+    expect(rects).toEqual([
+      { x: 0, y: 0 },
+      { x: 60, y: 0 },
+    ])
+  })
+
   it('没有 ResizeObserver 时退回 window resize 监听（老浏览器兜底）', () => {
     vi.stubGlobal('ResizeObserver', undefined)
     const handlers = new Map<string, Set<() => void>>()

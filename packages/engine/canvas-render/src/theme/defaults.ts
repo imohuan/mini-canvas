@@ -54,10 +54,17 @@ export const DEFAULT_THEME_HANDLE = {
   portZoneArcRatio: 0.8,
 } as const
 
-/** 调试可视化开关默认值（与 host 的 DEFAULT_DEBUG_VISUAL 同义；额外含 slot / uiKit 两项） */
+/**
+ * 调试可视化开关默认值（单一事实源）。
+ *
+ * 宿主回落 `DEFAULT_DEBUG_VISUAL`（canvasHostCore）直接引用这里的两个开关值，
+ * 主题插件 config schema / 成品应用初始态也从这里读 —— 不再各写一份造成漂移。
+ * 默认开：端口调试 + 吸附调试都开（用户 2026-09-06 要求，方便设计/排错直观看到端口几何 + 吸附范围）。
+ * slot / uiKit 是通用组件侧开关（默认关）。
+ */
 export const DEFAULT_THEME_DEBUG = {
-  handleDebug: false,
-  connectionSnapDebugVisible: false,
+  handleDebug: true,
+  connectionSnapDebugVisible: true,
   slotDebug: false,
   uiKitDebug: false,
 } as const

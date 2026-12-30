@@ -405,6 +405,28 @@ export function useCanvasConnections(opts: {
     opts.log.log('connectEnd 清空反馈')
   }
 
+  /**
+   * 组件卸载清理：拖线期间挂在 document 上的 mousemove/mouseup 与未触发的 rAF
+   * 不会经过 onConnectEnd（卸载不会替我们发 connect-end），必须在 cleanup 里摘掉。
+   */
+  function dispose(): void {
+    if (dragListenersBound) {
+      document.removeEventListener('mousemove', onDragMouseMove, true)
+      document.removeEventListener('mouseup', onDragMouseUp, true)
+      dragListenersBound = false
+    }
+    if (dragRafId) {
+      cancelAnimationFrame(dragRafId)
+      dragRafId = 0
+    }
+    pendingClient = null
+    dragSourceId = ''
+    dragSourceHandle = 'source'
+    dragStartClient = null
+    dragFlowPoint.value = null
+    endConnection(connectionState)
+  }
+
   function onConnect(conn: Connection): void {
     opts.log.log(`connect 事件 ${conn.source}→${conn.target}`, conn)
     connectedThisGesture = true
@@ -459,5 +481,6 @@ export function useCanvasConnections(opts: {
     onConnectStart,
     onConnectEnd,
     onConnect,
+    dispose,
   }
 }

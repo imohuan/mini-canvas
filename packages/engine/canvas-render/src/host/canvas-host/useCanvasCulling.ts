@@ -80,6 +80,7 @@ export function useCanvasCulling(opts: {
     linkedIds = next
   }
   let cullRaf = 0
+  let disposed = false
   function cullConfigFromSettings(): VisibleCullConfig {
     return {
       enabled: interactionSettings.visibleCullEnabled !== false,
@@ -260,9 +261,10 @@ export function useCanvasCulling(opts: {
   }
   /** 视口帧回调（CanvasSurface 每次可视矩形变化都会调；rAF 节流防同一帧多次重灌） */
   function onVisibleRectFrame(): void {
-    if (cullRaf) return
+    if (disposed || cullRaf) return
     cullRaf = requestAnimationFrame(() => {
       cullRaf = 0
+      if (disposed) return
       // 性能关键（LoAF trace 实测 27-134ms/帧）：视口每帧都变，但**可见集合**只在跨越
       // 缓冲边界时才变。先重算集合，与旧集合 diff——相同就跳过重灌（syncNodesFromStore
       // 是 160 节点 DTO 全量重建，每帧都做的话剔除本身反成瓶颈）。
@@ -274,6 +276,14 @@ export function useCanvasCulling(opts: {
       if (!same) opts.syncNodesFromStore()
     })
   }
+  /** 组件卸载：取消未触发的视口帧 rAF，避免卸载后还去重算剔除/重灌渲染态 */
+  function dispose(): void {
+    disposed = true
+    if (cullRaf) {
+      cancelAnimationFrame(cullRaf)
+      cullRaf = 0
+    }
+  }
   return {
     cullIds,
     linkedIds: () => linkedIds,
@@ -284,5 +294,6 @@ export function useCanvasCulling(opts: {
     primeDragProtection,
     refreshCull,
     onVisibleRectFrame,
+    dispose,
   }
 }

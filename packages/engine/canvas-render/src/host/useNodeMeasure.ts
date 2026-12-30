@@ -7,6 +7,10 @@
  *
  * 使用：在 CanvasSurface onMounted 后 start()，onBeforeUnmount stop()。
  *
+ * 当前状态（2026-12-30）：尺寸唯一来源是 node.size，NodeLayoutService.measured 无消费方，
+ * CanvasSurface 已停止启动本量测（避免无用的观察器与强制回流成本）；本模块与 API 保留供将来
+ * 真要做一致性诊断时再接回。
+ *
  * 注意：实测宽高取节点卡片内容尺寸（不含 VueFlow 包裹），VueFlow 的 .vue-flow__node 直接包自定义
  * 节点组件，offsetWidth/offsetHeight 即卡片渲染尺寸。
  */

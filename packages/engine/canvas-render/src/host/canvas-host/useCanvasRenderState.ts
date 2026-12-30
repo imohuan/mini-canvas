@@ -37,9 +37,20 @@ export function useCanvasRenderState(opts: {
    * 其余按每帧 30 个渐进追加（rAF 链）。已有节点的更新（props 变化）不受影响。
    */
   let mountRaf = 0
-  let publishedExtra = new Set<string>()
   let stagedTarget: ReturnType<typeof nodesFromStore> = []
+  /** 分批挂载期间「已放行挂载」的节点 id（首批 + 既有节点 + 后续每帧追加） */
+  let stagedPublished = new Set<string>()
+  let disposed = false
+  function clearStagedState(): void {
+    if (mountRaf) {
+      cancelAnimationFrame(mountRaf)
+      mountRaf = 0
+    }
+    stagedTarget = []
+    stagedPublished = new Set<string>()
+  }
   function syncNodesFromStore(): void {
+    if (disposed) return
     const h = hostRef.value
     if (!h) return
     const target = overlayDraggingPositions(
@@ -50,21 +61,24 @@ export function useCanvasRenderState(opts: {
      * 分批进行中：已有节点必须**立即**吃到新数据（远端改内容、进度帧、拖动位置），
      * 只有尚未挂载的新节点继续排队。以前这里直接 return，分批窗口内所有更新都只写进
      * stagedTarget，画面要等下一批 rAF 才变 —— 用户看到「数据改了但 UI 没动」。
+     * 同时必须同步更新 stagedTarget / 已发布集合：否则下一帧 rAF 会用旧目标覆盖刚写入的
+     * 更新，还会把已经删除的节点重新挂回来。
      */
     if (mountRaf) {
-      const publishedIds = new Set(nodes.value.map((n) => n.id))
-      const stagedById = new Map(target.map((n) => [n.id, n]))
-      nodes.value = nodes.value.map((n) => stagedById.get(n.id) ?? n)
-      // 新节点仍然只加已经发布过的（publishedExtra / 首批），不会因此把整批一次性挂上。
-      for (const n of target) {
-        if (!publishedIds.has(n.id) && publishedExtra.has(n.id)) nodes.value.push(n)
+      stagedTarget = target
+      const targetIds = new Set(target.map((n) => n.id))
+      for (const id of [...stagedPublished]) {
+        if (!targetIds.has(id)) stagedPublished.delete(id)
       }
+      // 新节点仍然只加已经放行过的（首批 / 既有 / 已追加），不会因此把整批一次性挂上。
+      nodes.value = target.filter((n) => stagedPublished.has(n.id))
       return
     }
     const existingIds = new Set(nodes.value.map((n) => n.id))
     const addedCount = target.filter((n) => !existingIds.has(n.id)).length
     if (addedCount <= 40) {
-      publishedExtra = new Set<string>()
+      stagedTarget = []
+      stagedPublished = new Set<string>()
       nodes.value = target
       return
     }
@@ -74,21 +88,25 @@ export function useCanvasRenderState(opts: {
       target.filter((n) => !existingIds.has(n.id) && visible(n.id)).slice(0, 40).map((n) => n.id),
     )
     stagedTarget = target
-    publishedExtra = new Set<string>()
-    const pendingIds: string[] = []
-    for (const n of target) {
-      if (!existingIds.has(n.id) && !firstIds.has(n.id)) pendingIds.push(n.id)
-    }
-    nodes.value = target.filter((n) => existingIds.has(n.id) || firstIds.has(n.id))
-    let idx = 0
+    stagedPublished = new Set<string>(existingIds)
+    for (const id of firstIds) stagedPublished.add(id)
+    nodes.value = target.filter((n) => stagedPublished.has(n.id))
     const step = (): void => {
-      for (const id of pendingIds.slice(idx, idx + 30)) publishedExtra.add(id)
-      idx += 30
-      nodes.value = stagedTarget.filter((n) => existingIds.has(n.id) || firstIds.has(n.id) || publishedExtra.has(n.id))
-      if (idx < pendingIds.length) {
+      mountRaf = 0
+      if (disposed) return
+      let added = 0
+      for (const n of stagedTarget) {
+        if (added >= 30) break
+        if (stagedPublished.has(n.id)) continue
+        stagedPublished.add(n.id)
+        added += 1
+      }
+      nodes.value = stagedTarget.filter((n) => stagedPublished.has(n.id))
+      if (stagedTarget.some((n) => !stagedPublished.has(n.id))) {
         mountRaf = requestAnimationFrame(step)
       } else {
-        mountRaf = 0
+        stagedTarget = []
+        stagedPublished = new Set<string>()
       }
     }
     mountRaf = requestAnimationFrame(step)
@@ -143,7 +161,8 @@ export function useCanvasRenderState(opts: {
   }
 
   function dispose(): void {
-    if (mountRaf) { cancelAnimationFrame(mountRaf); mountRaf = 0 }
+    disposed = true
+    clearStagedState()
   }
 
   return { nodes, edges, canUndo, canRedo, syncNodesFromStore, syncFromStore, dispose }

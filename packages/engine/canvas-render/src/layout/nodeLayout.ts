@@ -2,8 +2,8 @@
  * NodeLayoutService —— 节点布局只读服务（渲染层提供、插件/工具消费）。
  *
  * 尺寸唯一来源：`node.size`（用户 2026-11-14 拍板，不再有 data.cardWidth 镜像）。
- * 渲染层用 ResizeObserver 量测真实 DOM 尺寸，仅用于**一致性诊断**（DOM 与 size 不一致时告警），
- * 不再用实测值覆盖读口 —— 否则“卡片 400、布局 390”这类偏差会再次出现。
+ * 实测写口与内存表保留（接口/测试兼容，供将来一致性诊断使用），但 NodeLayoutService.measured 目前
+ * 不参与读口，CanvasSurface 也不再启动 useNodeMeasure（避免无消费方的观察器与强制回流成本）。
  *
  * 矩形坐标一律 flow 绝对坐标：子节点 position 相对父，逐级累加父链得绝对坐标。
  *

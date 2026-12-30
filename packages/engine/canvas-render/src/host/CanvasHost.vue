@@ -242,6 +242,8 @@ useCanvasLifecycle({
     disposeNodeDrag: nodeDrag.dispose,
     disposeRenderState,
     disposeViewport: viewport.dispose,
+    disposeCulling: culling.dispose,
+    disposeConnections: connections.dispose,
   },
 })
 

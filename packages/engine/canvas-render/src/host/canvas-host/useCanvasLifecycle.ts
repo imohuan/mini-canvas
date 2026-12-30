@@ -43,6 +43,8 @@ export function useCanvasLifecycle(opts: {
     disposeNodeDrag: () => void
     disposeRenderState: () => void
     disposeViewport: () => void
+    disposeCulling: () => void
+    disposeConnections: () => void
   }
 }) {
   const {
@@ -209,6 +211,8 @@ export function useCanvasLifecycle(opts: {
     opts.cleanup.clearDragProtection()
     opts.cleanup.disposeNodeDrag()
     opts.cleanup.disposeRenderState()
+    opts.cleanup.disposeCulling()
+    opts.cleanup.disposeConnections()
     unsubStore?.()
     unsubEdge?.()
     unsubSel?.()

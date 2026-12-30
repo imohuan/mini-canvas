@@ -42,6 +42,36 @@ describe('canvasBoot · 阶段一：读画布前准备数据源', () => {
     await boot.runBeforeRestore()
     expect(count).toBe(1)
   })
+
+  it('beforeRestore 返回的 Promise 在动作完成（或失败）后 resolve，不 reject', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const boot = createCanvasBoot()
+    let done = false
+    const pending = boot.beforeRestore(async () => {
+      await new Promise((r) => setTimeout(r, 5))
+      done = true
+      throw new Error('换后端失败')
+    }, 'cloud:adapters')
+    let resolved = false
+    void pending.then(() => { resolved = true })
+    await Promise.resolve()
+    // 只登记未执行：runBeforeRestore 之前既没跑也没 resolve
+    expect(done).toBe(false)
+    expect(resolved).toBe(false)
+    await boot.runBeforeRestore()
+    await expect(pending).resolves.toBeUndefined()
+    expect(done).toBe(true)
+    expect(resolved).toBe(true)
+    warn.mockRestore()
+  })
+
+  it('阶段已过再登记 beforeRestore：不再执行，返回已完成的 Promise', async () => {
+    const boot = createCanvasBoot()
+    await boot.runBeforeRestore()
+    let ran = 0
+    await expect(boot.beforeRestore(() => { ran += 1 })).resolves.toBeUndefined()
+    expect(ran).toBe(0)
+  })
 })
 
 describe('canvasBoot · 阶段二：算构图前等异步初始化', () => {

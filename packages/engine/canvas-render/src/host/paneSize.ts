@@ -9,8 +9,9 @@
  * 本模块只做一件事：盯着 pane 元素，尺寸一变就回调最新矩形。
  * - 优先 ResizeObserver（量的是元素本身，窗口缩放 / 父容器变化都能感知）；
  * - 没有 ResizeObserver（老浏览器 / 测试环境）退回 window resize 监听；
- * - 宽高没变不重复回调（下游 watcher 会重算可视矩形 + 剔除集合，避免无意义刷新）；
- * - observe 换元素时先断开旧元素（插件装/卸会让 VueFlow 整树重挂，pane 是新 DOM）。
+ * - 宽高与位置都没变不重复回调（下游 watcher 会重算可视矩形 + 剔除集合，避免无意义刷新）；
+ * - observe 换元素时先断开旧元素并重置去重快照（插件装/卸会让 VueFlow 整树重挂，pane 是新 DOM；
+ *   新元素可能尺寸相同但位置变了，旧快照会把这次变化吞掉）。
  */
 
 export interface PaneSizeObserver {
@@ -34,24 +35,47 @@ export function usePaneSizeObserver(onChange: (rect: DOMRect | null) => void): P
   let pane: HTMLElement | null = null
   let ro: ResizeObserver | null = null
   let listeningWindow = false
-  /** 上次上报的宽高，用于去重（矩形位置变化不影响可视区计算，不必触发重算） */
+  /** 上次上报的矩形快照（宽高 + 位置），用于去重（位置变化也会影响下游屏幕坐标换算） */
   let lastW = -1
   let lastH = -1
+  let lastX: number | undefined
+  let lastY: number | undefined
+  let lastLeft: number | undefined
+  let lastTop: number | undefined
   let stopped = false
 
   const canObserve = typeof ResizeObserver !== 'undefined'
 
+  function resetDedupe(): void {
+    lastW = -1
+    lastH = -1
+    lastX = undefined
+    lastY = undefined
+    lastLeft = undefined
+    lastTop = undefined
+  }
+
   function emit(rect: DOMRect | null): void {
     if (stopped) return
     if (!rect) {
-      lastW = -1
-      lastH = -1
+      resetDedupe()
       onChange(null)
       return
     }
-    if (rect.width === lastW && rect.height === lastH) return
+    if (
+      rect.width === lastW &&
+      rect.height === lastH &&
+      rect.x === lastX &&
+      rect.y === lastY &&
+      rect.left === lastLeft &&
+      rect.top === lastTop
+    ) return
     lastW = rect.width
     lastH = rect.height
+    lastX = rect.x
+    lastY = rect.y
+    lastLeft = rect.left
+    lastTop = rect.top
     onChange(rect)
   }
 
@@ -89,6 +113,8 @@ export function usePaneSizeObserver(onChange: (rect: DOMRect | null) => void): P
         emit(null)
         return
       }
+      // 换元素后重置去重快照：新 pane 可能尺寸相同但位置不同，不能被旧快照吞掉
+      resetDedupe()
       // 先量一次，保证挂载/换元素当帧就有可用矩形
       refresh()
       if (canObserve) {

@@ -30,7 +30,7 @@ import type { CanvasInteractionSettings } from '../contracts/canvasInteractionSe
 // 槽宿主实现住在 vue-render；这里用同一个入口，画布与项目页共享一套行为。
 import SlotHost from '@plume-canvas/vue-render/SlotHost.vue'
 import ConnectionLineHost from './ConnectionLineHost.vue'
-import { useNodeMeasure, resolveMeasureContainer } from './useNodeMeasure'
+import { resolveMeasureContainer } from './useNodeMeasure'
 import { applyRapidModeStyle, clearRapidModeStyle } from './rapidModeStyle'
 import { usePaneSizeObserver } from './paneSize'
 import { applyNodeVisualSize, type NodeVisualSyncApi } from './nodeVisualSync'
@@ -319,13 +319,11 @@ const renderCtx: CanvasRenderContext = {
 }
 provide(RENDER_CONTEXT_KEY, renderCtx)
 
-// 节点实测尺寸注入 nodeLayout（ResizeObserver + MutationObserver）；start 在 onMounted 内（renderer DOM 就绪后）
-const measure = useNodeMeasure({
-  nodeLayout: host.view,
-  container: () => rendererEl.value,
-})
+// 节点实测尺寸注入（ResizeObserver + MutationObserver）当前**不启动**：
+// 尺寸唯一来源已是 node.size（nodeSize() 读 store.effectiveSize），NodeLayoutService.measured
+// 无任何消费方；继续观察会白付 ResizeObserver/MutationObserver 与逐节点强制回流（offsetWidth）成本。
+// useNodeMeasure 模块/API 保留供将来真要做一致性诊断时使用；resolveMeasureContainer 仍用于解析 rendererEl。
 onBeforeUnmount(() => {
-  measure.stop()
   paneSize.stop()
   // 平移「快速模式」的摘除定时器：组件没了还留着它，会让一个已卸载的 surface
   // 在 300ms 后再去摸一次 DOM（同一次卸载里 rootEl 已是 null，纯属多余回调）
@@ -402,8 +400,6 @@ onMounted(() => {
     paneEl: () => paneEl.value,
     queryNodeEl: (nodeId: string) => queryNodeElIn(rootEl.value, nodeId),
   }, paneRectRef.value)
-  // renderer DOM 就绪后启动节点尺寸观测（在 onMounted 内，容器已挂载）
-  measure.start()
   /**
    * VueFlow 1.48 的 `disableKeyboardA11y` prop 在这个版本里不生效（store 仍是默认 false）。
    * 结果是多选时 VueFlow 自己的选框抢走 keydown，把 Ctrl+方向键变成 1px 移动，
@@ -429,7 +425,6 @@ watch(
       paneEl: () => paneEl.value,
       queryNodeEl: (nodeId: string) => queryNodeElIn(rootEl.value, nodeId),
     }, paneRectRef.value)
-    measure.start()
   },
   { flush: 'post' },
 )
