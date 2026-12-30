@@ -15,9 +15,13 @@
     "src/**/__tests__/**",
     "src/**/*.test.ts",
     "src/previewKit.ts",
-    "src/theme/**",
     "src/previewTheme*.ts",
     "src/App.vue",
-    "src/main.ts"
+    "src/main.ts",
+    "src/theme/ComponentShowcase.vue",
+    "src/theme/FontSelect.vue",
+    "src/theme/ThemeConfigBar.vue",
+    "src/theme/useThemePreview.ts",
+    "src/theme/cards/**"
   ]
 }

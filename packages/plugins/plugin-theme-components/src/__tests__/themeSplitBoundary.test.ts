@@ -66,5 +66,21 @@ describe('主题拆包边界', () => {
       }
     }
   })
+
+  it('UMD 外置宿主共享运行时，且不再注入未编译的 Tailwind 源样式', () => {
+    const config = readFileSync(join(pkgDir, 'vite.config.ts'), 'utf8')
+    for (const dep of ['@plume-canvas/kernel', '@plume-canvas/plugin-sdk', '@plume-canvas/ui-kit']) {
+      expect(config, 'vite.config.ts 缺少 external: ' + dep).toContain(`'${dep}'`)
+    }
+    expect(config).toContain("'@plume-canvas/kernel': 'PlumeKernel'")
+    expect(config).toContain("'@plume-canvas/plugin-sdk': 'PlumeBase'")
+    expect(config).toContain("'@plume-canvas/ui-kit': 'PlumeUiKit'")
+
+    const index = readFileSync(join(pkgDir, 'src/index.ts'), 'utf8')
+    const styleImport = index
+      .split(/\r?\n/)
+      .some((line) => /^\s*import\b/.test(line) && line.includes('@plume-canvas/ui-kit/styles.css'))
+    expect(styleImport, 'host.css 必须由宿主 Tailwind 入口编译一次，插件不能原样注入').toBe(false)
+  })
 })
 

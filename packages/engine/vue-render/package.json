@@ -58,7 +58,66 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       },
-      "./*": "./dist/*"
+      "./context": {
+        "types": "./dist/context.d.ts",
+        "import": "./dist/context.js"
+      },
+      "./shell": {
+        "types": "./dist/shell.d.ts",
+        "import": "./dist/shell.js"
+      },
+      "./contracts/layers": {
+        "types": "./dist/contracts/layers.d.ts",
+        "import": "./dist/contracts/layers.js"
+      },
+      "./contracts/feedback": {
+        "types": "./dist/contracts/feedback.d.ts",
+        "import": "./dist/contracts/feedback.js"
+      },
+      "./contracts/uiCatalog": {
+        "types": "./dist/contracts/uiCatalog.d.ts",
+        "import": "./dist/contracts/uiCatalog.js"
+      },
+      "./components/slotComposer": {
+        "types": "./dist/components/slotComposer.d.ts",
+        "import": "./dist/components/slotComposer.js"
+      },
+      "./components/settingsSource": {
+        "types": "./dist/components/settingsSource.d.ts",
+        "import": "./dist/components/settingsSource.js"
+      },
+      "./components/settingsPanelTypes": {
+        "types": "./dist/components/settingsPanelTypes.d.ts",
+        "import": "./dist/components/settingsPanelTypes.js"
+      },
+      "./SlotHost.vue": {
+        "types": "./dist/SlotHost.vue.d.ts",
+        "import": "./dist/SlotHost.vue.js"
+      },
+      "./RenderProvider.vue": {
+        "types": "./dist/RenderProvider.vue.d.ts",
+        "import": "./dist/RenderProvider.vue.js"
+      },
+      "./components/SettingsHost.vue": {
+        "types": "./dist/components/SettingsHost.vue.d.ts",
+        "import": "./dist/components/SettingsHost.vue.js"
+      },
+      "./components/SettingsShell.vue": {
+        "types": "./dist/components/SettingsShell.vue.d.ts",
+        "import": "./dist/components/SettingsShell.vue.js"
+      },
+      "./components/SlotComposer.vue": {
+        "types": "./dist/components/SlotComposer.vue.d.ts",
+        "import": "./dist/components/SlotComposer.vue.js"
+      },
+      "./components/SlotAnchor.vue": {
+        "types": "./dist/components/SlotAnchor.vue.d.ts",
+        "import": "./dist/components/SlotAnchor.vue.js"
+      },
+      "./components/BootGlow.vue": {
+        "types": "./dist/components/BootGlow.vue.d.ts",
+        "import": "./dist/components/BootGlow.vue.js"
+      }
     }
   },
   "peerDependencies": {

@@ -59,5 +59,15 @@ describe('主题拆包边界（画布半边）', () => {
     expect(index).not.toContain('settingsPanel')
     expect(index).not.toContain('settingsField')
   })
+
+  it('UMD 外置宿主共享运行时（kernel / plugin-sdk / ui-kit），不内联第二份', () => {
+    const config = readFileSync(join(pkgDir, 'vite.config.ts'), 'utf8')
+    for (const dep of ['@plume-canvas/kernel', '@plume-canvas/plugin-sdk', '@plume-canvas/ui-kit']) {
+      expect(config, 'vite.config.ts 缺少 external: ' + dep).toContain(`'${dep}'`)
+    }
+    expect(config).toContain("'@plume-canvas/kernel': 'PlumeKernel'")
+    expect(config).toContain("'@plume-canvas/plugin-sdk': 'PlumeBase'")
+    expect(config).toContain("'@plume-canvas/ui-kit': 'PlumeUiKit'")
+  })
 })
 

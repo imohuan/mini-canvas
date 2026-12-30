@@ -11,7 +11,10 @@
  * 两个包互不 import；启动默认值住在引擎 @plume-canvas/canvas-render。
  */
 import type { InferConfig, PluginModule, PluginScope } from "@plume-canvas/plugin-sdk"
-import "@plume-canvas/ui-kit/styles.css"
+// 注意：这里不能 import "@plume-canvas/ui-kit/styles.css"。
+// 那份 host.css 是给宿主 Tailwind 入口（apps/web/src/app.css）@import 编译的源码
+// （@theme / @custom-variant / @source），宿主已经编译过一次；插件 UMD 没有 Tailwind 插件，
+// 原样打进产物只会注入一堆未编译指令、重复且无层的规则。
 // 主题变量：包加载即生效（:root 定义 --canvas-node-*），空状态等通用件也引这些变量。
 import "@plume-canvas/canvas-render/styles/node-theme.css"
 // 界面浮层层级：组件库只管组件本身，宿主/主题在这里统一决定 Dialog / 菜单 / 预览谁盖谁。

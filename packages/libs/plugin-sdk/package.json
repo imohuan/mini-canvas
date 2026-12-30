@@ -29,8 +29,7 @@
       ".": {
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
-      },
-      "./*": "./dist/*"
+      }
     }
   },
   "dependencies": {

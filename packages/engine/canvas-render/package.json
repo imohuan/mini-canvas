@@ -30,12 +30,16 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       },
-      "./*": "./dist/*"
+      "./styles/ui-theme.css": "./dist/styles/ui-theme.css",
+      "./styles/node-theme.css": "./dist/styles/node-theme.css",
+      "./styles/slot-debug.css": "./dist/styles/slot-debug.css",
+      "./canvas-render.css": "./dist/canvas-render.css"
     }
   },
   "sideEffects": [
     "*.css",
-    "./dist/*.css"
+    "./dist/*.css",
+    "./dist/styles/*.css"
   ],
   "peerDependencies": {
     "@vue-flow/core": "^1.48.2",

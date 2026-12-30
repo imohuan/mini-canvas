@@ -7,11 +7,10 @@
   "types": "./src/index.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/prosemirror-editor.es.js",
-      "require": "./dist/prosemirror-editor.umd.js"
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
     },
-    "./style.css": "./dist/editor.css"
+    "./style.css": "./src/style.css"
   },
   "publishConfig": {
     "main": "./dist/prosemirror-editor.es.js",
@@ -20,8 +19,7 @@
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",
-        "import": "./dist/prosemirror-editor.es.js",
-        "require": "./dist/prosemirror-editor.umd.js"
+        "import": "./dist/prosemirror-editor.es.js"
       },
       "./style.css": "./dist/editor.css"
     }
@@ -32,10 +30,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && pnpm run build:types",
-    "build:standalone": "vite build --mode webcomponent",
-    "build:vue-webcomponent": "vite build --mode webcomponent-vue",
+    "build:standalone": "vite build --mode webcomponent && node scripts/fix-dts-imports.mjs",
+    "build:vue-webcomponent": "vite build --mode webcomponent-vue && node scripts/fix-dts-imports.mjs",
     "build:all": "pnpm run build && pnpm run build:standalone && pnpm run build:vue-webcomponent",
-    "build:types": "vue-tsc --declaration --emitDeclarationOnly --outDir dist",
+    "build:types": "vue-tsc --declaration --emitDeclarationOnly --outDir dist && node scripts/fix-dts-imports.mjs",
+    "prepack": "pnpm build",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "vue-tsc --noEmit"

@@ -20,13 +20,25 @@ export default defineConfig({
       fileName: () => 'plugin-theme-canvas.js',
     },
     rollupOptions: {
-      external: ['vue', '@vue-flow/core', '@plume-canvas/canvas-data', '@plume-canvas/canvas-render'],
+      // 宿主共享运行时只此一份（apps/web/src/sharedGlobals.ts）；内联会造出第二份 kernel / ui-kit。
+      external: [
+        'vue',
+        '@vue-flow/core',
+        '@plume-canvas/canvas-data',
+        '@plume-canvas/canvas-render',
+        '@plume-canvas/kernel',
+        '@plume-canvas/plugin-sdk',
+        '@plume-canvas/ui-kit',
+      ],
       output: {
         globals: {
           vue: 'Vue',
           '@vue-flow/core': 'VueFlow',
           '@plume-canvas/canvas-data': 'PlumeCore',
           '@plume-canvas/canvas-render': 'PlumeRender',
+          '@plume-canvas/kernel': 'PlumeKernel',
+          '@plume-canvas/plugin-sdk': 'PlumeBase',
+          '@plume-canvas/ui-kit': 'PlumeUiKit',
         },
       },
     },

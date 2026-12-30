@@ -21,12 +21,29 @@ export default defineConfig({
       fileName: () => 'plugin-theme-components.js',
     },
     rollupOptions: {
-      external: ['vue', '@plume-canvas/canvas-data', '@plume-canvas/canvas-render'],
+      // 宿主共享运行时只此一份（apps/web/src/sharedGlobals.ts 挂到 window，插件靠全局取件）。
+      // 内联 kernel / plugin-sdk / ui-kit 会各带一份 EventBus / componentConfig / reka-ui 上下文，
+      // 宿主注册的事件名与组件配置状态在插件里都读不到。
+      external: [
+        'vue',
+        '@plume-canvas/canvas-data',
+        '@plume-canvas/canvas-render',
+        '@plume-canvas/kernel',
+        '@plume-canvas/plugin-sdk',
+        '@plume-canvas/ui-kit',
+        '@plume-canvas/ui-kit/componentConfig',
+        '@plume-canvas/ui-kit/theme/fonts',
+      ],
       output: {
         globals: {
           vue: 'Vue',
           '@plume-canvas/canvas-data': 'PlumeCore',
           '@plume-canvas/canvas-render': 'PlumeRender',
+          '@plume-canvas/kernel': 'PlumeKernel',
+          '@plume-canvas/plugin-sdk': 'PlumeBase',
+          '@plume-canvas/ui-kit': 'PlumeUiKit',
+          '@plume-canvas/ui-kit/componentConfig': 'PlumeUiKit',
+          '@plume-canvas/ui-kit/theme/fonts': 'PlumeUiKit',
         },
       },
     },
