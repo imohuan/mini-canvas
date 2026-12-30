@@ -94,7 +94,7 @@ export interface CreateServiceOptions {
  * @param kind 'style' 风格库 / 'effect' 特效库 —— 只影响打哪个 API 前缀与默认目录
  */
 export function createLibraryService(kind: LibraryKind, opts: CreateServiceOptions = {}): LibraryService {
-  const base = resolveApiBase(opts.ctx)
+  const initialBase = resolveApiBase(opts.ctx)
   /** 每页条数（Config 可覆盖；只认正有限数） */
   let pageSize = typeof opts.pageSize === 'number' && opts.pageSize > 0 ? Math.floor(opts.pageSize) : PAGE_SIZE
   // ⚠️ state 必须**在这里**就包成 reactive，不能在装配处 reactive(service)。
@@ -103,7 +103,7 @@ export function createLibraryService(kind: LibraryKind, opts: CreateServiceOptio
   // 在这里建代理，闭包内外的读写都走同一份代理，改一个字段就触发渲染。
   const state: LibraryState = reactive({
     kind,
-    base,
+    base: initialBase,
     open: false,
     ready: false,
     loading: false,
@@ -119,8 +119,45 @@ export function createLibraryService(kind: LibraryKind, opts: CreateServiceOptio
     zoom: 3,
   })
 
+  /** 每次请求现解析后台根地址（cloudClientBaseUrl / cloud-client 状态变化后无需刷新页面） */
+  function currentBase(): string {
+    const next = resolveApiBase(opts.ctx)
+    if (state.base !== next) state.base = next
+    return next
+  }
+
+  interface PageQuery {
+    base: string
+    category: string
+    query: string
+    sort: StyleSort
+    pageSize: number
+  }
+
+  function captureQuery(): PageQuery {
+    return {
+      base: currentBase(),
+      category: state.category,
+      query: state.query,
+      sort: state.sort,
+      pageSize,
+    }
+  }
+
+  function fetchPage(q: PageQuery, offset: number) {
+    return fetchItems(q.base, kind, {
+      offset,
+      limit: q.pageSize,
+      ...(q.category ? { category: q.category } : {}),
+      ...(q.query ? { q: q.query } : {}),
+      sort: q.sort,
+    })
+  }
+
   /** 并发闸门：同一时刻只允许一次"拉一页"（滚到底会连发多次） */
   let inflight: Promise<void> | null = null
+  /** 请求代次：筛选/重试发起的新请求会让旧请求的结果失效（防止旧响应覆盖新筛选结果） */
+  let generation = 0
   /** 首次打开才加载（避免插件一装载就去请求后台，浪费） */
   let firstLoaded = false
 
@@ -139,54 +176,62 @@ export function createLibraryService(kind: LibraryKind, opts: CreateServiceOptio
     else open()
   }
 
-  async function loadPage(offset: number): Promise<void> {
-    const page = await fetchItems(base, kind, {
-      offset,
-      limit: pageSize,
-      ...(state.category ? { category: state.category } : {}),
-      ...(state.query ? { q: state.query } : {}),
-      sort: state.sort,
-    })
-    state.total = page.total
-    state.hasMore = page.hasMore
-    state.items = offset === 0 ? page.items : [...state.items, ...page.items]
-  }
-
   async function refresh(): Promise<void> {
-    if (inflight) return inflight
+    const gen = ++generation
     state.loading = true
+    state.loadingMore = false
     state.error = ''
-    inflight = (async () => {
+    const q = captureQuery()
+    const run = (async () => {
       try {
-        const [meta] = await Promise.all([fetchMeta(base, kind), loadPage(0)])
+        const [meta, page] = await Promise.all([fetchMeta(q.base, kind), fetchPage(q, 0)])
+        if (gen !== generation) return
         state.meta = meta
+        state.total = page.total
+        state.hasMore = page.hasMore
+        state.items = page.items
         state.ready = true
       } catch (err) {
+        if (gen !== generation) return
         state.error = err instanceof Error ? err.message : String(err)
         state.ready = false
       } finally {
-        state.loading = false
-        inflight = null
+        if (gen === generation) {
+          state.loading = false
+          inflight = null
+        }
       }
     })()
-    return inflight
+    inflight = run
+    return run
   }
 
   async function loadMore(): Promise<void> {
     if (inflight || state.loading || state.loadingMore || !state.hasMore || !state.ready) return
+    const gen = generation
+    const q = captureQuery()
+    const offset = state.items.length
     state.loadingMore = true
-    inflight = (async () => {
+    const run = (async () => {
       try {
-        await loadPage(state.items.length)
+        const page = await fetchPage(q, offset)
+        if (gen !== generation) return
+        state.total = page.total
+        state.hasMore = page.hasMore
+        state.items = [...state.items, ...page.items]
       } catch (err) {
+        if (gen !== generation) return
         // 追加失败不把已有列表清空 —— 只提示，让用户能重试
         state.error = err instanceof Error ? err.message : String(err)
       } finally {
-        state.loadingMore = false
-        inflight = null
+        if (gen === generation) {
+          state.loadingMore = false
+          inflight = null
+        }
       }
     })()
-    return inflight
+    inflight = run
+    return run
   }
 
   async function setCategory(category: string): Promise<void> {
@@ -204,19 +249,19 @@ export function createLibraryService(kind: LibraryKind, opts: CreateServiceOptio
 
   async function loadRoot(): Promise<void> {
     try {
-      const s = await fetchSettings(base, kind)
+      const s = await fetchSettings(currentBase(), kind)
       if (state.meta) state.meta.root = s.root
     } catch {
       /* 读目录失败不致命：设置页自己会提示 */
     }
   }
   async function saveRoot(root: string): Promise<void> {
-    const r = await putRoot(base, kind, root)
+    const r = await putRoot(currentBase(), kind, root)
     if (state.meta) state.meta.root = r.root
     await refresh()
   }
   async function rescan(): Promise<void> {
-    await reload(base, kind)
+    await reload(currentBase(), kind)
     await refresh()
   }
 

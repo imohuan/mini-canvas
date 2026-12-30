@@ -35,4 +35,9 @@ describe('CustomEdge 流光逐帧循环', () => {
   it('卸载时一定取消循环', () => {
     expect(source).toMatch(/onUnmounted\(\(\) => \{[\s\S]*?cancelAnimationFrame\(_capRaf\)/)
   })
+
+  it('SSR / 无 DOM 安全：watch 不 immediate，rAF 启动前检查 window/requestAnimationFrame', () => {
+    expect(source).not.toMatch(/watch\(\[flowActive, edgeShowVisual\], syncFlowLoop, \{ immediate: true \}\)/)
+    expect(source).toContain("typeof window === 'undefined' || typeof requestAnimationFrame !== 'function'")
+  })
 })

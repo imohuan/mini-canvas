@@ -283,6 +283,36 @@ describe('group 插件集成（真实内核服务）', () => {
     expect(nb.position.y).toBe(400)
   })
 
+  it('recalculateBounds：嵌套子组写回相对父组的局部坐标（不是绝对坐标）', async () => {
+    const { ctx, nodeStore } = makeCtx()
+    const a = addNode(nodeStore, 'text', 100, 100, { w: 100, h: 80 })
+    const b = addNode(nodeStore, 'text', 300, 200, { w: 120, h: 60 })
+    await ctx.start()
+    const svc = ctx.get<GroupService>('group')
+    const outer = svc.createGroup([a, b])!
+    const c = addNode(nodeStore, 'text', 200, 160, { w: 100, h: 80 })
+    const d = addNode(nodeStore, 'text', 340, 240, { w: 100, h: 80 })
+    svc.applyDragMembership(c)
+    svc.applyDragMembership(d)
+    const inner = svc.createGroup([c, d])!
+    const outerAbs = svc.getGroupBounds(outer)!
+    // 把内层组的子节点往外挪，触发重新包围盒
+    nodeStore.updateNode(c, { position: { x: -100, y: -50 } })
+    const bounds = svc.recalculateBounds(inner)!
+    const innerNode = nodeStore.getNode(inner)!
+    // 绝对 bounds (70-30=40? 实际按 computeGroupBounds) → 相对父组的局部坐标
+    expect(innerNode.position).toEqual({
+      x: bounds.x - outerAbs.x,
+      y: bounds.y - outerAbs.y,
+    })
+    // 内层组绝对位置（父绝对 + 相对）应等于新 bounds 左上
+    const innerAbs = svc.getGroupBounds(inner)!
+    expect(innerAbs.x).toBeCloseTo(bounds.x)
+    expect(innerAbs.y).toBeCloseTo(bounds.y)
+    expect(innerAbs.w).toBe(bounds.w)
+    expect(innerAbs.h).toBe(bounds.h)
+  })
+
   it('reparentIfInside：顶层节点拖进组 → 加入', async () => {
     const { ctx, nodeStore } = makeCtx()
     const a = addNode(nodeStore, 'text', 100, 100, { w: 100, h: 80 })

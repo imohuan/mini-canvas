@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import type { NodeWrite } from '@plume-canvas/canvas-render'
 import type { ViewContract } from '@plume-canvas/canvas-data'
 import { isRectFullyVisible } from '../titleEdit'
@@ -17,18 +17,35 @@ const TITLE_FOCUS_PAD = 32
 /** 就地改名：F2 / 双击进入，提交时先退出编辑态再写回。 */
 export function useNodeTitleEdit(input: NodeTitleEditInput) {
   const isEditingTitle = ref(false)
+  let keydownBound = false
+
+  function bindTitleKeydown(): void {
+    if (keydownBound || typeof document === 'undefined') return
+    document.addEventListener('keydown', onTitleEditKeydown)
+    keydownBound = true
+  }
+
+  function unbindTitleKeydown(): void {
+    if (!keydownBound || typeof document === 'undefined') return
+    document.removeEventListener('keydown', onTitleEditKeydown)
+    keydownBound = false
+  }
 
   watch(
     () => input.selected(),
     (sel) => {
-      if (sel) document.addEventListener('keydown', onTitleEditKeydown)
+      if (sel) bindTitleKeydown()
       else {
-        document.removeEventListener('keydown', onTitleEditKeydown)
+        unbindTitleKeydown()
         if (isEditingTitle.value) cancelTitleEdit()
       }
     },
-    { immediate: true },
   )
+
+  // 首帧同步挪到 onMounted：SSR / 无 DOM 环境 setup 期间不触碰 document
+  onMounted(() => {
+    if (input.selected()) bindTitleKeydown()
+  })
 
   function onTitleEditKeydown(e: KeyboardEvent) {
     if (e.key !== 'F2' || isEditingTitle.value) return
@@ -79,7 +96,7 @@ export function useNodeTitleEdit(input: NodeTitleEditInput) {
   function cancelTitleEdit() {
     isEditingTitle.value = false
   }
-  onBeforeUnmount(() => document.removeEventListener('keydown', onTitleEditKeydown))
+  onBeforeUnmount(unbindTitleKeydown)
 
   return {
     isEditingTitle,

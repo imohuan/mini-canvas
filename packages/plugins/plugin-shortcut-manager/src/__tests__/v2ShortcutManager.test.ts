@@ -109,6 +109,24 @@ describe('createV2ShortcutManager 重映射', () => {
     // 未 remap 的命令不受影响
     expect(c.get('command:redo')?.keys).toEqual(['mod+shift+z'])
   })
+  it('单条重置默认：改键后按命令 id 取回原始默认候选并恢复', () => {
+    const c = makeCommands()
+    const mgr = createV2ShortcutManager(c)
+    mgr.remapCombo('command:undo', 'mod+z', 'mod+u')
+    expect(mgr.defaultResetCandidate('command:undo', 'mod+u')).toBe('mod+z')
+    expect(mgr.resetComboToDefault('command:undo', 'mod+u').ok).toBe(true)
+    expect(c.get('command:undo')?.keys).toEqual(['mod+z'])
+  })
+  it('多键命令重置默认：移除重映射键并恢复全部原始绑定', () => {
+    const c = makeCommands()
+    const mgr = createV2ShortcutManager(c)
+    mgr.remapCombo('command:delete', 'Delete', 'mod+del')
+    expect(c.get('command:delete')?.keys).toEqual(expect.arrayContaining(['mod+del', 'Backspace']))
+    expect(mgr.defaultResetCandidate('command:delete', 'mod+del')).toBe('Delete')
+    expect(mgr.resetComboToDefault('command:delete', 'mod+del').ok).toBe(true)
+    expect(c.get('command:delete')?.keys).toEqual(['Delete', 'Backspace'])
+    expect(c.get('command:delete')?.keys).not.toContain('mod+del')
+  })
   it('改键后默认键快照不被当前键位覆盖', () => {
     const c = makeCommands()
     const mgr = createV2ShortcutManager(c)

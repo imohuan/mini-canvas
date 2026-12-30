@@ -241,15 +241,17 @@ export function useGroupDrag(input: GroupDragDeps) {
     groupDragClickGuard.markGestureDone(true)
     swallowNextClick = true
 
+    const delta = { ...input.dragDelta.value }
     const entries = [...input.dragStartPositions.value].map(([id, start]) => {
       const write = input.livePositions.value.get(id) ?? { x: start.base.x, y: start.base.y }
       return { id, patch: { position: write } }
     })
     if (entries.length > 0) input.graph().updateNodes(entries)
     for (const [id, start] of input.dragStartPositions.value) {
+      // 与渲染层 NodeDragEnd 契约一致：position 是拖拽结束后的绝对坐标（start.abs 是起手坐标）。
       ;(input.ctx as unknown as { emit(name: string, payload: unknown): void }).emit(
         RenderEvents.NodeDragEnd,
-        { nodeId: id, position: start.abs },
+        { nodeId: id, position: { x: start.abs.x + delta.x, y: start.abs.y + delta.y } },
       )
     }
 

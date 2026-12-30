@@ -124,11 +124,6 @@ function onPointerMove(e: PointerEvent): void {
     const c = boxCfg.value
     // 颜色：自定义色优先（用户在主题配色格填了 hex），空 = 主题 token（--ui-select-box → --ui-accent 兜底）
     const color = c.color ?? 'var(--ui-select-box, var(--ui-accent, #0891b2))'
-    boxEl.style.cssText =
-      'position:fixed;' +
-      'border:' + c.lineWidth + 'px ' + c.lineStyle + ' ' + color + ';' +
-      'background:' + (c.fillOpacity > 0 ? 'color-mix(in srgb, ' + color + ' ' + c.fillOpacity * 100 + '%, transparent)' : 'transparent') + ';' +
-      'pointer-events:none;z-index:9999;border-radius:2px;'
     // 框选框的 z-index 走画布层叠带变量（--layer-gesture，唯一事实源见 canvas-render/contracts/layers.ts）。
     // 配色与线型仍按本插件的配置（见上）。
     boxEl.style.cssText =
@@ -156,9 +151,31 @@ function onPointerUp(): void {
   if (!isBoxSelecting) return
   const dragged = dragDistance > DRAG_THRESHOLD
   isBoxSelecting = false
+  dragDistance = 0
   clearBox()
   endSelecting(interaction)
   clickGuard.markGestureDone(dragged)
+}
+
+/** 手势被系统打断 / 窗口失焦 / 页面隐藏：结束框选并收掉视觉框，避免 isBoxSelecting 卡在 true */
+function cancelBoxSelection(): void {
+  if (!isBoxSelecting && !boxEl) return
+  isBoxSelecting = false
+  dragDistance = 0
+  clearBox()
+  endSelecting(interaction)
+}
+
+function onPointerCancel(): void {
+  cancelBoxSelection()
+}
+
+function onWindowBlur(): void {
+  cancelBoxSelection()
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') cancelBoxSelection()
 }
 
 /** 新的指针按下：作废上一次没被消费的待命标记（防误吞下一次真实点击） */
@@ -178,7 +195,7 @@ let paneEl: HTMLElement | null = null
 
 function attach(): void {
   const el = pane.value
-  if (!el || paneEl === el) return
+  if (!el || paneEl === el || typeof document === 'undefined') return
   paneEl = el
   paneEl.addEventListener('pointerdown', onPanePointerDown, { capture: true })
   paneEl.addEventListener('click', onPaneClickCapture, { capture: true })
@@ -186,6 +203,9 @@ function attach(): void {
   document.addEventListener('pointerdown', onDocumentPointerDown, { capture: true })
   document.addEventListener('pointermove', onPointerMove, { capture: true })
   document.addEventListener('pointerup', onPointerUp, { capture: true })
+  document.addEventListener('pointercancel', onPointerCancel, { capture: true })
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  if (typeof window !== 'undefined') window.addEventListener('blur', onWindowBlur)
 }
 
 function detach(): void {
@@ -194,10 +214,17 @@ function detach(): void {
     paneEl.removeEventListener('click', onPaneClickCapture, { capture: true })
     paneEl = null
   }
-  document.removeEventListener('pointerdown', onDocumentPointerDown, { capture: true })
-  document.removeEventListener('pointermove', onPointerMove, { capture: true })
-  document.removeEventListener('pointerup', onPointerUp, { capture: true })
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', onDocumentPointerDown, { capture: true })
+    document.removeEventListener('pointermove', onPointerMove, { capture: true })
+    document.removeEventListener('pointerup', onPointerUp, { capture: true })
+    document.removeEventListener('pointercancel', onPointerCancel, { capture: true })
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+  }
+  if (typeof window !== 'undefined') window.removeEventListener('blur', onWindowBlur)
   clickGuard.reset()
+  isBoxSelecting = false
+  dragDistance = 0
   endSelecting(interaction) // 拖动中途被卸载（热卸/重挂）：别把"框选中"这个位留在 true
   clearBox()
 }

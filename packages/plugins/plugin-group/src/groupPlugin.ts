@@ -396,10 +396,14 @@ export class GroupService extends Service implements GroupServiceAPI {
     const bounds = computeGroupBounds(childRects, { padding: this.currentPaddingOf() })
     if (!bounds) return null
 
+    // 嵌套组（父本身是组）：store 里的 position 是相对父组的局部坐标，不能把绝对 bounds 直接写进去
+    const parentAbs = group.parentId ? this.layout.absolutePosition(group.parentId) : null
+    const groupPos = parentAbs ? toRelativePosition(bounds.x, bounds.y, parentAbs) : { x: bounds.x, y: bounds.y }
+
     // 统一走 graph：组位置/尺寸与子节点相对坐标一次事务
     this.doc.transaction('group-recalc', (tx) => {
       tx.updateNode(groupId, {
-        position: { x: bounds.x, y: bounds.y },
+        position: groupPos,
         ...this.groupSizePatch(bounds.w, bounds.h),
       })
       const patches = childRects.map((r) => ({

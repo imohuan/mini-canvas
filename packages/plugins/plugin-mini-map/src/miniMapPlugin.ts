@@ -12,41 +12,35 @@
  * 依赖方向：只依赖内核服务（doc/view 宿主恒在注入）+ canvas-render 只读上下文；
  * 不反向依赖宿主 demo / 其它插件。数据/几何纯逻辑在 miniMapEngine.ts（零 Vue 可单测）。
  */
-import { computed } from 'vue'
 import type { Context, PluginModule } from '@plume-canvas/plugin-sdk'
 import MiniMapOverlay from './MiniMapOverlay.vue'
 import { Config, miniMapConfigFrom } from './miniMapConfig'
+import { setMiniMapVisible, toggleMiniMapVisible } from './miniMapState'
 
 export const name = 'mini-map'
 export const inject = ['doc', 'view'] as string[]
 
-/** 小地图显隐状态（模块级：命令与浮层共享同一份；不占服务名） */
-const visibility = { visible: true }
-
-/** 供同包组件读取的响应式显隐（不入 ctx 服务表） */
-export function useMiniMapVisible(): { readonly value: boolean } {
-  return computed(() => visibility.visible)
-}
+/** 供同包组件读取的响应式显隐（不入 ctx 服务表；与命令共享同一份状态） */
+export { useMiniMapVisible } from './miniMapState'
 
 /** mini-map 可配置项（v2 Config schema；默认值/分组对齐老版 panel 设置，登记 ⚙ 设置面板） */
 export { Config }
 export type { MiniMapConfig } from './miniMapConfig'
 
 export function apply(ctx: Context) {
-  // 1. 显隐的唯一事实来源 = 设置项 miniMapVisible（可持久化、面板可改）。
+  // 1. 显隐唯一事实源 = 模块级 miniMapVisible；设置项 miniMapVisible 是可选持久化层。
   const initial = miniMapConfigFrom(ctx)
-  visibility.visible = initial.miniMapVisible
+  setMiniMapVisible(initial.miniMapVisible)
 
-  // 1b. settings 面板「显示小地图」开关 ↔ 服务状态双向同步（老版 store.toRef 语义：
-  //     面板改 → 浮层即时变；命令 Ctrl/Cmd+M 改 → 面板开关跟着变）。
+  // 1b. settings 面板「显示小地图」开关 → 同一份显隐状态（面板改 → 浮层即时变）
   const settings = ctx.tryGet('settings')
   if (settings) {
     const off = settings.onChange((key, v) => {
-        if (key === 'miniMapVisible' && typeof v === 'boolean') visibility.visible = v
+      if (key === 'miniMapVisible' && typeof v === 'boolean') setMiniMapVisible(v)
     })
     ctx.effect(() => () => off.dispose())
   }
-  // 命令切换时把显隐写回 settings，保证面板开关状态一致（热卸后重装由 config 持久化恢复）
+  // 命令切换时把显隐写回 settings（没有 settings 服务时跳过，浮层仍跟着共享状态变）
   const syncVisibleToSettings = (v: boolean): void => {
     if (settings && settings.get('miniMapVisible') !== v) settings.set('miniMapVisible', v)
   }
@@ -68,8 +62,8 @@ export function apply(ctx: Context) {
     order: 80,
     icon: 'minimap',
     run: () => {
-      visibility.visible = !visibility.visible
-      syncVisibleToSettings(visibility.visible)
+      const next = toggleMiniMapVisible()
+      syncVisibleToSettings(next)
     },
   })
 }

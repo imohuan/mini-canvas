@@ -29,6 +29,7 @@ import type {
   FitToOptions,
 } from '@plume-canvas/canvas-data'
 import { layoutHierarchy } from './groupHierarchy'
+import { resolveGroupPadding } from './groupBounds'
 import type { LayoutNode, LayoutDirection, AutoLayoutConfig } from './types'
 
 /** 组节点类型名（与 plugin-group 约定一致） */
@@ -118,7 +119,7 @@ export const Config = {
   titleHeight: {
     type: 'number', default: 28, min: 0, max: 80, step: 1, label: '标题占位高度（px）', group: '布局/自动布局间距',
     description:
-      '【Ctrl/Cmd+L 自动布局】标题条在排布里占多高。默认 24（13px 字 + 间距）；打开上面的开关后才生效。' +
+      '【Ctrl/Cmd+L 自动布局】标题条在排布里占多高。默认 28（13px 字 + 间距）；打开上面的开关后才生效。' +
       '标题字号改过的话可以在这里对齐，排出来才和肉眼看到的一致。',
   },
   // —— 布局 / 自动布局聚焦（F 键聚焦选中节点时的取景）——
@@ -150,7 +151,7 @@ export const Config = {
   focusPadding: {
     type: 'number', default: 48, min: 0, max: 400, step: 4, label: '聚焦留白（像素）', group: '布局/自动布局聚焦',
     description:
-      '【F 聚焦选中节点】上下左右留多少像素（在避开的界面条之后再算）。留白越大，聚焦后节点越小、周围越空。小于等于 1 的值会按比例理解。',
+      '【F 聚焦选中节点】上下左右留多少像素（在避开的界面条之后再算）。留白越大，聚焦后节点越小、周围越空。0～1 之间按比例（占视口短边）理解，大于 1 按像素；0 不留白。',
   },
   focusIncludeNodeTopBar: {
     type: 'boolean', default: true, label: '聚焦含节点顶栏', group: '布局/自动布局聚焦',
@@ -228,20 +229,21 @@ export function apply(ctx: Context, rawConfig?: AutoLayoutConfigFromSchema) {
     })
   }
 
-  /** 读界面条模式（每次执行现读面板值；非法值回落 'none'） */
+  /** 读界面条模式（每次执行现读面板值；非法/缺失回落 Config 默认 'both'） */
   function readChromeMode(): NonNullable<FitToOptions['includeBars']> {
-    const v = settings?.get('focusIncludeBars')
+    const v = settings?.get('focusIncludeBars') ?? effectiveConfig.focusIncludeBars
     const ok = ['none', 'top', 'bottom', 'both'] as const
-    return (ok as readonly unknown[]).includes(v) ? (v as (typeof ok)[number]) : 'none'
+    return (ok as readonly unknown[]).includes(v) ? (v as (typeof ok)[number]) : 'both'
   }
 
   /**
-   * 读聚焦留白。设置里是一个数（像素），直接交给 fitTo 的 `padding`。
+   * 读聚焦留白。设置里是一个数（像素或 0~1 比例），直接交给 fitTo 的 `padding`：
+   * fitTo 的 resolvePadding 对 ≤1 的值按比例（占视口短边）解析，>1 按屏幕像素。
    * 非法值（负数/NaN/非数字）回落 0，等价于不留白。
    */
   function readPadding(): number {
-    const v = settings?.get('focusPadding')
-    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0
+    const v = settings?.get('focusPadding') ?? effectiveConfig.focusPadding
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0
   }
 
   function readBool(key: string, fallback: boolean): boolean {
@@ -348,7 +350,12 @@ export function apply(ctx: Context, rawConfig?: AutoLayoutConfigFromSchema) {
       })
     }
 
-    const result = layoutHierarchy(hierarchyNodes, edges, runConfig)
+    const result = layoutHierarchy(
+      hierarchyNodes,
+      edges,
+      runConfig,
+      resolveGroupPadding((key) => settings?.get(key)),
+    )
 
     // 组装写回 entries：
     //  - 组节点：frame（绝对 position + size；卡片宽高直接读 node.size）

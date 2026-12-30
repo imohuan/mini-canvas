@@ -65,6 +65,47 @@ export function useBatchConnect(input: BatchDeps) {
     })
   })
 
+  function removeBatchListeners(): void {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointermove', onBatchMove)
+      window.removeEventListener('pointerup', onBatchUp)
+      window.removeEventListener('pointercancel', onBatchCancel)
+      window.removeEventListener('blur', onBatchBlur)
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onBatchVisibility)
+    }
+  }
+
+  function resetBatchState(): void {
+    batchSide.value = null
+    batchCursor.value = null
+    batchDropId.value = null
+    batchSnapAnchor.value = null
+    const cs = input.connectionState
+    if (cs) {
+      cs.activeConnection.value = null
+      cs.hoverNode.value = null
+      cs.suppressHandles.value = false
+    }
+  }
+
+  /** 手势被系统打断 / 窗口失焦 / 页面隐藏 / 组件卸载：撤掉监听并清干净批量连线状态 */
+  function cancelBatchConnect(): void {
+    removeBatchListeners()
+    if (isBatchConnecting.value) resetBatchState()
+  }
+
+  function onBatchCancel(): void {
+    cancelBatchConnect()
+  }
+  function onBatchBlur(): void {
+    cancelBatchConnect()
+  }
+  function onBatchVisibility(): void {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') cancelBatchConnect()
+  }
+
   function onBatchConnectStart(event: MouseEvent, side: BatchSide): void {
     if (isBatchConnecting.value) return
     if (event.button !== 0) return
@@ -84,8 +125,15 @@ export function useBatchConnect(input: BatchDeps) {
       cs.hoverNode.value = null
       cs.suppressHandles.value = true
     }
-    window.addEventListener('pointermove', onBatchMove)
-    window.addEventListener('pointerup', onBatchUp)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', onBatchMove)
+      window.addEventListener('pointerup', onBatchUp)
+      window.addEventListener('pointercancel', onBatchCancel)
+      window.addEventListener('blur', onBatchBlur)
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onBatchVisibility)
+    }
   }
 
   function onBatchMove(e: PointerEvent): void {
@@ -174,20 +222,10 @@ export function useBatchConnect(input: BatchDeps) {
   function onBatchUp(e: PointerEvent): void {
     if (!isBatchConnecting.value) return
     const side = batchSide.value as BatchSide
-    window.removeEventListener('pointermove', onBatchMove)
-    window.removeEventListener('pointerup', onBatchUp)
+    removeBatchListeners()
     batchDropId.value = nodeIdAtClient(e.clientX, e.clientY)
     const plan = batchPlan.value
-    batchSide.value = null
-    batchCursor.value = null
-    batchDropId.value = null
-    const cs = input.connectionState
-    if (cs) {
-      cs.activeConnection.value = null
-      cs.hoverNode.value = null
-      cs.suppressHandles.value = false
-    }
-    batchSnapAnchor.value = null
+    resetBatchState()
     if (!plan || plan.build.length === 0) return
     const g = input.graph()
     g.transaction('batch-connect', (tx) => {
@@ -270,6 +308,7 @@ export function useBatchConnect(input: BatchDeps) {
     onBatchMove,
     refreshBatchFeedback,
     onBatchUp,
+    cancelBatchConnect,
     nodeIdAtClient,
     validateBatchEdge,
     guideLines,

@@ -189,20 +189,17 @@ function handleWindowBlur() {
 }
 
 /** 把"重置默认"设成候选（不立即写入），随"完成"一并提交。
- *  v2 无 per-combo 默认缓存 → 经适配器「把该命令该键位重置为默认」预演：先取当前默认键位串。
- *  适配器未缓存到默认时（命令从未 remap）→ 当前键即默认，no-op。 */
+ *  按 commandId 取该命令的原始默认键位（已 remap 后当前键与默认键不同，
+ *  不能再拿当前键去默认表里找——那样会永远匹配不到）。 */
 function resetToDefault() {
   clearModifierTimer()
   if (!manager) return
-  // 默认键位：优先取 remapEngine 里记录的原始 keys 中同 combo 的一项；否则命令 originalKeys 当前匹配项
-  // 默认键位：优先取管理器缓存的原始键（remap 之前的值）；没有缓存 = 当前键即默认。
-  const orig = manager.defaultKeysOf(props.item.commandId) ?? []
-  const target = orig.find((k) => k.toLowerCase().replace(/\s+/g, '') === props.item.keys.toLowerCase().replace(/\s+/g, ''))
+  const target = manager.defaultResetCandidate(props.item.commandId, props.item.keys)
   if (target !== undefined) {
     resetRecordingState()
     captureCandidate(target)
   } else {
-    // 无默认可回（原键即默认）：直接 no-op 收起
+    // 无默认键可回：直接 no-op 收起
     emit('close')
   }
 }

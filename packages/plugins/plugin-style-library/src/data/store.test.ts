@@ -114,4 +114,70 @@ describe('style-library 数据服务', () => {
     expect(svc.state.kind).toBe('style')
     expect(calls.some((c) => c.includes('/api/style-library/items'))).toBe(true)
   })
+
+  it('筛选变化时不复用旧 inflight，旧响应晚到也不覆盖新筛选结果', async () => {
+    let releaseOld!: () => void
+    const oldGate = new Promise<void>((resolve) => { releaseOld = resolve })
+    let oldReleased = false
+    const oldItems = [{ ...page(0, 1).items[0], id: 'old', name: 'old-item', category: 'c', tags: [] }]
+    const newItems = [{ ...page(0, 1).items[0], id: 'new', name: 'new-item', category: '摄影写真', tags: [] }]
+    vi.stubGlobal('fetch', (url: string) => {
+      calls.push(String(url))
+      const u = new URL(String(url), 'http://x')
+      if (u.pathname.endsWith('/meta')) {
+        return Promise.resolve({
+          ok: true,
+          text: () => Promise.resolve(JSON.stringify({
+            ok: true, root: 'X:/r', source: 'index', itemCount: 1, fileCount: 1,
+            categories: [], scannedAt: 'now',
+          })),
+        })
+      }
+      if (u.pathname.endsWith('/items')) {
+        const category = u.searchParams.get('category')
+        if (!oldReleased && !category) {
+          return oldGate.then(() => Promise.resolve({
+            ok: true,
+            text: () => Promise.resolve(JSON.stringify({ ok: true, offset: 0, limit: 40, total: 1, hasMore: false, items: oldItems })),
+          }))
+        }
+        return Promise.resolve({
+          ok: true,
+          text: () => Promise.resolve(JSON.stringify({ ok: true, offset: 0, limit: 40, total: 1, hasMore: false, items: newItems })),
+        })
+      }
+      return Promise.resolve({ ok: true, text: () => Promise.resolve('{}') })
+    })
+
+    const svc = createLibraryService('style', { pageSize: 40 })
+    const p1 = svc.refresh()
+    const p2 = svc.setCategory('摄影写真')
+    await p2
+    expect(svc.state.items.map((i) => i.name)).toEqual(['new-item'])
+    expect(svc.state.loading).toBe(false)
+
+    oldReleased = true
+    releaseOld()
+    await p1
+    // 旧请求的响应已被代次丢弃，不能把新筛选结果盖回旧数据
+    expect(svc.state.items.map((i) => i.name)).toEqual(['new-item'])
+    expect(svc.state.loading).toBe(false)
+  })
+
+  it('每次请求重新解析后台地址：设置变更后无需重建服务/刷新页面', async () => {
+    let baseUrl = 'http://a:1'
+    const settings = { get: (k: string) => (k === 'cloudClientBaseUrl' ? baseUrl : undefined) }
+    const ctx = { tryGet: (name: string) => (name === 'settings' ? settings : undefined) }
+    const svc = createLibraryService('style', { ctx, pageSize: 20 })
+    await svc.refresh()
+    expect(svc.state.base).toBe('http://a:1')
+    expect(calls.some((c) => c.startsWith('http://a:1/api/style-library/items'))).toBe(true)
+
+    baseUrl = 'http://b:2'
+    const before = calls.length
+    await svc.refresh()
+    expect(svc.state.base).toBe('http://b:2')
+    expect(calls.slice(before).length).toBeGreaterThan(0)
+    expect(calls.slice(before).every((c) => c.startsWith('http://b:2/api/style-library/'))).toBe(true)
+  })
 })

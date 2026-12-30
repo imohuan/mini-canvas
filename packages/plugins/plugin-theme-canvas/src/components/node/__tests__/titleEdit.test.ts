@@ -5,8 +5,11 @@
  * - 标题是单行：粘贴/输入里的换行必须收敛成空格，否则 contenteditable 会长出多行把行高撑破。
  * - 进编辑时"适当聚焦"= 只在节点没完整露在视野里才挪视图，避免每次改名都强行滚动画布。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { createSSRApp, defineComponent, h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { isRectFullyVisible, normalizeTitleText, resolveTitleText } from '../titleEdit'
+import { useNodeTitleEdit } from '../base-node/useNodeTitleEdit'
 
 describe('resolveTitleText（标题元素此刻该显示什么）', () => {
   it('非编辑态：显示外部 label', () => {
@@ -73,5 +76,29 @@ describe('isRectFullyVisible（进编辑时判断要不要挪视图）', () => {
     const nearTop = { x: 100, y: 10, w: 200, h: 120 }
     expect(isRectFullyVisible(nearTop, view, 0)).toBe(true)
     expect(isRectFullyVisible(nearTop, view, 24)).toBe(false)
+  })
+})
+
+describe('useNodeTitleEdit SSR 安全', () => {
+  it('无 document 环境且 selected=true：setup 不触碰 document、不抛错', async () => {
+    vi.stubGlobal('document', undefined)
+    try {
+      const Comp = defineComponent({
+        setup() {
+          const edit = useNodeTitleEdit({
+            view: () => undefined,
+            id: 'n1',
+            selected: () => true,
+            visibleRect: { value: null } as never,
+            nodeWrite: undefined,
+          })
+          return () => h('span', String(edit.isEditingTitle.value))
+        },
+      })
+      const html = await renderToString(createSSRApp(Comp))
+      expect(html).toContain('false')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -33,6 +33,7 @@ import {
   type MiniMapMapState,
 } from './miniMapEngine'
 import { miniMapConfigFrom, type MiniMapConfig } from './miniMapConfig'
+import { useMiniMapVisible } from './miniMapState'
 
 /** 组件自身不定位、不自定颜色：位置交给宿主；配色**只走 CSS**（见下方 <style> 里的 --mm-*），
  *  由宿主的 `<html class="dark">` 自动切换，不提供任何"配色"配置项。 */
@@ -58,15 +59,8 @@ const sensitivityX = computed(() => cfg.value.miniMapSensitivityX)
 const sensitivityY = computed(() => cfg.value.miniMapSensitivityY)
 const PADDING = 8
 
-// —— 显隐状态：设置项 miniMapVisible（命令与面板读写同一份；不再占 mini-map 服务名）——
-const visibility = ref<boolean>(miniMapConfigFrom(ctx).miniMapVisible)
-if (settings) {
-  const off = settings.onChange((key, value) => {
-    if (key === 'miniMapVisible' && typeof value === 'boolean') visibility.value = value
-  })
-  onBeforeUnmount(() => off.dispose())
-}
-const visible = computed(() => visibility.value)
+// —— 显隐状态：与命令/设置共享同一份模块级状态（无 settings 服务时 Ctrl+M 也能切换浮层）——
+const visible = useMiniMapVisible()
 
 /** pane 可视尺寸（px）：优先 host paneRect；退化为自量所在全幅 overlay 层；窗口 resize 刷新 */
 const paneSize = shallowRef<{ w: number; h: number }>({ w: 800, h: 600 })

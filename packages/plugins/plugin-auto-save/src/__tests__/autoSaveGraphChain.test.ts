@@ -8,9 +8,10 @@ import { NodeStore, EdgeStore, Selection, History, GraphDocument, SaveServiceImp
 import { autoSavePlugin } from '../autoSavePlugin'
 import type { AutoSaveService } from '../autoSavePlugin'
 
-function boot() {
+function boot(presetAutoSave?: AutoSaveService) {
   const ctx = new Context()
   const save = new SaveServiceImpl(new MemoryStorageAdapter())
+  if (presetAutoSave) (save as { autoSave?: AutoSaveService }).autoSave = presetAutoSave
   ctx.inject('save', save)
   const nodeStore = new NodeStore()
   nodeStore.registerType({ type: 'text', label: '文本', defaultSize: { w: 100, h: 40 } })
@@ -74,5 +75,31 @@ describe('auto-save 并入 save', () => {
     // 旧名已删：插件服务不再占一个「看起来可换实现」的名字
     expect(ctx.hasService('auto-save')).toBe(false)
     ctx.stop()
+  })
+
+  it('卸载清理：删除本插件挂上的 save.autoSave，不留已 dispose 的服务引用', async () => {
+    const { ctx, save } = boot()
+    await ctx.start()
+    const saveHost = save as unknown as { autoSave?: AutoSaveService }
+    expect(saveHost.autoSave).toBeDefined()
+    ctx.stop()
+    expect(Object.prototype.hasOwnProperty.call(saveHost, 'autoSave')).toBe(false)
+    expect(saveHost.autoSave).toBeUndefined()
+  })
+
+  it('卸载清理：原本就有 save.autoSave 时还原原值', async () => {
+    const prior: AutoSaveService = {
+      isEnabled: () => false,
+      isDirty: () => false,
+      saveNow: async () => {},
+      setEnabled: () => {},
+      interval: 999,
+    }
+    const { ctx, save } = boot(prior)
+    await ctx.start()
+    const saveHost = save as unknown as { autoSave?: AutoSaveService }
+    expect(saveHost.autoSave).not.toBe(prior)
+    ctx.stop()
+    expect(saveHost.autoSave).toBe(prior)
   })
 })

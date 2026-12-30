@@ -476,11 +476,24 @@ export function apply(ctx: Context) {
       ?.notify?.('导出失败：' + message, { source: 'canvas-export', followPointer: true, durationMs: 8000 })
   }
 
+  /** 导出进行中标记：防止连按快捷键重入，两次导出互相覆盖视口/遮罩 */
+  let exportInFlight = false
+
   /**
-   * 导出主流程。
+   * 导出主流程（同一时刻只允许一次）。
    * @param type full = 全画布内容；selected = 仅选中节点
    */
   async function exportCanvas(type: ExportType): Promise<void> {
+    if (exportInFlight) return
+    exportInFlight = true
+    try {
+      await runExportCanvas(type)
+    } finally {
+      exportInFlight = false
+    }
+  }
+
+  async function runExportCanvas(type: ExportType): Promise<void> {
     if (type === 'selected' && selection.ids.size === 0) {
       tellExportFailed('没有选中节点：先框选要导出的节点，或改用「导出画布」。')
       return
@@ -498,7 +511,7 @@ export function apply(ctx: Context) {
     const paneH = Math.round(el.clientHeight || rect0.height)
     if (!(paneW > 0) || !(paneH > 0)) {
       // 画布被隐藏/尺寸为 0（如 display:none）时没有可截的画面，直接报错而不是导出一张 1px 的废图
-      console.warn('[canvas-export] 画布当前不可见或尺寸为 0，无法导出')
+      tellExportFailed('画布当前不可见或尺寸为 0，无法导出（先让画布显示出来再试一次）。')
       return
     }
 
@@ -599,25 +612,29 @@ export function apply(ctx: Context) {
 
     // 罩住画布：分块取景会把视口临时切到 zoom=1，块多时肉眼可见，必须挡住不让用户看到跳动
     const overlay = showExportOverlay(el)
-    await nextFrame() // 等遮罩先画上，再开始折腾视口
-
-    // 字体 CSS 只抓一次，且只抓画布实际用到的字体分片（中文 Google Fonts 有几百个分片，
-    // 全抓会让导出卡住、并因跨域样式表报 SecurityError）。抓不到就跳过字体内联。
-    let fontEmbedCSS = ''
+    /** 仅在本次导出真正改过标题色/视口时，finally 才去还原（不碰别人的状态） */
+    let restoreTitleColors: (() => void) | null = null
+    let viewportTouched = false
     try {
-      fontEmbedCSS = await buildExportFontCss(el)
-    } catch (err) {
-      console.warn('[canvas-export] 内联字体失败，改用系统字体渲染：', err)
-    }
+      await nextFrame() // 等遮罩先画上，再开始折腾视口
 
-    // 导出是亮底，标题统一用深色（否则暗色主题下标题是浅灰、在导出图上几乎看不见）
-    const restoreTitleColors = applyExportTitleColors()
+      // 字体 CSS 只抓一次，且只抓画布实际用到的字体分片（中文 Google Fonts 有几百个分片，
+      // 全抓会让导出卡住、并因跨域样式表报 SecurityError）。抓不到就跳过字体内联。
+      let fontEmbedCSS = ''
+      try {
+        fontEmbedCSS = await buildExportFontCss(el)
+      } catch (err) {
+        console.warn('[canvas-export] 内联字体失败，改用系统字体渲染：', err)
+      }
 
-    try {
+      // 导出是亮底，标题统一用深色（否则暗色主题下标题是浅灰、在导出图上几乎看不见）
+      restoreTitleColors = applyExportTitleColors()
+
       for (let i = 0; i < tiles.length; i++) {
         const tile = tiles[i]
         overlay.progress(i + 1, tiles.length)
         // 1) 把「本块左上角」移到容器原点：屏幕点 = 平移 + flow × zoom ⇒ 平移 = -块原点
+        viewportTouched = true
         vp.setViewport({ x: -tile.x, y: -tile.y, zoom: 1 })
         // 2) 等新 transform 落进 DOM（Vue 渲染 + 浏览器绘制）
         await nextFrame()
@@ -675,9 +692,9 @@ export function apply(ctx: Context) {
       console.error('[canvas-export] 导出失败:', err)
       tellExportFailed((err instanceof Error ? err.message : String(err)) + '（常见原因：画布里有跨域图片）')
     } finally {
-      // 无论如何都要还原：视口回原位、标题色覆盖摘掉、遮罩摘掉（出错也不能把用户画布卡在临时状态）
-      restoreTitleColors()
-      vp.setViewport(saved)
+      // 只还原本次导出真正改过的状态：标题色覆盖摘掉、视口回原位、遮罩摘掉
+      restoreTitleColors?.()
+      if (viewportTouched) vp.setViewport(saved)
       overlay.el.remove()
     }
   }

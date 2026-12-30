@@ -44,8 +44,7 @@ export type V2RemapResult =
 /** 键位映射 JSON（导出/导入）：commandId → 键位字符串（v1 KeymapData 语义，单键） */
 export type V2KeymapData = Record<string, string>
 
-/** 命令分组：编辑 / 画布 / 视图 / 插件 / 系统 */
-export function v2GroupOf(cmd: { id: string; title?: string; group?: string; areas?: string[] }): V2ShortcutHelpItem['group'] {
+/** 命令分组：编辑 / 画布 / 视图 / 插件 / 系统 */export function v2GroupOf(cmd: { id: string; title?: string; group?: string; areas?: string[] }): V2ShortcutHelpItem['group'] {
   const t = (cmd.title ?? cmd.id).toLowerCase()
   const g = (cmd.group ?? '').toLowerCase()
   const areas = cmd.areas ?? []
@@ -112,6 +111,13 @@ export function normalizeCombo(keys: string): string {
   return normalizeKeyForPlatform(keys)
 }
 
+/** 两组键位是否等价（按平台归一后比较，忽略顺序） */
+function sameCombos(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  const set = new Set(a.map(normalizeCombo))
+  return b.every((k) => set.has(normalizeCombo(k)))
+}
+
 /** 收集冲突：同键位被 ≥2 条帮助条目占用 */
 export function findV2Conflicts(items: V2ShortcutHelpItem[]): V2ShortcutConflict[] {
   const byKeys = new Map<string, V2ShortcutHelpItem[]>()
@@ -169,6 +175,22 @@ export function createV2ShortcutManager(
     return keys ? [...keys] : undefined
   }
 
+  /**
+   * 某一行「重置默认」应恢复到的候选键位（按 commandId 取原始注册键）：
+   * 优先选当前未绑定的原始键（改键后原键缺失）；否则按当前 combo 匹配，最后回落首个原始键。
+   */
+  function defaultResetCandidate(commandId: string, currentCombo: string): string | undefined {
+    const defs = defaults.get(commandId)
+    if (!defs || defs.length === 0) return undefined
+    const cur = command.list().find((c) => c.id === commandId)?.keys ?? []
+    const used = new Set(cur.map(normalizeCombo))
+    return (
+      defs.find((k) => !used.has(normalizeCombo(k))) ??
+      defs.find((k) => normalizeCombo(k) === normalizeCombo(currentCombo)) ??
+      defs[0]
+    )
+  }
+
   function groupItemsOf(id: string, combo: string): V2ShortcutHelpItem | undefined {
     return itemsNow().find((it) => it.commandId === id && normalizeCombo(it.keys) === normalizeCombo(combo))
   }
@@ -193,6 +215,7 @@ export function createV2ShortcutManager(
       return groupV2HelpList(itemsNow())
     },
     defaultKeysOf,
+    defaultResetCandidate,
     /** 全部冲突 */
     getConflicts(): V2ShortcutConflict[] {
       return findV2Conflicts(itemsNow())
@@ -221,21 +244,25 @@ export function createV2ShortcutManager(
       else command.remapKeys(commandId, next)
       return { ok: true }
     },
-    /** 恢复某命令某条键位到默认（默认即注册 keys 中匹配 combo 的原键；该 combo 未 remap 过则 no-op） */
-    resetComboToDefault(commandId: string, combo: string): V2RemapResult {
+    /**
+     * 按命令 id 把该命令恢复为注册默认键：移除当前（可能已重映射的）绑定并还原原始绑定。
+     * `combo` 保留参数位用于 UI/调用方定位行；恢复动作以命令为单位（嵌套 withRecord 同源）。
+     */
+    resetComboToDefault(commandId: string, _combo: string): V2RemapResult {
       if (!command.has(commandId)) return { ok: false, notFound: true }
       const defaultKeys = defaults.get(commandId)
       if (!defaultKeys || defaultKeys.length === 0) return { ok: true }
       const cur = command.list().find((c) => c.id === commandId)?.keys ?? []
-      const target = defaultKeys.find((k) => normalizeCombo(k) === normalizeCombo(combo))
-      if (!target) return { ok: true }
-      if (cur.some((k) => normalizeCombo(k) === normalizeCombo(target))) {
-        // 已存在该默认键 → 若该行当前即默认则无事；否则说明重复，去重
+      if (command.isRemapped(commandId)) {
+        // 恢复注册时的原始 keys，并从持久化 remap 表移除
+        if (persist) persist.reset(commandId)
+        else command.resetKeys(commandId)
         return { ok: true }
       }
-      const next = [...cur, target]
-      if (persist) persist.remap(commandId, next)
-      else command.remapKeys(commandId, next)
+      if (!sameCombos(cur, defaultKeys)) {
+        if (persist) persist.remap(commandId, [...defaultKeys])
+        else command.remapKeys(commandId, [...defaultKeys])
+      }
       return { ok: true }
     },
     /** 全部恢复默认（遍历命令：isRemapped 才 reset；未 remap 跳过） */

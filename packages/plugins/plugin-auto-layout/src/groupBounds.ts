@@ -25,18 +25,30 @@ export const GROUP_PADDING_KEYS = {
 /** 默认留白：四周 30，顶部额外 10 给标题条 → 40（与 plugin-group 默认一致） */
 export const DEFAULT_GROUP_PADDING: GroupPadding = { left: 30, right: 30, top: 40, bottom: 30 }
 
+/** 逐边校验留白：缺省/非法（负数/NaN/Infinity/非数值）回落该边默认（与 plugin-group 同语义） */
+export function normalizeGroupPadding(padding?: Partial<GroupPadding>): GroupPadding {
+  const pick = (edge: number | undefined, fallback: number): number =>
+    typeof edge === 'number' && Number.isFinite(edge) && edge >= 0 ? edge : fallback
+  return {
+    left: pick(padding?.left, DEFAULT_GROUP_PADDING.left),
+    right: pick(padding?.right, DEFAULT_GROUP_PADDING.right),
+    top: pick(padding?.top, DEFAULT_GROUP_PADDING.top),
+    bottom: pick(padding?.bottom, DEFAULT_GROUP_PADDING.bottom),
+  }
+}
+
 /** 从 settings 读当前分组留白（逐项校验：非有限非负数回落默认；key 与 plugin-group 同步） */
 export function resolveGroupPadding(get: (key: string) => unknown): GroupPadding {
   const pick = (key: string, fallback: number): number => {
     const v = get(key)
     return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback
   }
-  return {
+  return normalizeGroupPadding({
     left: pick(GROUP_PADDING_KEYS.left, DEFAULT_GROUP_PADDING.left),
     right: pick(GROUP_PADDING_KEYS.right, DEFAULT_GROUP_PADDING.right),
     top: pick(GROUP_PADDING_KEYS.top, DEFAULT_GROUP_PADDING.top),
     bottom: pick(GROUP_PADDING_KEYS.bottom, DEFAULT_GROUP_PADDING.bottom),
-  }
+  })
 }
 
 export interface AbsoluteChildLike {
@@ -69,14 +81,7 @@ export function calculateGroupFrameFromAbsoluteChildren(
   }
 
   // 逐边解析：缺省/非法（负数/NaN/Infinity/非数值）回落该边默认（与 plugin-group 同语义）
-  const pick = (edge: number | undefined, fallback: number): number =>
-    typeof edge === 'number' && Number.isFinite(edge) && edge >= 0 ? edge : fallback
-  const pad = {
-    left: pick(padding?.left, DEFAULT_GROUP_PADDING.left),
-    right: pick(padding?.right, DEFAULT_GROUP_PADDING.right),
-    top: pick(padding?.top, DEFAULT_GROUP_PADDING.top),
-    bottom: pick(padding?.bottom, DEFAULT_GROUP_PADDING.bottom),
-  }
+  const pad = normalizeGroupPadding(padding)
 
   return {
     x: minX - pad.left,

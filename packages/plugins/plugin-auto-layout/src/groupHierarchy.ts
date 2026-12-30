@@ -17,9 +17,8 @@
  */
 import dagre from '@dagrejs/dagre'
 import type { AutoLayoutConfig, GroupBounds, LayoutEdge, LayoutNode } from './types'
+import { normalizeGroupPadding, type GroupPadding } from './groupBounds'
 
-/** 组默认 padding（四周 30、顶部 40 给标题条 —— 与 plugin-group 默认一致，需同步修改） */
-const PAD = { left: 30, right: 30, top: 40, bottom: 30 }
 const MIN_GROUP_W = 200
 const MIN_GROUP_H = 150
 const DEFAULT_NODE_W = 200
@@ -134,7 +133,10 @@ export function buildGroupTree(
   return { roots, groups }
 }
 
-function frameOf(children: Array<{ x: number; y: number; w: number; h: number }>): GroupBounds {
+function frameOf(
+  children: Array<{ x: number; y: number; w: number; h: number }>,
+  padding: GroupPadding,
+): GroupBounds {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const c of children) {
     minX = Math.min(minX, c.x)
@@ -142,9 +144,9 @@ function frameOf(children: Array<{ x: number; y: number; w: number; h: number }>
     maxX = Math.max(maxX, c.x + c.w)
     maxY = Math.max(maxY, c.y + c.h)
   }
-  const w = Math.max(maxX - minX + PAD.left + PAD.right, MIN_GROUP_W)
-  const h = Math.max(maxY - minY + PAD.top + PAD.bottom, MIN_GROUP_H)
-  return { x: minX - PAD.left, y: minY - PAD.top, w, h }
+  const w = Math.max(maxX - minX + padding.left + padding.right, MIN_GROUP_W)
+  const h = Math.max(maxY - minY + padding.top + padding.bottom, MIN_GROUP_H)
+  return { x: minX - padding.left, y: minY - padding.top, w, h }
 }
 
 function toDagreSpacing(direction: AutoLayoutConfig['direction'], spacing: { x: number; y: number }) {
@@ -201,8 +203,10 @@ export function layoutHierarchy(
   nodes: LayoutNode[],
   edges: LayoutEdge[],
   config: AutoLayoutConfig,
+  groupPadding?: Partial<GroupPadding>,
 ): HierarchyLayoutResult {
   const tree = buildGroupTree(nodes)
+  const pad = normalizeGroupPadding(groupPadding)
   const logs: string[] = []
   const positions = new Map<string, { x: number; y: number }>()
   const groupFrames = new Map<string, GroupBounds>()
@@ -230,7 +234,7 @@ export function layoutHierarchy(
         x: t.node.position.x,
         y: t.node.position.y,
         /**
-         * 组 frame 的 `PAD.top = 40` 已经给标题条留了位置（见 frameOf），
+         * 组 frame 的 `padding.top`（默认 40）已经给标题条留了位置（见 frameOf），
          * 这里**不再叠加** titleExtra —— 否则组内已含标题、组外又加一次，组间距会虚增
          * （独立复查抓到的重复计算）。
          */
@@ -271,7 +275,7 @@ export function layoutHierarchy(
       const d = dims.get(it.id)!
       return { id: it.id, x: c.x - d.w / 2, y: c.y - d.h / 2, w: d.w, h: d.h }
     })
-    const frame = frameOf(placed)
+    const frame = frameOf(placed, pad)
     groupFrames.set(t.id, frame)
     // 4) 写子节点坐标：
     //    - 普通叶子：相对组 frame 左上（写回 nodeStore 的组内相对坐标）

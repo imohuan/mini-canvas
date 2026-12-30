@@ -118,7 +118,7 @@ describe('auto-layout 配置改动实时生效', () => {
     })
   })
 
-  it('非法的界面条取值回落到 none，不会把奇怪的值塞进取景', async () => {
+  it('非法的界面条取值回落到默认 both，不会把奇怪的值塞进取景', async () => {
     const { ctx, nodeStore, command, view } = makeCtx()
     const id = addNode(nodeStore, 40, 60)
     const fitTo = vi.spyOn(view, 'fitTo')
@@ -129,7 +129,7 @@ describe('auto-layout 配置改动实时生效', () => {
     settings.set('focusPadding', -20)
     command.execute('auto-layout:focus-node', id)
     const opts = fitTo.mock.calls.at(-1)?.[1] as Record<string, unknown>
-    expect(opts.includeBars).toBe('none')
+    expect(opts.includeBars).toBe('both')
     expect(opts.padding).toBe(0)
   })
 
@@ -161,6 +161,40 @@ describe('auto-layout 配置改动实时生效', () => {
     // TB：b 应在 a 下方（y 更大），x 接近
     expect(tbB.position.y).toBeGreaterThan(tbA.position.y)
     expect(Math.abs(tbB.position.x - tbA.position.x)).toBeLessThanOrEqual(1)
+  })
+
+  it('分组收拢的留白跟随 groupPadding* 设置（与 plugin-group 共用同一份设置）', async () => {
+    const { ctx, nodeStore, command } = makeCtx()
+    nodeStore.registerType({ type: 'group', label: '分组', defaultSize: { w: 200, h: 100 } })
+    await ctx.start()
+    const settings = ctx.get<{
+      define(group: string, defs: Record<string, unknown>, scope?: string): void
+      set(k: string, v: string | number | boolean): boolean
+    }>('settings')
+    settings.define('布局/分组留白', {
+      groupPaddingLeft: { type: 'number', default: 30, min: 0, max: 300 },
+      groupPaddingRight: { type: 'number', default: 30, min: 0, max: 300 },
+      groupPaddingTop: { type: 'number', default: 40, min: 0, max: 300 },
+      groupPaddingBottom: { type: 'number', default: 30, min: 0, max: 300 },
+    }, 'test-group-padding')
+
+    nodeStore.addNodes([{ type: 'group', position: { x: 0, y: 0 }, size: { w: 300, h: 200 } }])
+    const gid = nodeStore.getNodes().at(-1)!.id
+    nodeStore.addNodes([
+      { type: 'text', position: { x: 50, y: 60 }, size: { w: 100, h: 80 }, parentId: gid } as never,
+      { type: 'text', position: { x: 250, y: 60 }, size: { w: 100, h: 80 }, parentId: gid } as never,
+    ])
+    command.execute('auto-layout:run')
+    const before = { ...nodeStore.getNode(gid)!.size! }
+
+    settings.set('groupPaddingLeft', 100)
+    settings.set('groupPaddingRight', 100)
+    settings.set('groupPaddingTop', 100)
+    settings.set('groupPaddingBottom', 100)
+    command.execute('auto-layout:run')
+    const after = { ...nodeStore.getNode(gid)!.size! }
+    expect(after.w).toBeGreaterThan(before.w)
+    expect(after.h).toBeGreaterThan(before.h)
   })
 
   it('面板改组内间距后，布局结果跟着疏开', async () => {

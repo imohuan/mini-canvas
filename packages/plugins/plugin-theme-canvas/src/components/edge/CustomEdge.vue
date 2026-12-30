@@ -775,6 +775,8 @@ function _renderFlowFrame(ts: number) {
  */
 function syncFlowLoop(): void {
   if (flowActive.value && edgeShowVisual.value) {
+    // SSR / 无 DOM 环境不启动 rAF（首帧同步已挪到 onMounted）
+    if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return
     if (!_capLooping) {
       _capLooping = true
       _capRaf = requestAnimationFrame(_renderFlowFrame)
@@ -787,7 +789,7 @@ function syncFlowLoop(): void {
   _capPrevTs = 0
 }
 
-watch([flowActive, edgeShowVisual], syncFlowLoop, { immediate: true })
+watch([flowActive, edgeShowVisual], syncFlowLoop)
 
 onMounted(syncFlowLoop)
 onUnmounted(() => {

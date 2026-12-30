@@ -92,6 +92,22 @@ describe('buildGroupTree 平铺 → 树（支持组嵌套组）', () => {
     }
   })
 
+  it('组留白读传入的 padding（与 plugin-group 设置同一份，不再写死 30/40）', () => {
+    const nodes = [
+      n('g', 0, 0, 800, 600, undefined, 'group'),
+      { ...n('a', 100, 100, 200, 200), parentId: 'g' },
+    ]
+    const base = layoutHierarchy(nodes, [], CFG)
+    const custom = layoutHierarchy(nodes, [], CFG, { left: 10, right: 20, top: 5, bottom: 15 })
+    const g0 = base.groupFrames.get('g')!
+    const g1 = custom.groupFrames.get('g')!
+    // 顶层组最终位置由顶层 dagre 居中决定；尺寸差直接反映左右/上下留白变化
+    expect(g1.w).toBeCloseTo(g0.w - (30 - 10) - (30 - 20))
+    expect(g1.h).toBeCloseTo(g0.h - (40 - 5) - (30 - 15))
+    // 子节点相对坐标就是左/上留白
+    expect(custom.positions.get('a')).toEqual({ x: 10, y: 5 })
+  })
+
   it('无组画布：行为退化为整体 dagre（所有节点都在顶层输出）', () => {
     const nodes = [n('a', 0, 0), n('b', 300, 0)]
     const result = layoutHierarchy(nodes, [{ id: 'e1', source: 'a', target: 'b' }], CFG)

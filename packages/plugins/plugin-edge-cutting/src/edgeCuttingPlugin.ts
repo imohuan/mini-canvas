@@ -5,8 +5,8 @@
  *
  * v2 铁律落地：
  * - 不 import canvas-core/src、不反向依赖宿主 demo、不碰 VueFlow 内部/宿主内部 ref。
- * - 数据删除只经 ctx.get('doc').removeEdges（唯一写入口）→ 宿主订阅自动刷渲染态；一次切割批量删包进
- *   ctx.history.withRecord → 整体可撤销。
+ * - 数据删除只经 ctx.get('doc').removeEdges（唯一写入口）→ doc 内部 history.withRecord 包成一条历史
+ *   + 自动清选中 + 提交落盘 → 整体可撤销。
  * - DOM/UI 自管：全屏 SVG overlay（刀光）由本包 EdgeCuttingOverlay 创建/清理；事件绑定在
  *   window/document/pane(整个 .vue-flow 画布)，ctx.effect 回收。
  * - 浏览器守卫：typeof window === 'undefined' 时不装配（node 装配/测试安全）。
@@ -52,6 +52,8 @@ class EdgeCuttingController {
   private readonly overlay: EdgeCuttingOverlay
   private altDown = false
   private cutting = false
+  /** 光标是否在画布（.vue-flow）内：Alt 切换/滚轮拦截只在这一范围内生效 */
+  private pointerInsideCanvas = false
   private points: ScreenPoint[] = []
 
   constructor(private readonly ctx: Context) {
@@ -76,6 +78,8 @@ class EdgeCuttingController {
       if (event.key !== 'Alt' || isEditableTarget(event.target)) return
       if (!this.cfg.enabled) return // 总开关关闭：不进入切割模式
       this.altDown = true
+      // 光标不在画布上：不进入切割模式、不拦截 Alt（避免全局 capture 吞掉页面其它 Alt 操作）
+      if (!this.pointerInsideCanvas) return
       this.stopEvent(event)
       this.enterCuttingMode()
     }
@@ -85,11 +89,12 @@ class EdgeCuttingController {
       if (!this.cutting) this.leaveCuttingMode()
     }
     const onPointerDown = (event: PointerEvent): void => {
+      this.pointerInsideCanvas = isInsideCanvas(event.target)
       if (this.resetStaleAltMode(event)) return
       if (event.button !== 0 || !event.altKey) return
       if (!this.cfg.enabled) return // 总开关关闭：不启动切割
       if (isEditableTarget(event.target)) return
-      if (!isInsideCanvas(event.target)) return
+      if (!this.pointerInsideCanvas) return
 
       this.stopEvent(event)
       this.cutting = true
@@ -99,8 +104,15 @@ class EdgeCuttingController {
       this.drawBlade()
     }
     const onPointerMove = (event: PointerEvent): void => {
+      this.pointerInsideCanvas = isInsideCanvas(event.target)
       if (!this.cutting && this.resetStaleAltMode(event)) return
-      if (!this.cutting) return
+      if (!this.cutting) {
+        if (this.altDown && this.cfg.enabled) {
+          if (this.pointerInsideCanvas) this.enterCuttingMode()
+          else this.leaveCuttingMode()
+        }
+        return
+      }
       this.stopEvent(event)
       this.points.push({ x: event.clientX, y: event.clientY })
       this.drawBlade()
@@ -114,9 +126,14 @@ class EdgeCuttingController {
       this.overlay.clear(160)
       if (!this.altDown) this.leaveCuttingMode()
     }
+    const onPointerCancel = (): void => {
+      if (!this.cutting) return
+      this.resetCuttingMode()
+    }
     const onWheel = (event: WheelEvent): void => {
       if (this.resetStaleAltMode(event)) return
-      if (!this.altDown && !this.cutting) return
+      // 只在真正处于切割手势、或 Alt 悬停在画布上时拦截滚轮；页面其它区域不拦
+      if (!(this.cutting || (this.altDown && this.pointerInsideCanvas))) return
       this.stopEvent(event)
     }
     const onVisibilityChange = (): void => {
@@ -128,6 +145,7 @@ class EdgeCuttingController {
     window.addEventListener('pointerdown', onPointerDown, { capture: true })
     window.addEventListener('pointermove', onPointerMove, { capture: true })
     window.addEventListener('pointerup', onPointerUp, { capture: true })
+    window.addEventListener('pointercancel', onPointerCancel, { capture: true })
     window.addEventListener('keydown', onKeyDown, { capture: true })
     window.addEventListener('keyup', onKeyUp, { capture: true })
     window.addEventListener('blur', resetAll)
@@ -139,6 +157,7 @@ class EdgeCuttingController {
       window.removeEventListener('pointerdown', onPointerDown, { capture: true })
       window.removeEventListener('pointermove', onPointerMove, { capture: true })
       window.removeEventListener('pointerup', onPointerUp, { capture: true })
+      window.removeEventListener('pointercancel', onPointerCancel, { capture: true })
       window.removeEventListener('keydown', onKeyDown, { capture: true })
       window.removeEventListener('keyup', onKeyUp, { capture: true })
       window.removeEventListener('blur', resetAll)
@@ -216,10 +235,11 @@ class EdgeCuttingController {
     const hitEdgeIds = filterHitEdges(entries, cutPoints, this.cfg.tolerancePx)
     if (hitEdgeIds.length === 0) return
 
-    // 统一走图唯一写入口：批量删边一次历史 + 自动清选中 + 提交落盘
+    // 统一走图唯一写入口：doc.removeEdges 内部用 history.withRecord 把批量删边记为一条历史
+    // + 自动清选中 + 提交落盘
     this.doc.removeEdges(hitEdgeIds)
-   this.ctx.emit('edge-cutting:cut', { edgeIds: hitEdgeIds })
- }
+    this.ctx.emit('edge-cutting:cut', { edgeIds: hitEdgeIds })
+  }
 }
 
 export const name = 'edge-cutting'

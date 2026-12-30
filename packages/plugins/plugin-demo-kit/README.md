@@ -1,6 +1,6 @@
 # 示例 · 插件演练场
 
-> `@plume-canvas/plugin-demo-kit` - v0.0.0
+> `@plume-canvas/plugin-demo-kit` - v0.1.0
 
 开发演示合集：组件展厅、插槽与工具栏、外壳插槽、热重载靶子。装一个就够，不混进产品冷启动.
 

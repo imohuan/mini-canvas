@@ -101,7 +101,7 @@ useFrameCapture({
 })
 
 const pointerPressed = pointerDown
-bindPointerPressWatchers()
+const releasePointerPress = bindPointerPressWatchers()
 const showBatchHandles = computed(() =>
   resolveBatchHandleVisible({
     visible: isVisible.value,
@@ -114,8 +114,8 @@ const showBatchHandles = computed(() =>
 onBeforeUnmount(() => {
   stopFrameTracking()
   dragController.stopGroupDrag()
-  window.removeEventListener('pointermove', batch.onBatchMove)
-  window.removeEventListener('pointerup', batch.onBatchUp)
+  batch.cancelBatchConnect()
+  releasePointerPress()
 })
 </script>
 

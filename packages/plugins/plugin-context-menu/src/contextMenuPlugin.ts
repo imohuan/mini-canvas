@@ -486,6 +486,9 @@ export function apply(ctx: Context): void {
       window.removeEventListener('keydown', onKeydown, true)
     }
   })
+
+  // —— 插件卸载/热卸：清掉还在场的临时节点与临时边，别把脚手架留在画布数据里 ——
+  ctx.effect(() => () => clearTempConnection())
 }
 
 /** 插件模块出口 */

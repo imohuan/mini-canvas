@@ -48,12 +48,17 @@ export function apply(ctx: Context): void {
       return interval
     },
   }
-  ;(save as SaveService & { autoSave?: AutoSaveService }).autoSave = service
+  const saveHost = save as SaveService & { autoSave?: AutoSaveService }
+  const prevAutoSave = saveHost.autoSave
+  saveHost.autoSave = service
 
   // 卸载清理：effect 的 fn 立即执行、返回值才是清理函数（此前误把清理写进 fn 导致订阅一建即退）
   ctx.effect(() => () => {
     offDirty()
     engine.dispose()
+    // 卸载后不留下指向已 dispose 引擎的服务引用：原本有值就还原，原本没有就删掉
+    if (prevAutoSave !== undefined) saveHost.autoSave = prevAutoSave
+    else delete saveHost.autoSave
   })
 }
 

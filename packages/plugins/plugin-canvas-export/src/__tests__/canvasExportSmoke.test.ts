@@ -59,11 +59,21 @@ describe('导出失败必须给用户可见的提示', () => {
       '超过上限',
       '无法创建导出画布',
       '超出上限',
+      '不可见或尺寸为 0',
     ]) {
       expect(src, text + ' 应当走 tellExportFailed').not.toMatch(
         new RegExp("console\\.warn\\([^)]*" + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
       )
     }
+    expect(src).toContain("tellExportFailed('画布当前不可见或尺寸为 0")
+  })
+
+  it('并发导出有重入锁，finally 只还原本次真正改过的状态', () => {
+    expect(src).toContain('let exportInFlight = false')
+    expect(src).toMatch(/if \(exportInFlight\) return/)
+    expect(src).toContain('let viewportTouched = false')
+    expect(src).toContain('if (viewportTouched) vp.setViewport(saved)')
+    expect(src).toContain('restoreTitleColors?.()')
   })
 
   it('整体失败（catch）与缺块都走同一个出口', () => {

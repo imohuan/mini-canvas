@@ -1,6 +1,6 @@
 # 参考线
 
-> `@plume-canvas/plugin-align-guide` - v0.0.0
+> `@plume-canvas/plugin-align-guide` - v0.1.0
 
 拖节点时吸附其它节点边缘/中心并显示蓝线.
 
