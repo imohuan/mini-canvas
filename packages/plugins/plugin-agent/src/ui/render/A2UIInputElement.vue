@@ -8,7 +8,9 @@
  * 改值后向宿主回写 `window.api.setValues({ [name]: 文本 })`。
  */
 import { onMounted, ref } from 'vue'
-import { Input } from '@plume-canvas/ui-kit'
+import { useA2UiComponent } from './a2uiUi'
+
+const Input = useA2UiComponent('Input')
 
 interface CardApi {
   onContext?: (fn: (ctx: { values?: unknown }) => void) => void

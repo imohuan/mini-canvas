@@ -19,11 +19,11 @@ import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import {
   useCanvasRender,
   useThemeColor,
+  useUiComponent,
   RenderEvents,
   type DragEventPayload,
 } from '@plume-canvas/canvas-render'
 import { isTransient } from '@plume-canvas/canvas-data'
-import { Button } from '@plume-canvas/ui-kit'
 import type { EdgeVisual } from '@plume-canvas/canvas-render'
 import {
   getSourcePosition,
@@ -70,6 +70,8 @@ const props = withDefaults(defineProps<CustomEdgeProps>(), {
 })
 const { ctx, edgeVisual, edgeSelection } = useCanvasRender()
 const { connectionState } = useCanvasRender()
+/** 剪切钮走 ui 目录（默认主题包了全局尺寸配置与调试标记），不直接引组件库 */
+const Button = useUiComponent('Button')
 const visual = computed<EdgeVisual>(() => ({ ...edgeVisual, ...(props.visual || {}) }))
 const selectionNodeIds = computed<ReadonlySet<string>>(() => edgeSelection.selectedNodeIds.value)
 const selectionEdgeIds = computed<ReadonlySet<string>>(() => edgeSelection.selectedEdgeIds.value)

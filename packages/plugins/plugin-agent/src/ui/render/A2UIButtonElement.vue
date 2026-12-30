@@ -19,7 +19,9 @@
  * 所以要用 MutationObserver 盯着宿主，子节点一到就搬。
  */
 import { getCurrentInstance, onBeforeUnmount, onMounted, onUpdated } from 'vue'
-import { Button } from '@plume-canvas/ui-kit'
+import { useA2UiComponent } from './a2uiUi'
+
+const Button = useA2UiComponent('Button')
 
 withDefaults(
   defineProps<{

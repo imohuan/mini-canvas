@@ -8,7 +8,9 @@
  * 改值后向宿主回写 `window.api.setValues({ [name]: 数值 })`。
  */
 import { onMounted, ref } from 'vue'
-import { Slider } from '@plume-canvas/ui-kit'
+import { useA2UiComponent } from './a2uiUi'
+
+const Slider = useA2UiComponent('Slider')
 
 interface CardApi {
   onContext?: (fn: (ctx: { values?: unknown }) => void) => void

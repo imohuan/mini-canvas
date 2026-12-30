@@ -9,7 +9,13 @@
  * 宿主同步进来的 values 会覆盖这里的初始值（`api.onContext`）。
  */
 import { computed, onMounted, ref } from 'vue'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@plume-canvas/ui-kit'
+import { useA2UiComponent } from './a2uiUi'
+
+const Select = useA2UiComponent('Select')
+const SelectContent = useA2UiComponent('SelectContent')
+const SelectItem = useA2UiComponent('SelectItem')
+const SelectTrigger = useA2UiComponent('SelectTrigger')
+const SelectValue = useA2UiComponent('SelectValue')
 
 interface CardApi {
   onContext?: (fn: (ctx: { values?: unknown }) => void) => void

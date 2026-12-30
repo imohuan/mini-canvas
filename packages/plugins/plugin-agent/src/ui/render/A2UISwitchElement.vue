@@ -8,7 +8,9 @@
  * 改值后向宿主回写 `window.api.setValues({ [name]: 布尔值 })`。
  */
 import { onMounted, ref } from 'vue'
-import { Switch } from '@plume-canvas/ui-kit'
+import { useA2UiComponent } from './a2uiUi'
+
+const Switch = useA2UiComponent('Switch')
 
 interface CardApi {
   onContext?: (fn: (ctx: { values?: unknown }) => void) => void
