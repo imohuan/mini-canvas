@@ -53,7 +53,7 @@
 | `color` | `ColorField` | 取色器（色板 + 透明度） | [取色器](/plugins/theme-components/color-field) |
 | `movingHandle` | `MovingHandle` | 节点浮动端口（拖拽时看到的小圆球）—— **由 theme-canvas 登记** | [浮动端口](/plugins/theme-components/moving-handle) |
 | `connectionLine` | `ConnectionLine` | 拖线临时线（与 `theme.connectionLine` 是同一个组件）—— **由 theme-canvas 登记** | [拖线临时线](/plugins/theme-components/connection-line) |
-| `nodeModeTopBar` / `nodeModeBottomBar` | `NodeModeTopBar` / `NodeModeBottomBar` | 节点上下模式工具栏 —— **由 theme-canvas 登记** | [节点工具栏](/examples/node-toolbar) |
+| `nodeModeTopBar` / `nodeModeBottomBar` | `NodeModeTopBar` / `NodeModeBottomBar` | 节点上下模式工具栏 —— **由 theme-canvas 登记** | [节点工具栏](/examples/09-node-toolbar) |
 
 > 通用按钮、下拉、选择器、气泡也在这张目录里：默认主题把 shadcn 原始组件按**导出名**登记，
 > 业务插件写 `const Button = useUiComponent('Button')` 或
@@ -194,5 +194,5 @@ const MovingHandle = useUiComponent('movingHandle')
 
 - 画布外观那一半（节点壳 / 连线 / 背景 / 怎么换皮）：[默认主题 theme-canvas](/plugins/theme-canvas)
 - 注册场规则：`order` 谁小谁赢、单赢家槽怎么取 → [注册场](/intro/registries)
-- 源码：`packages/engine/canvas-render/src/contracts/uiCatalog.ts`（按名取的实现）、
+- 源码：`packages/engine/vue-render/src/contracts/uiCatalog.ts`（按名取的实现）、
   `packages/plugins/plugin-theme-components/src/index.ts`（登记处）

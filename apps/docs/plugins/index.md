@@ -2,7 +2,7 @@
 import { data } from '../.vitepress/data/plugins.data.ts'
 </script>
 
-# 插件列表
+# 插件总览
 
 这一分类回答两个问题：**这台画布上装了哪些插件**、**每个插件是什么**。
 
@@ -12,6 +12,7 @@ import { data } from '../.vitepress/data/plugins.data.ts'
 | --- | --- |
 | 插件总览（本页，下方表格） | 全部插件的声明（构建时自动扫出，装新插件自动多一行） |
 | [活快照（这台画布）](/plugins/live) | **运行中画布的真实注册情况**：谁注册了什么、提供了哪些服务（真数据） |
+| [插件解析](/plugins/parsed/) | 源码级能力解析：总览 + 子页（服务 / 节点类型 / 命令 / 设置项…） |
 
 ## 全部插件的声明
 
@@ -36,7 +37,10 @@ import { data } from '../.vitepress/data/plugins.data.ts'
 | --- | --- |
 | [默认主题 theme-canvas](/plugins/theme-canvas) | 节点/连线/背景长什么样；怎么换皮 |
 | [默认主题组件库](/plugins/theme-components) | 按钮/下拉/预览/参数控件等通用件怎么按名取 |
-| [渲染宿主 canvas-render](/plugins/canvas-render) | 画布怎么被装配起来；它注入的三件服务 |
+| [渲染宿主 canvas-render](/canvas-render/) | 画布怎么被装配起来；它注入的服务 |
+| [UI 开发](/plugins/ui-development) | 组件从哪里来、缺组件怎么补、界面里怎么写 |
+| [热重载](/plugins/hot-reload) | 改完插件代码立刻看到效果；调试页与排查 |
+| [音频分轨与视频翻译](/plugins/seed-audio-tools) | 音频分轨、视频翻译的使用与配置 |
 
 ### 图片节点：画布只加载压缩图
 
@@ -49,11 +53,16 @@ import { data } from '../.vitepress/data/plugins.data.ts'
 - 变体生成失败（GIF、SVG、AVIF 等）会自动回退原图，不显示破图。
 - 第一帧不再解码 4K / 8K 原图，刷新画布时的下载量和内存占用都会明显下降。
 
+使用视角的说明见 [节点说明](/guide/nodes)。
+
 ## 前后端对接插件
 
 这两个插件负责把画布连上 cloud-server：
 
 | 页面 | 讲什么 |
 | --- | --- |
-| [Agent 插件](/cloud-server/bridge-agent) | 画布内 AI 对话：会话/流式回答/引用节点/审批 |
-| [Cloud Client 插件](/cloud-server/bridge-cloud-client) | 存档同步/动作清单/生成任务/历史（一行界面都不画的数据桥） |
+| [桥接总览](/plugins/bridge-overview) | 两个桥接插件的分工、接口对照与装配关系 |
+| [Agent 插件](/plugins/agent) | 画布内 AI 对话：会话/流式回答/引用节点/审批 |
+| [Agent A2UI](/plugins/agent-a2ui) | 工具审批卡与 HTML 界面 |
+| [Agent 技能库](/plugins/agent-skills) | 共享技能库、启动任务与模型技能引用 |
+| [Cloud Client 插件](/plugins/cloud-client) | 存档同步/动作清单/生成任务/历史（一行界面都不画的数据桥） |

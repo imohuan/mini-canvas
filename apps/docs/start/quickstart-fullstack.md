@@ -16,11 +16,12 @@
 
 ```bash
 pnpm install                                  # 第一次需要
-pnpm -C apps/server serve                     # 起后台（:8865，含画布界面）
+pnpm start                                    # 构建后台 + 界面/插件资源，启动在 :8865
 ```
 
-浏览器自动打开 `http://127.0.0.1:8865/` 就是画布。云服务托管界面时，前端插件和后台接口**同源**，
-不需要处理跨域。环境细节见 [本地开发环境](/start/dev-setup)。
+手动打开 `http://127.0.0.1:8865/` 就是画布。云服务托管界面时，前端插件和后台接口**同源**，
+不需要处理跨域。想边改边看可以改成两个终端：`pnpm dev:server`（:8865）+ `pnpm dev`（:5288）。
+环境细节见 [本地开发环境](/start/dev-setup)。
 
 ## 1 · 前端：留言卡节点（10 分钟）
 
@@ -101,7 +102,7 @@ async function stamp() {
 ```
 
 > `nodrag nopan nowheel` 三个类告诉画布：在这个按钮上按住鼠标，别拖卡片、别滚画布。
-> 组件写数据的纪律见 [案例 1](/examples/first-node)：只调服务，不直接改 `props.data`。
+> 组件写数据的纪律见 [案例 1](/examples/01-first-node)：只调服务，不直接改 `props.data`。
 
 ### 文件 3：服务 + 插件本体
 
@@ -165,25 +166,28 @@ export const stampPlugin: PluginModule = { name, inject, apply }
 
 ### 把它装进画布
 
-打开 `apps/web/src/assembly.ts`（成品应用的插件清单），加两行：
+开发态直接读插件源码，装配清单在 `apps/web/src/dev-plugins.ts`，加一行：
 
 ```ts
-// 文件：apps/web/src/assembly.ts（节选）—— 顺序即装载顺序
+// 文件：apps/web/src/dev-plugins.ts（节选）—— 顺序即装载顺序
 import { stampPlugin } from '@my/plugin-stamp'   // ① import（包名 = 上面 package.json 的 name）
 // …
-export const APP_PLUGINS = [
+export const DEV_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [
   // …既有插件…
-  stampPlugin,                                   // ② 加进清单
+  { plugin: stampPlugin, kind: 'canvas', reason: '留言卡节点' },   // ② 加进清单
 ]
 ```
 
 同时在 `apps/web/package.json` 的 dependencies 里加 `"@my/plugin-stamp": "workspace:*"`。
-重启 `pnpm -C apps/server serve`，画布左侧「新建节点」就多一项**留言卡**。
+重启 `pnpm dev:server` + `pnpm dev`（或 `pnpm start`），底部「添加节点」和右键菜单里就多一项**留言卡**。
+
+> 生产构建里 `apps/web/src/assembly.ts` **刻意不 import 任何插件**；哪些插件算「自带」由
+> `apps/server/src/plugins/builtinPlugins.ts` 决定，其余可装卸件走插件管理页安装。
 
 ### 这一节用到的 API（点击直达）
 
 - [`ctx.nodes.register` 全字段](/canvas-data/node-types)
-- [`doc` 服务：transaction / updateNode](/services/doc)
+- [`doc` 服务：transaction / updateNode](/api/services/doc)
 - [`Service` 基类与 inject 硬依赖](/kernel/services)
 - [`useCanvasRender` 渲染上下文](/canvas-render/render-context)
 
@@ -235,9 +239,9 @@ curl http://127.0.0.1:8865/api/stamp/time
 
 ### 这一节用到的 API（点击直达）
 
-- [`ctx.routes`](/cloud-server/capabilities-routes) —— 同 path 先注册者优先、必须在 apply 同步注册
-- [`ctx.store`](/cloud-server/capabilities-store) —— 插件私有持久化（卸载即清）
-- [`ctx.jobs`](/cloud-server/capabilities-jobs) —— 定时任务（最小间隔 50ms、进程内不持久化）
+- [`ctx.routes`](/api/server/routes) —— 同 path 先注册者优先、必须在 apply 同步注册
+- [`ctx.store`](/api/server/store) —— 插件私有持久化（卸载即清）
+- [`ctx.jobs`](/api/server/jobs) —— 定时任务（最小间隔 50ms、进程内不持久化）
 - [后台插件系统总览](/cloud-server/server-plugins) —— 五种能力段与加载方式
 
 ## 3 · 连起来（2 分钟）
@@ -255,14 +259,14 @@ curl -X POST http://127.0.0.1:8865/api/stamp/log -H "content-type: application/j
 
 | 你写的 | 用的 API | 文档 |
 | --- | --- | --- |
-| 前端节点插件 | `ctx.nodes.register` / Service 上架 / `inject` | [案例 1](/examples/first-node) · [node-types](/canvas-data/node-types) · [kernel/services](/kernel/services) |
+| 前端节点插件 | `ctx.nodes.register` / Service 上架 / `inject` | [案例 1](/examples/01-first-node) · [node-types](/canvas-data/node-types) · [kernel/services](/kernel/services) |
 | content 组件 | `useCanvasRender` / props {id, data} | [渲染上下文](/canvas-render/render-context) |
-| 后台路由 | `ctx.routes.get` | [routes](/cloud-server/capabilities-routes) |
-| 后台存储 | `ctx.store.namespace` | [store](/cloud-server/capabilities-store) |
-| 后台定时 | `ctx.jobs.every` | [jobs](/cloud-server/capabilities-jobs) |
+| 后台路由 | `ctx.routes.get` | [routes](/api/server/routes) |
+| 后台存储 | `ctx.store.namespace` | [store](/api/server/store) |
+| 后台定时 | `ctx.jobs.every` | [jobs](/api/server/jobs) |
 
 ## 下一步
 
-- 想要更多前端花样（浮层 UI / 快捷键 / 配置面板 / 给别人提供服务）→ [示例](/examples/recipe-map) 8 个案例按需抄。
+- 想要更多前端花样（浮层 UI / 快捷键 / 配置面板 / 给别人提供服务）→ [示例](/examples/recipe-map) 10 个案例按需抄。
 - 想深挖后台（给 AI 加工具 / 中间件 / 热装 NPM 插件）→ [后台插件系统](/cloud-server/server-plugins)。
-- 手边常备 → [核心 API 总览](/core/) 与 [15 个内置服务](/services/)。
+- 手边常备 → [API 总览](/api/) 与 [内置服务](/api/services/)。

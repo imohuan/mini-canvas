@@ -293,8 +293,8 @@ export interface SelectionAttachReq {
 
 | 你想干的事 | 用哪个 | 落点 |
 | --- | --- | --- |
-| 声明"我这个 type 长什么样" | `ctx.nodes.register({ ..., in: Comp })` | 数据表 + `nodeRegistry` |
-| 往某个 type 的某个区域**叠**一个组件 | `ctx.nodes.contribute(type, region, Comp, { id, order })` | `nodeRegistry` 的段级槽 |
+| 声明"我这个 type 长什么样" | `ctx.nodes.register({ ..., in: Comp })` | 数据表 + 展示注册表（内部运行时） |
+| 往某个 type 的某个区域**叠**一个组件 | `ctx.nodes.contribute(type, region, Comp, { id, order })` | 展示注册表的段级槽 |
 | 往任意 type（含 `'*'` 通配）挂组件、还要带 `needs` / `props` | `ctx.nodes.attach(typeOrStar, { region, component, needs, props, id, order })` | `node/region` 场 |
 | 往**多选框**挂组件（跟具体类型无关） | `ctx.selectionRegion.attach({ region, component, ... })` | `selection/region` 场 |
 
@@ -362,7 +362,7 @@ export default defineNode({
 | 图片格子勾选 | `packages/plugins/plugin-image-grid-split/src/index.ts` | `ctx.nodes.contribute('image', 'over:inset', GridSplitOverlay, ...)` 往编辑浮层上叠勾选层 |
 | 节点状态层 | `packages/plugins/plugin-theme-canvas/src/components/node/base-node/NodeCardShell.vue` | 壳自己渲染 `state:overlay`（加载中 / 失败 / 插件自定义状态） |
 | 多选群组框 | `packages/plugins/plugin-multi-select/src/multiSelectPlugin.ts` | `ctx.selectionRegion.attach({ region: 'out:top', needs: ['selection'], ... })` |
-| 节点外壳 | `packages/plugins/plugin-theme-canvas/src/components/node/BaseNode.vue` | 合成 `nodeRegistry` + `node/region` 场，按区域词渲染 |
+| 节点外壳 | `packages/plugins/plugin-theme-canvas/src/components/node/BaseNode.vue` | 合成展示注册表 + `node/region` 场，按区域词渲染 |
 | 注册助手 | `packages/engine/canvas-data/src/canvas/registry/registerNodeType.ts` | `ctx.nodes.register` 内部调它，一次落数据 + 展示两张表 |
 | 展示注册表 | `packages/engine/canvas-data/src/canvas/registry/nodeRegistry.ts` | 存"哪个区域用哪个组件"，段名逐个过 `assertRegion` |
 | 区域读取 | `packages/engine/canvas-data/src/canvas/region.ts` | `nodeRegionStackEntries` 把两条写路径合成同一摞 |
@@ -596,8 +596,8 @@ export const name = 'stamp-node'
 // 类型图标（opaque 句柄）：仓库里的节点插件都传 SVG 字符串，主题按 currentColor 上色
 const STAMP_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 10h8M8 14h5"/></svg>'
-// 硬依赖：doc（数据那半边）与 nodeRegistry（展示那半边）
-export const inject = ['doc', 'nodeRegistry'] as string[]
+// 硬依赖 doc：注册节点一次落数据与展示两处
+export const inject = ['doc'] as string[]
 
 export function apply(ctx: Context) {
   // ① 注册一种新节点：数据 + 展示 + 建法，一次给全。
@@ -617,7 +617,7 @@ export function apply(ctx: Context) {
     // 只接文本上游；不声明 capacity = 不限条数
     inputs: [{ port: 'target', acceptsTypes: ['text'] }],
     outputs: [{ port: 'source', contentType: 'stamp' }],
-    // ② create：给"从菜单/命令建一个邮票"提供实现，自动挂进 nodeFactory
+    // ② create：给"从菜单/命令建一个邮票"提供实现，自动挂进画布背后的节点工厂
     create(position) {
       return ctx.get('doc').createNode('stamp', position, { rank: 1, note: '' })
     },
@@ -652,17 +652,15 @@ export function apply(ctx: Context) {
     order: 20,
   })
 
-  // ⑥ 诊断命令：把展示注册表里登记了什么念出来（读操作，不改任何东西）
+  // ⑥ 诊断命令：把节点类型的真实数据念出来（读操作，不改任何东西）
   ctx.commands.register({
     id: 'stamp-node:inspect',
-    title: '邮票：看看展示注册表',
+    title: '邮票：看看节点类型表',
     run: () => {
-      const reg = ctx.get<{
-        types(): string[]
-        get(type: string): { segments: Record<string, unknown> } | undefined
-      }>('nodeRegistry')
-      console.log('[stamp-node] 已登记展示的类型：' + reg.types().join(' / '))
-      console.log('[stamp-node] stamp 的区域：' + Object.keys(reg.get('stamp')?.segments ?? {}).join(' / '))
+      const doc = ctx.get('doc')
+      console.log('[stamp-node] 已登记类型：' + [...doc.types.keys()].join(' / '))
+      const stamp = doc.types.get('stamp')
+      console.log('[stamp-node] stamp 的声明尺寸：' + JSON.stringify(stamp?.defaultSize ?? null))
       return true
     },
   })
@@ -674,8 +672,8 @@ export function apply(ctx: Context) {
 1. `ctx.nodes.register` 是作者侧唯一入口 —— 它内部调 `registerNodeType(ctx, def)`，
    一次把数据与展示两张表都落好，并把这些注册挂进当前插件的 scope（卸载即回收，
    所以同名插件重装不会撞"类型已注册"）。
-2. 给了 `create` 就自动挂进 `nodeFactory`（服务名 `'nodeFactory'`），菜单 / 命令 / AI 工具都能
-   通过 `factory.create('stamp', pos)` 建节点。
+2. 给了 `create` 就自动挂进内部节点工厂（`nodeFactory` 不再是 ctx 服务名），菜单 / 命令 / AI 工具都能
+   经 `ctx.get('canvas').createNode('stamp', pos)` 建节点。
 3. `ctx.nodes.attach('*', …)` 里的 `*` 是**通配所有类型**：一条注册就让所有节点都长角标。
 4. `needs` 是"这条条目声明要用哪些能力包"—— 组件里用 `useCapability('node')` 取到。
    **最容易踩的坑是忘了写 `needs`**：那会静默 `undefined`，dev 下会有一条 warning 提醒。
@@ -690,7 +688,7 @@ export function apply(ctx: Context) {
    不留垫片是刻意的选择（垫片永久化就是"分不清谁是谁"的病根）。
 
 2. **一个 type 在三处是键，三处都"重复即抛"。**
-   `doc` 的类型表、`nodeRegistry`、`nodeFactory` 各以 `type` 为键，重复注册都会抛错。
+   `doc` 的类型表、展示注册表（内部运行时 `nodeRegistry`）与节点工厂各以 `type` 为键，重复注册都会抛错。
    好消息是热卸插件会把它们一起注销，所以同名插件重装（热重载）不会撞 —— 只要注册走了
    `ctx.nodes.register` 或 `registerNodeType`（它们把注销挂进了插件 scope）。
 
@@ -699,7 +697,7 @@ export function apply(ctx: Context) {
    想写 `out:bottom` 这类带冒号的区域，用 `segments: { 'out:bottom': Comp }` 更直观。
 
 4. **展示侧注册失败会整体回滚。**
-   如果 `nodeRegistry` 里这个 type 已被别人占用而数据表没有，`registerNodeType` 会**回滚数据侧**，
+   如果展示注册表里这个 type 已被别人占用而数据表没有，`registerNodeType` 会**回滚数据侧**，
    保证"要么两张表都注册、要么都不注册"，不会留下只落了一半的 type。
 
 5. **`needs` 忘了写 ≠ 能力没注册，但两者长得一样。**

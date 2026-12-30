@@ -81,26 +81,18 @@ curl http://127.0.0.1:8865/api/actions
 
 ### 第 4 步（可选）· 让第一个「插件路由」跑起来
 
-先写一个最小的后台插件，放进数据根下的插件目录即可（规则见 [后台插件系统](/cloud-server/server-plugins)）：
+先写一个最小的后台插件，放进数据根下的 `server-plugins/` 目录即可（规则见 [后台插件系统](/cloud-server/server-plugins)）：
 
 ```js
-// 文件：<数据根>/plugins/demo-plugin/dist/server.js
+// 文件：<数据根>/server-plugins/demo.js
+// 自包含单文件（data: URL 加载，不能 import 别的文件）
 export const name = 'demo'
 export function apply(ctx) {
   ctx.routes.get('/api/demo/hello', (c) => c.json({ ok: true }))
 }
 ```
 
-在同目录的 `package.json` 里声明入口：
-
-```json
-{
-  "name": "@your-scope/plugin-demo",
-  "plume": { "pluginName": "demo", "web": { "entry": "dist/web.js" }, "server": { "entry": "dist/server.js" } }
-}
-```
-
-然后重启服务，或按 [热装热卸](/cloud-server/hot-load) 走一遍即时装载，再发：
+然后重启服务，再发：
 
 ```bash
 curl http://127.0.0.1:8865/api/demo/hello
@@ -165,7 +157,7 @@ npx plume-canvas logs      # 后台运行的输出（默认最后 40 行，-n �
 | `list-tools` 子命令 | `cli.ts` `parseArgs()` | 不启服务，直接 `listTools()` 打印 MCP 工具名与描述后退出 |
 | `GET /api/actions` | `apps/server/src/routes/actions.ts` | 返回 `{ ok, version, changed, actions }`，`actions` 来自 ProviderRegistry |
 | `GET /health` | `apps/server/src/plugins/builtin/health.ts` | 内置插件注册的最简路由，固定 `{ ok: true }` |
-| 插件的 `/api/demo/hello` | 你自己写的 `dist/server.js` | 插件在 `apply` 里 `ctx.routes.get(...)` 注册，见 [routes 接口](/cloud-server/capabilities-routes) |
+| 插件的 `/api/demo/hello` | 你自己写的 `dist/server.js` | 插件在 `apply` 里 `ctx.routes.get(...)` 注册，见 [routes 接口](/api/server/routes) |
 
 ## 常见坑
 

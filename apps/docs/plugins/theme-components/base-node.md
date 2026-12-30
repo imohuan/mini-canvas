@@ -133,7 +133,7 @@ const node = useCapability('node')
 
 ## 注意事项
 
-1. **这是红线组件**。它的行为契约有专门的 66 条不变量文档（`docs/tmp/canvas-core-v2-survey/core-node-contract.md`），
+1. **这是红线组件**。它的行为契约有专门的不变量测试（`packages/engine/canvas-render/src/host/__tests__/` 与主题组件自身的 `__tests__/`），
    改端口几何前必须先读，尤其 §9「端口区默认值双源漂移」。
 2. **老段名已下线**：`content` / `top-toolbar` / `bottom-toolbar` / `overlay`
    传进去会**当场抛错**（不静默忽略），改用区域词表里的词。

@@ -44,7 +44,7 @@
 - **写口只有一个**：`doc` 的写方法全部经 `GraphDocument`，于是"记撤销 + 排队落盘 + 清单选"这三件事
   永远一起发生，插件作者不必记住它们，也**不该**自己去做。
 - **能脱离浏览器**：因为零 Vue、零 DOM，整层可以在 Node 里跑单测
-  （`packages/canvas-data` 的 `vitest.config.ts` 就是 `environment: 'node'`）。
+  （`packages/engine/canvas-data` 的 `vitest.config.ts` 就是 `environment: 'node'`）。
   想验证"连两条上游会不会被拒"，不用起浏览器。
 - **存储是一个开关**：文本与资源都走同一个 `save`，换后端是 `useAdapter` 一行的事，
   业务代码一行不改（云插件就是这么切到服务器的）。
@@ -106,10 +106,10 @@ base.services  // 已建好的 12 件实例（外加条件持有的 settingsPers
 
 | `ctx.get('名字')` | 是什么 | 谁在消费 | 专页 |
 | --- | --- | --- | --- |
-| `'save'` | 键值持久化（可插拔后端） | 宿主、配置桥、云插件 | [save](/services/save) · [本组 storage](/canvas-data/storage) |
-| `'doc'` | **数据那一格唯一的名字**：节点 + 边 + 事务 + 撤销 + 快照 + 订阅 | 几乎每个插件 | [doc](/services/doc) |
-| `'resources'` | 资源生命周期（object URL 的登记与回收） | 图片 / 视频 / 音频节点 | [resources](/services/resources) |
-| `'selection'` | 选中集（节点 + 边两桶） | 右键菜单、群组框、删除 | [selection](/services/selection) |
+| `'save'` | 键值持久化（可插拔后端） | 宿主、配置桥、云插件 | [save](/api/services/save) · [本组 storage](/canvas-data/storage) |
+| `'doc'` | **数据那一格唯一的名字**：节点 + 边 + 事务 + 撤销 + 快照 + 订阅 | 几乎每个插件 | [doc](/api/services/doc) |
+| `'resources'` | 资源生命周期（object URL 的登记与回收） | 图片 / 视频 / 音频节点 | [resources](/api/services/resources) |
+| `'selection'` | 选中集（节点 + 边两桶） | 右键菜单、群组框、删除 | [selection](/api/services/selection) |
 
 只有 `services` 上才有、**不再是服务名**的实例：
 `nodeStore`（节点表）、`edgeStore`（边表）、`graph`（图写入口）、`history`（撤销栈）、
@@ -120,9 +120,9 @@ base.services  // 已建好的 12 件实例（外加条件持有的 settingsPers
 
 | `ctx.get('名字')` | 谁提供 | 专页 |
 | --- | --- | --- |
-| `'tools'` | **内核自带**（`new Context()` 就有） | [tools](/services/tools) |
-| `'slots'` / `'settings'` | **画布能力层内置**（连 `new Context()` 也有） | [slots](/services/slots) · [settings](/services/settings) |
-| `'view'` / `'canvas'` | **渲染宿主**（要量 DOM、要拿 VueFlow 实例） | [view](/services/view) · [canvas](/services/canvas) |
+| `'tools'` | **内核自带**（`new Context()` 就有） | [tools](/api/services/tools) |
+| `'slots'` / `'settings'` | **画布能力层内置**（连 `new Context()` 也有） | [slots](/api/services/slots) · [settings](/api/services/settings) |
+| `'view'` / `'canvas'` | **渲染宿主**（要量 DOM、要拿 VueFlow 实例） | [view](/api/services/view) · [canvas](/api/services/canvas) |
 
 ### 装配骨架：四步
 
@@ -430,7 +430,7 @@ pnpm -C apps/docs/public/examples/canvas-data/index/plugin-ledger-demo test
 ## 自省：一次问清"这台画布装了什么"
 
 `ctx.surface()` 只读、零副作用，随时可调：它回答"有哪些服务、谁注入的、注册场里各有什么"。
-展开看 [自省：看清装了什么](/core/self-inspect)。
+展开看 [自省：看清装了什么](/api/self-inspect)。
 
 ~~~ts
 const s = ctx.surface()

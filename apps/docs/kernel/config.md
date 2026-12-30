@@ -185,7 +185,7 @@ ctx.settings.onChange(插件名, (key, value) => {})  // 订阅「只属于我�
 
 > `ctx.settings.onChange` 的 **`scope` 参数是必填的**（底层 `store.onChange(cb, { scope })` 的 scope 才是可选）。
 > 传本插件名 = 只听自己的；要全局订阅就用 `ctx.get('settings').onChange(cb)`。
-> `SettingsStore` 的完整方法表、面板怎么消费它，见 [`settings` 服务](/services/settings)。
+> `SettingsStore` 的完整方法表、面板怎么消费它，见 [`settings` 服务](/api/services/settings)。
 
 ### 六、在插件里「就地面向 config 变化做窄更新」
 

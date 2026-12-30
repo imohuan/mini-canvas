@@ -230,23 +230,21 @@ export function apply(ctx: Context, config?: EchoToolConfig): void {
 
 **accepts 与上游素材**：面板把连进节点的上游（文本内容、图片地址）按 `ToolResource` 形状收集起来（`{ id, kind, name, url?/value? }`），再按工具声明的 `accepts` 过滤 —— 工具没声明 accepts 就全收（与 list 的「缺省即全收」同一套语义）。run 里拿到的 `input.resources` 就是过滤后的素材；多模态模型用 `supportsInput` 把「能读图」声明进 accepts，纯文本模型就不用改任何代码。
 
-**工具与命令的区别**：`ctx.commands` 是画布内部动作 —— 删除、撤销、建节点，同步、无进度、不产出内容；`ctx.tools` 是外部能力调用 —— 可异步、带进度、有产物，通常还要吃进上游素材。想加「Ctrl+E 触发某某」用命令（案例 3），想加「调模型出图出文」用工具（本篇）。真实插件的注释明确区分过这两层，混着用会让快捷键背上网络请求、让面板背上状态机。
+**工具与命令的区别**：`ctx.commands` 是画布内部动作 —— 删除、撤销、建节点，同步、无进度、不产出内容；`ctx.tools` 是外部能力调用 —— 可异步、带进度、有产物，通常还要吃进上游素材。想加「Ctrl+E 触发某某」用命令（案例 3），想加「调模型出图出文」用工具（本篇）。内核 `ctx.tools` 的注释明确区分过这两层，混着用会让快捷键背上网络请求、让面板背上状态机。
 
-**重复登记撤销会误伤别人**：`ctx.tools.register` 内部已经把「从表里删掉这个工具」登记进本插件 scope。你若再手动登记一次（比如照着 `ctx.get('tools').register` 的返回句柄再 effect 一遍），卸载时会触发**两次**删除 —— 而工具表允许后来者用新条目顶替旧条目，第二次删除可能命中**别人顶替上来的同名工具**。真实插件的注释把这条写得很重：「重复登记会在同名工具已被别的插件顶替时误删他人的工具」，所以 `registerTextGenerationTools` 里只调 `registrar.register(def)`，不再叠加 effect。
+**重复登记撤销会误伤别人**：`ctx.tools.register` 内部已经把「从表里删掉这个工具」登记进本插件 scope。你若再手动登记一次（比如照着 `ctx.get('tools').register` 的返回句柄再 effect 一遍），卸载时会触发**两次**删除 —— 而工具表允许后来者用新条目顶替旧条目，第二次删除可能命中**别人顶替上来的同名工具**。内核 `ctx.tools.register` 内部已经把撤销登记进本插件作用域；再手动登记一次会在卸载时二次删除，可能误删后来顶替上来的同名工具。
 
-**⑧ 回收不用你管**：`ctx.tools.register` 内部已经把撤销登记进本插件的 scope。所以真实插件在注释里强调「不再重复登记」—— 你要是再手动登记一次撤销，卸载时可能把**别人后来顶替上来的同名工具**误删掉。
+**⑧ 回收不用你管**：`ctx.tools.register` 内部已经把撤销登记进本插件的 scope。所以不要再手动登记一次撤销。
 
 ## 仓库里的真实出处
 
 | 这篇里的做法 | 真实文件 | 真实行为 |
 | --- | --- | --- |
-| 插件壳（name/inject/apply + Config） | `packages/plugins/plugin-tool-text-generation/src/textGenerationPlugin.ts` | `inject = ['tools']`，apply 里调 `registerTextGenerationTools(ctx, options)` |
-| ToolDef 全字段（produces/accepts/params/templates/run） | `packages/plugins/plugin-tool-text-generation/src/textGenerationTools.ts` | `createTextGenerationTool` 返回完整 ToolDef，`name = 'text.generate:' + modelId` |
-| params 声明式 UI 的真实写法 | 同上（`paramsOf(cap)`，词表见 `packages/engine/kernel/src/toolRegistry.ts` 的 `ToolParamDef`） | `type: 'select' / 'number' / …`，配 `options / min / max / step / unit` |
-| run 先提交、后轮询的异步形态 | 同上 `run(input, runCtx)` | POST `/api/tasks` 拿 taskId，返回 ToolPollFn；失败收敛成 `{ ok:false, error }`，不返回假 running |
-| 「批量注册多个模型」的复用入口 | 同上 `createTextGenerationTools` / `registerTextGenerationTools` | `models.map(cap => createTextGenerationTool(cap, options))` 后逐个 `registrar.register(def)` |
-| 面板按声明画参数、组装 invoke 输入 | `packages/plugins/plugin-node-image/src/panelSource.ts` + `ImageGeneratePanel.vue` | `resolveToolParams` 算默认值；点发送时 `{ prompts, resources, params }` 传给 `tools.invoke` |
-| package.json 的 plume 段 | `packages/plugins/plugin-tool-text-generation/package.json` | `title / description / pluginName / installable` |
+| 插件壳（name/inject/apply） | `apps/docs/public/examples/tools/plugin-tool-demo/src/index.ts` | `inject = ['tools']`，apply 里逐个 `ctx.tools.register(def)` |
+| ToolDef 全字段（produces/accepts/params/templates/run） | `packages/engine/kernel/src/toolRegistry.ts` | `ToolDef` / `ToolParamDef` / `ToolInput` / `ToolResult` 的真实定义 |
+| params 声明式 UI 的写法 | 同上（`ToolParamDef`） | `type: 'select' / 'number' / …`，配 `options / min / max / step / unit` |
+| 面板按声明画参数、组装 invoke 输入 | `packages/plugins/plugin-bottom-bar/src/panelSource.ts` + `NodeBottomBar.vue` | `resolveToolParams` 算默认值；点发送时 `{ prompts, resources, params }` 传给 `tools.invoke` |
+| package.json 的 plume 段 | `apps/docs/public/examples/tools/plugin-tool-demo/package.json` | `title / description / pluginName / installable` |
 
 ## 常见坑
 

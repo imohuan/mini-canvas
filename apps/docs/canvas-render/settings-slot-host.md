@@ -3,7 +3,7 @@
 
 **一句话定位**：**`SettingsHost` 是「设置面板的宿主」—— 它提供窗口外壳（遮罩 / 居中 / 标题栏 / ✕ / Esc），里面画什么由主题槽的赢家决定；`SlotHost` 是「通用槽宿主」—— 给一个槽名，就把插件放进去的东西按顺序渲染出来；`settingsSourceFrom` 是把内核配置数据源适配成面板接口的一行函数。**
 
-**它属于哪一档**：**渲染层提供的 UI 宿主**。源码：`packages/engine/canvas-render/src/components/SettingsHost.vue`、`SettingsShell.vue`、`SlotHost.vue`、`settingsSource.ts`、`settingsPanelTypes.ts`、`contracts/settingsField.ts`。
+**它属于哪一档**：**渲染层提供的 UI 宿主**。源码在 `packages/engine/vue-render/src/`：`components/SettingsHost.vue`、`components/SettingsShell.vue`、`SlotHost.vue`、`components/settingsSource.ts`、`components/settingsPanelTypes.ts`、`contracts/uiCatalog.ts`；字段控件令牌在 `packages/engine/canvas-render/src/contracts/settingsField.ts`。canvas-render 对 SettingsHost / SettingsShell / SlotHost / settingsSourceFrom 做同名转发导出。
 
 ## 它是什么
 
@@ -119,21 +119,22 @@ defineProps<{
      格式：Vue 单文件组件
      位置：CanvasHost 的 #ui 插槽内；开关由宿主自己的状态决定 -->
 <script setup lang="ts">
-import { CanvasHost, SettingsHost } from '@plume-canvas/canvas-render'
-import { APP_PLUGINS } from './assembly'
+import { CanvasProvider, CanvasHost, SettingsHost } from '@plume-canvas/canvas-render'
 import { ref } from 'vue'
 
 const settingsOpen = ref(false)
 </script>
 
 <template>
-  <CanvasHost :plugins="APP_PLUGINS">
-    <template #ui>
-      <!-- ① 打开时挂载：外壳 + 赢家内容都在这一个组件里 -->
-      <SettingsHost v-if="settingsOpen" />
-      <button @click="settingsOpen = true">打开设置</button>
-    </template>
-  </CanvasHost>
+  <CanvasProvider :plugins="plugins">
+    <CanvasHost>
+      <template #ui>
+        <!-- ① 打开时挂载：外壳 + 赢家内容都在这一个组件里 -->
+        <SettingsHost v-if="settingsOpen" />
+        <button @click="settingsOpen = true">打开设置</button>
+      </template>
+    </CanvasHost>
+  </CanvasProvider>
 </template>
 ```
 
@@ -171,7 +172,7 @@ defineEmits<{ (e: 'close'): void }>()
 ### 五、settingsSourceFrom 与 SettingsPanelSource
 
 ```ts
-// 源码：packages/engine/canvas-render/src/components/settingsSource.ts
+// 源码：packages/engine/vue-render/src/components/settingsSource.ts
 export function settingsSourceFrom(ctx: Context): SettingsPanelSource
 ```
 
@@ -233,7 +234,7 @@ const Field = injectSettingsFieldRenderer()   // ① 不在设置面板子树内
 | `packages/plugins/plugin-theme-components/src/components/settings/PluginSettingsContent.vue` | 设置面板（`settingsPanel` 唯一赢家）：读 `settings.nav` / `settings.tab` / `settingsGroup/<key>` 三种槽；字段控件按 ui 目录取 |
 | `packages/plugins/plugin-theme-components/src/index.ts` | `ctx.theme.register("settingsPanel", PluginSettingsContent, …)` 注册默认赢家 |
 | `packages/engine/canvas-render/src/host/CanvasSurface.vue` | overlay 槽的唯一渲染点 |
-| `packages/engine/canvas-render/src/components/__tests__/settingsSource.test.ts` | `settingsSourceFrom` 的行为测试 |
+| `packages/engine/vue-render/src/__tests__/settingsSource.test.ts` | `settingsSourceFrom` 的行为测试 |
 
 ## 完整例子
 

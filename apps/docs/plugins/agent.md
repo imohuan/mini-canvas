@@ -265,7 +265,7 @@ Agent 画布自带三个**只读**的生成工具（走 `/mcp`，不用页面开
 **后台插件经 `ctx.agent.use` 注册的中间件，拦截的正是本插件发来的每一轮对话**：
 HTTP 路由收到 `{canvasId, text}` → 先跑中间件链（可改写 text / 直接拦截）→ 再交给 AgentRuntime。
 所以你可以不碰前端一行代码，就在后台给对话脱敏、补上下文、按配额拦截 ——
-见 [agent 能力详解](/cloud-server/capabilities-agent)。
+见 [agent 能力详解](/api/server/agent)。
 
 ## 源码出处
 

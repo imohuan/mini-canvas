@@ -406,5 +406,5 @@ svc.exit(nodeId)
 | 往按钮组插一条 + 下拉二级菜单 | `packages/plugins/plugin-demo-kit/src/ui-slots/DemoTopEntry.vue` |
 | 注册默认顶栏 + 功能模式（裁剪/扩展，bottomBar: null） | `packages/plugins/plugin-node-image/src/nodeImagePlugin.ts` |
 | 默认底栏的注册者（与节点插件平等） | `packages/plugins/plugin-bottom-bar/src/nodeBarPlugin.ts` |
-| 服务本体（裁决规则全在这一个文件） | `packages/plugins/plugin-theme-canvas/src/components/node/nodeToolbarService.ts` |
+| 服务本体（裁决规则全在这一个文件） | `packages/engine/canvas-render/src/toolbar/nodeToolbarService.ts` |
 | 解析面板（顶/底各一个） | 同目录 `NodeModeTopBar.vue` / `NodeModeBottomBar.vue` |

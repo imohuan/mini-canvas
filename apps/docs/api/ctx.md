@@ -70,5 +70,5 @@
 
 | 方法 | 签名 | 干什么 |
 | --- | --- | --- |
-| `surface` | `surface(): SurfaceReport` | 只读快照：服务 / 注册场 / 条目 / 命令 / 工具 / 事件 —— 见 [自省](/core/self-inspect) |
+| `surface` | `surface(): SurfaceReport` | 只读快照：服务 / 注册场 / 条目 / 命令 / 工具 / 事件 —— 见 [自省](/api/self-inspect) |
 

@@ -84,13 +84,13 @@
 | 逐帧调用，不要动画 | `animate: false` |
 
 按 `F` /「整理画布」聚焦时，避开界面条、留白、节点顶栏这三项由设置面板「布局 → 自动布局聚焦」控制
-（`focusIncludeBars` / `focusPadding` / `focusIncludeNodeTopBar`），细节见 [`view`](/services/view#按-f-聚焦时用哪套参数用户可调)。
+（`focusIncludeBars` / `focusPadding` / `focusIncludeNodeTopBar`），细节见 [`view`](/api/services/view#按-f-聚焦时用哪套参数用户可调)。
 
 ## 四、`canvas` 动作
 
 建节点、列可建类型、选中、聚焦、进出模式、打组、通知、跑/取消底栏动作，
 以及 `runCommand / listCommands / hasCommand` 和快捷键改键接口。
-详细签名看 [`canvas`](/services/canvas)。
+详细签名看 [`canvas`](/api/services/canvas)。
 
 ## 五、命令与插件管理器
 

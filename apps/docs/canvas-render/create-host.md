@@ -276,7 +276,7 @@ Plume.installPlugin({ name: 'x', apply(ctx) { /* … */ } })
 
 | 文件 | 它在干什么 |
 | --- | --- |
-| `packages/engine/canvas-render/src/host/CanvasHost.vue` | **唯一生产调用点**：`onMounted` 里 `await createPlumeHost({ adapter, manifest, coldPlugins: props.plugins, nodeRegistry, seedDefault: props.seed, dev: props.dev })`，然后 `exposeToWindow(props.windowKey)` |
+| `packages/engine/canvas-render/src/host/CanvasProvider.vue` | **生产启动调用点**：`onMounted` 里 `await createPlumeHost({ adapter, manifest, coldPlugins: props.plugins, seedDefault: props.seed, dev: props.dev })`，然后 `exposeToWindow(props.windowKey)`；CanvasHost 只负责渲染 |
 | `packages/engine/canvas-render/src/host/__tests__/createPlumeHost.test.ts` | 门面行为测试：seed 语义、热装热卸重载、manifest、`dev` 落位、window key 清理 |
 | `packages/engine/canvas-render/src/host/__tests__/fullchain.test.ts` | 全链路集成测试：建图 → 编辑 → 落盘 → 二次启动恢复 |
 | `packages/engine/canvas-render/src/host/__tests__/createPlumeHostPersist.test.ts` | 配置持久化桥（`persistSettings`）的行为测试 |

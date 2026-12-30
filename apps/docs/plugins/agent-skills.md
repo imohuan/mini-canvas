@@ -1,5 +1,7 @@
 # Agent 技能库：装一次，所有 Agent 共用
 
+> 使用视角的快速说明见 [Agent 对话](/guide/agent#技能库)；本篇是技能库的完整规则与插件开发写法。
+
 **一句话**：Agent 技能不再塞进插件包里。技能装在数据根的共享库 `<数据根>/skills/<技能名>/`，
 哪个 Agent 要用，就给它建一条真实目录链接；新增技能只改远程清单，不用重新发布插件。
 
@@ -263,4 +265,4 @@ KV 和 Provider 只读清单。所以技能功能出问题，只需要更新 `pl
 ## 九、深入阅读
 
 - 完整实施计划、单测与实测记录：[2026-12-04-agent-skill-registry-and-provider-skill-refs.md](https://github.com/imohuan/mini-canvas/blob/main/docs/superpowers/plans/2026-12-04-agent-skill-registry-and-provider-skill-refs.md)
-- Agent 插件整体怎么对接后台：[Agent 插件](/cloud-server/bridge-agent)
+- Agent 插件整体怎么对接后台：[Agent 插件](/plugins/agent)

@@ -39,7 +39,7 @@ kernel  ←  canvas-data  ←  canvas-render  ←  plugins
 | `@plume-canvas/plugin-sdk` | 插件作者的薄入口（重导出 kernel + canvas-data） | 与 canvas-data 一样 |
 | `@plume-canvas/web` | 成品应用出口（一行 `CanvasHost` 出画布） | 与 canvas-render 一样 |
 
-分层怎么分工看 [三层是怎么分工的](/intro/three-layers)；每个服务是谁提供的、怎么用，看 [内置服务](/services/)。
+分层怎么分工看 [三层是怎么分工的](/intro/three-layers)；每个服务是谁提供的、怎么用，看 [内置服务](/api/services/)。
 
 ### 内核里到底导出了什么
 
@@ -245,7 +245,7 @@ ctx.on('ctx:ready', ({ plugins }) => console.log('就绪，本批激活：', plu
 | `tools` | **内核自带，恒在** | 外部能力注册表（文生图 / 图生文这类「生成工具」，按名调用） |
 
 `slots` / `settings` 由画布能力层提供；`doc` / `save` / `selection` / `resources` 由基础插件注入；
-`view` / `canvas` 由渲染宿主注入。**完整清单和每个服务的用法，看 [内置服务总览](/services/)。**
+`view` / `canvas` 由渲染宿主注入。**完整清单和每个服务的用法，看 [内置服务总览](/api/services/)。**
 
 ```ts
 // 想看这台内核上「有什么能取」：一次读全（只读、零副作用）
@@ -395,7 +395,7 @@ ctx.stop()                               // ④ 停：倒序清光，可重新 s
 4. **`apply` 里抛错 = 该插件进 `failed`，错误继续往上抛**（`start()` / `installPlugin()` 会 reject / throw）。
    半成品副作用已被回收，可以用同一个名字重装。
 5. **老服务名坑**：`inject: ['nodeStore']` 会让插件**永久停在 PENDING** —— 那几个名字已下线合并成 `doc`，
-   写依赖前先查 [内置服务](/services/)。
+   写依赖前先查 [内置服务](/api/services/)。
 6. **属性直读（`ctx.greeter`）只在插件 `apply(ctx)` 里成立**。写组件、写宿主时请用 `ctx.get('greeter')`。
 
 ## 接下来读哪篇

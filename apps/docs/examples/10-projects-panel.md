@@ -193,15 +193,18 @@ const hasCanvas = computed(() => {
 最后把插件加进成品装配即可（应用级、项目页就启动）：
 
 ```ts
-// 文件：apps/web/src/assembly.ts
+// 文件：apps/web/src/dev-plugins.ts（节选，dev 静态装配清单）
 import { projectPanelPlugin } from 'my-project-panel'
 
-export const APP_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [
+export const DEV_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [
   // …其它应用级插件
   { plugin: projectPanelPlugin, kind: 'app', reason: '项目页工作台面板' },
   // …画布级插件
 ]
 ```
+
+生产构建里 `apps/web/src/assembly.ts` 刻意不 import 任何插件；要让插件随产品自带，
+把它登记进 `apps/server/src/plugins/builtinPlugins.ts` 的 `BUILTIN_PLUGINS`。
 
 ## 为什么按钮会自己变可用
 

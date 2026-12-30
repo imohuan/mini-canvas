@@ -100,7 +100,7 @@ function onConnectStart(payload: { event: MouseEvent; type: 'source' | 'target' 
 ## 注意事项
 
 1. **红线组件**：端口几何有"双源漂移"历史（宿主回落 `portZoneWidth = 86` 与本插件 Config 默认 `10`），
-   动端口前必须先对齐 —— 见 `docs/tmp/canvas-core-v2-survey/core-node-contract.md` §9。
+   动端口前必须先对齐 —— 见 `MovingHandle.vue` 的 scoped 样式与相关行为测试。
 2. **`visible` 与 `blocked` 是两件事**：前者只让球变透明，那块区域**照样能点**；
    要真正不能连必须用 `blocked`。这是当年"按钮藏了还能拖出线"那个 bug 的修法。
 3. **`position` 必须与节点实际端口方向一致**：写死方向会让跟随与停靠位置算错。

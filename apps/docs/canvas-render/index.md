@@ -34,23 +34,35 @@
 
 所以这一层的手艺就四样：**建宿主 → 翻译数据 → 发放上下文 → 装配插件**。
 
-## 怎么用：两大入口
+## 怎么用：两个身份、两大入口
 
-`src/index.ts` 给两个入口，按场景挑一个：
+`canvas-render` 有两个身份：
+
+1. **画布渲染宿主**：把数据层的数据真正画到屏幕上。`src/index.ts` 给两个入口，按场景挑一个：
 
 | 入口 | 形态 | 什么时候用 |
 | --- | --- | --- |
-| `CanvasHost` | Vue 组件 | 你的项目本来就是 Vue。一行渲染出完整画布（含插件装配、上下文、交互、落盘） |
+| `CanvasProvider` + `CanvasHost` | Vue 组件 | 你的项目本来就是 Vue。`CanvasProvider` 建内核、装插件；`CanvasHost` 只负责画布渲染与交互 |
 | `createPlumeHost()` | 异步函数 | 不在 Vue 里（Node 测试、自己手写渲染），或者你要拿宿主句柄自己驱动数据 |
 
-两个入口的关系：**`CanvasHost` 内部就是调 `createPlumeHost()`**。所以「用哪个」其实是在问「要不要顺手把画面也给我画好」。
+2. **插件系统门面**：把 `window.PlumeUI`（或你指定的 windowKey）挂到 window 上，让外部脚本、AI、调试工具能操作画布：
+
+```ts
+window.PlumeUI.getContext()            // 拿到 ctx
+window.PlumeUI.getContext().surface()  // 拿到自省快照
+window.PlumeUI.listPlugins()           // 已装插件
+window.PlumeUI.installPlugin(mod)      // 热装
+```
+
+**`CanvasProvider` 负责启动**（建 `createPlumeHost` → 装插件 → start → `windowKey` 暴露），
+**`CanvasHost` 只消费 `CanvasProvider` 提供的上下文**，不再自己启动。两个组件通常一起用：
 
 ```vue
 <!-- 文件：你的应用里的某个页面组件（例如 src/CanvasPage.vue）
      格式：Vue 单文件组件（声明式路线）
-     位置：告诉它装哪些插件，剩下的它全包 -->
+     位置：CanvasProvider 装插件，CanvasHost 画画面 -->
 <script setup lang="ts">
-import { CanvasHost } from '@plume-canvas/canvas-render'
+import { CanvasProvider, CanvasHost } from '@plume-canvas/canvas-render'
 import { themeComponentsPlugin } from '@plume-canvas/plugin-theme-components'
 import { themeCanvasPlugin } from '@plume-canvas/plugin-theme-canvas'
 import { nodeTextPlugin } from '@plume-canvas/plugin-node-text'
@@ -62,7 +74,9 @@ const plugins = [themeComponentsPlugin, themeCanvasPlugin, nodeTextPlugin]
 <template>
   <!-- ② CanvasHost 自己不吃尺寸，铺满谁由父容器决定 -->
   <div style="width: 100vw; height: 100vh">
-    <CanvasHost :plugins="plugins" window-key="Plume" />
+    <CanvasProvider :plugins="plugins" window-key="Plume">
+      <CanvasHost />
+    </CanvasProvider>
   </div>
 </template>
 ```
@@ -89,16 +103,21 @@ host.stop()                        // ⑥ 回收全部插件副作用 + 清掉 w
 
 两篇专门的用法手册：[createPlumeHost 用法](/canvas-render/create-host)、[CanvasHost / CanvasSurface](/canvas-render/canvas-host)。
 
-## 它注入的三件服务
+## 它注入的服务
 
-`createPlumeHost` 的装配顺序是：**建 Context → 装基础插件（canvas-data 的画布服务）→ 注入渲染层三件 → 冷启动业务插件 → start**。
+`createPlumeHost` 的装配顺序是：**建 Context → 装基础插件（canvas-data 的画布服务）→ 注入渲染层服务 → 冷启动业务插件 → start**。
 
-渲染层独有的两个服务（**内核与数据层都拿不到**，因为都要 DOM、或要管画布动作）：
+渲染层负责注入的服务（**内核与数据层都拿不到**，因为都要 DOM、或要管画布动作）：
 
 | ctx 服务名 | 谁建 | 为什么必须由渲染层给 | 插件拿它能干什么 |
 | --- | --- | --- | --- |
-| `view` | `new ViewService({ nodeStore })` | 实测尺寸只能量 DOM；视口要等 VueFlow 后端 | 几何、缩放、平移、`fitTo` 取景、坐标换算 |
+| `view` | `new ViewService({ nodeStore, layout, viewport })` | 实测尺寸只能量 DOM；视口要等 VueFlow 后端 | 几何、缩放、平移、`fitTo` 取景、坐标换算 |
 | `canvas` | `new CanvasService(ctx)` | 建节点、选中、模式、提示、命令执行要统一门面 | 建节点、取景、打组、提示、跑命令 |
+| `canvasBoot` | `createCanvasBoot()` | 读画布前换数据源、算构图前等异步初始化 | 插件登记启动时序（见 [canvas-host](/canvas-render/canvas-host)） |
+| `nodeToolbar` | `new NodeToolbarService()` | 节点上下状态栏的会话与模式注册 | 控制栏模式注册（见 [node-toolbar](/api/services/node-toolbar)） |
+
+它还注册了「标准能力包」（`capability` 注册场，order 100）：`node` / `selection` / `selected` / `zoom` / `tools`，
+组件在 `needs` 里声明后由 `useCapabilities()` 按名取；插件注册更小 order 的同名能力即可整套替换。
 
 ```ts
 // 片段：插件里怎么硬依赖这三件（真实装配见 packages/engine/canvas-render/src/host/createPlumeHost.ts）
@@ -109,7 +128,7 @@ const rect = view.getNodeRect(nodeId)            // ③ { id, x, y, w, h }，flo
 
 `view` 是「先给空壳，之后再接后端」的结构，这点很重要：
 
-- 视口：宿主先建空壳注入 ctx，等 `CanvasSurface` 挂载、拿到 VueFlow 实例之后才 `attachBackend`。在此之前**读的是默认值、写的是空操作**（详见 [view 服务](/services/view)）。
+- 视口：宿主先建空壳注入 ctx，等 `CanvasSurface` 挂载、拿到 VueFlow 实例之后才 `attachBackend`。在此之前**读的是默认值、写的是空操作**（详见 [view 服务](/api/services/view)）。
 - 几何：对象一建好就能读 store 里**声明**的尺寸，但「实测尺寸」要等节点 DOM 挂上、ResizeObserver 跑起来才有 —— 在那之前 `nodeSize` 返回的是「实测 > node.size > 类型默认」这条回退链上的后两项。
 
 ## index.ts 导出了什么（按功能分组清点）
@@ -143,7 +162,12 @@ const rect = view.getNodeRect(nodeId)            // ③ { id, x, y, w, h }，flo
 | 事件桥 | `RenderEvents`、`toDragPayload`、`DragEventPayload` | 宿主广播的画布手势/数据事件名（插件 `ctx.on` 订阅） |
 | 可视区几何 | `viewportRectInFlow`、`rectsOverlap`、`expandRect`、`FlowRect` | 视口变换 → flow 可视矩形 + 相交判定 |
 | 合帧与日志 | `createCoalescer`、`rafScheduler`、`manualScheduler`、`createV2Logger` | 高频值合帧成一帧一次；统一诊断日志 |
-| 设置面板数据 | `settingsSourceFrom`、`SettingsPanelSource`、`SETTINGS_FIELD_RENDERER`、`injectSettingsFieldRenderer` | 设置面板消费的最小接口 + 字段控件下发令牌（见 [SettingsHost / SlotHost](/canvas-render/settings-slot-host)） |
+| 设置面板数据 | `settingsSourceFrom`、`SettingsPanelSource`、`SETTINGS_FIELD_RENDERER`、`injectSettingsFieldRenderer` | 设置面板消费的最小接口 + 字段控件下发令牌（实现在 `packages/engine/vue-render`，本包转发导出；见 [SettingsHost / SlotHost](/canvas-render/settings-slot-host)） |
+| 给插件作者用的运行时 hooks | `useCanvasRender`、`useCapabilities`、`useUiComponent`、`useThemeColor`、`useSoleNodeSelected` | 渲染上下文、能力包、按名取组件、主题色、单一选中判定 |
+
+为什么把「几何纯函数」也放这儿：吸附带几何、反馈判定、裁剪几何不摸 DOM、不碰 Vue，
+但它们是**显示概念**（不是数据语义），所以住在渲染层并能脱离浏览器单测。判断一段逻辑放哪层：
+**只依赖框架 → kernel；只依赖数据 → canvas-data；要摸 DOM / VueFlow → canvas-render；只服务某个具体功能 → 那个插件里。**
 
 顺手记两条**已下线**的东西，别照老文档写：
 
@@ -154,7 +178,7 @@ const rect = view.getNodeRect(nodeId)            // ③ { id, x, y, w, h }，flo
 
 ```
 你的 Vue 组件
-  └─ <CanvasHost :plugins="[皮肤, 业务节点…]" />
+  └─ <CanvasProvider :plugins="[皮肤, 业务节点…]"> <CanvasHost /> </CanvasProvider>
        │ ① onMounted 里 await createPlumeHost() 建宿主 host（ctx 已 start）
        │ ② host.ctx 里服务齐了：doc/save/selection/command/…（数据层给的）
        │                            + view/canvas（本包给的）
@@ -175,8 +199,8 @@ const rect = view.getNodeRect(nodeId)            // ③ { id, x, y, w, h }，flo
 
 | 文件 | 它在干什么 |
 | --- | --- |
-| `apps/web/src/App.vue` | 成品应用：`<CanvasHost :plugins="APP_PLUGINS" …>` 一行挂真画布，`#ui` 插槽里塞 SettingsHost / 小地图 / Agent 面板 |
-| `apps/web/src/assembly.ts` | `APP_PLUGINS`：成品应用的装配清单（数组顺序即装载顺序） |
+| `apps/web/src/App.vue` | 成品应用：`<CanvasProvider>` + `<CanvasHost>` 挂真画布，`#ui` 插槽里塞 SettingsHost / Agent 面板 / 小地图容器 |
+| `apps/web/src/dev-plugins.ts` / `apps/server/src/plugins/builtinPlugins.ts` | dev 静态装配清单 / 生产自带插件清单（`apps/web/src/assembly.ts` 本身不 import 插件） |
 | `packages/engine/canvas-render/src/host/CanvasHost.vue` | 建宿主 + 订阅数据自动重灌 + 主题装配 + 转发 VueFlow 事件 |
 | `packages/engine/canvas-render/src/host/__tests__/createPlumeHost.test.ts` | 门面行为的测试：seed、热装热卸、manifest、`exposeToWindow` 清理 |
 | `packages/plugins/plugin-theme-components/src/index.ts` | 往 `ui` 目录注册通用件、注册 settingsPanel 与外观变量 |
@@ -196,7 +220,7 @@ const rect = view.getNodeRect(nodeId)            // ③ { id, x, y, w, h }，flo
 
 1. **它不是「业务插件」，是包**。`packages/plugins/*` 里找不到 canvas-render；它和 kernel / canvas-data 一样是基础包：被插件依赖，不依赖插件。
 2. **`view` 在纯数据层拿不到（返回 `undefined`，不抛）**。Node 环境里用纯内核 `new Context()` 跑数据逻辑时取不到它；要用就得先建渲染宿主。
-3. **`view` 的视口部分在 CanvasSurface 挂载前是「假可用」**：读得到默认值 `{x:0,y:0,zoom:1}`、写什么都不发生。插件 `apply` 里立刻读视口就会踩这个 —— 详见 [view 服务](/services/view)；要「没就绪就报错」的严格语义，用 `useCanvasRender().flow`（`CanvasFlowNotReadyError`）。
+3. **`view` 的视口部分在 CanvasSurface 挂载前是「假可用」**：读得到默认值 `{x:0,y:0,zoom:1}`、写什么都不发生。插件 `apply` 里立刻读视口就会踩这个 —— 详见 [view 服务](/api/services/view)；要「没就绪就报错」的严格语义，用 `useCanvasRender().flow`（`CanvasFlowNotReadyError`）。
 4. **渲染组件必须在 `CanvasHost` 的渲染子树里**。`useCanvasRender()` 在子树外会**抛错**（这是故意的：这些组件本来就依赖宿主能力）。宿主自己的业务 UI 要放进 `<template #ui>`。
 5. **组件句柄要 markRaw**。往 VueFlow 的 node-types/edge-types 塞 `.vue` 组件时必须包一层 `markRaw`（或整表放 `shallowRef`），否则 Vue 会深代理组件对象，控制台刷「组件被 reactive 化」警告。CanvasHost 已处理，你手写渲染时才要注意。
 6. **theme-canvas 不是必需品**。不装它，画布里节点是「裸内容」（没有卡片壳、端口、背景）—— 架构上允许，「一行渲染出好看的画布」才是它的活。

@@ -5,11 +5,11 @@
 
 | 能力 | 一句话 | 页面 |
 | --- | --- | --- |
-| `ctx.routes` | 加一个 HTTP 接口 | [routes](/api/server-routes) |
-| `ctx.store` | 插件私有的持久化命名空间 | [store](/api/server-store) |
-| `ctx.jobs` | 定时 / 延时任务 / 事件订阅 | [jobs](/api/server-jobs) |
-| `ctx.mcp` | 给 AI 加一个可调用的 MCP 工具 | [mcp](/api/server-mcp) |
-| `ctx.agent` | 拦截 / 改写一次对话轮次 | [agent](/api/server-agent) |
+| `ctx.routes` | 加一个 HTTP 接口 | [routes](/api/server/routes) |
+| `ctx.store` | 插件私有的持久化命名空间 | [store](/api/server/store) |
+| `ctx.jobs` | 定时 / 延时任务 / 事件订阅 | [jobs](/api/server/jobs) |
+| `ctx.mcp` | 给 AI 加一个可调用的 MCP 工具 | [mcp](/api/server/mcp) |
+| `ctx.agent` | 拦截 / 改写一次对话轮次 | [agent](/api/server/agent) |
 
 ## 后端插件的形状
 
@@ -24,6 +24,8 @@ export function apply(ctx) {
 
 因为是按 `data:` URL 加载的**单文件**（没有依赖解析），插件必须自包含：
 import 不了别的包，只能用宿主一定有的东西（例如 `hono` 的处理函数签名）。
+五种能力段各自的完整写法、每步解释与常见坑，见各能力页；系统层面的加载与信任边界见
+[后台插件系统](/cloud-server/server-plugins)。
 
 ## 共同点
 
@@ -37,3 +39,11 @@ import 不了别的包，只能用宿主一定有的东西（例如 `hono` 的�
 Hono 首次 `fetch` 后路由表冻结。所以**路由必须在 `ctx.start()` 之前注册**（装载期）。
 运行期新装的插件路由靠一条 catch-all 兜底代理命中，无需重启。
 
+## 相关页面
+
+| 想干什么 | 看哪篇 |
+| --- | --- |
+| 写一个后台插件（五种能力段总览与加载流程） | [后台插件系统](/cloud-server/server-plugins) |
+| 不重启就装 / 卸插件、从 NPM 装 | [热装热卸](/cloud-server/hot-load) |
+| 内置服务与磁盘存储布局 | [内置服务](/cloud-server/builtin-services) |
+| 平台（provider）配置与启停 | [平台配置](/cloud-server/provider-settings) |

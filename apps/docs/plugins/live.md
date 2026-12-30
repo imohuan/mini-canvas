@@ -3,7 +3,7 @@
 这一页**不是一个普通文档页** —— 它在浏览器里直接调画布的自省 API，
 把你**当前这台画布**的真实注册情况摊出来。
 
-数据来源是 `ctx.surface()`（怎么做到的见 [自省](/core/self-inspect)）。
+数据来源是 `ctx.surface()`（怎么做到的见 [自省](/api/self-inspect)）。
 
 <SurfaceReport />
 

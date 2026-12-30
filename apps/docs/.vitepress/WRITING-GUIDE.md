@@ -7,8 +7,7 @@
 
 **任何一句 API 描述、任何一个方法签名、任何一处"谁在调用它"，都必须来自当前源码。**
 
-项目里另有一份老文档 `docs/代码开发/`，可以**当参考**（结构、术语、踩过的坑），
-但**不能照抄** —— 那里的很多内容对应老版本代码，已经过期。凡有冲突，**以源码为准**。
+历史归档在 `backup/docs-2026-11-03/`，只能当参考，不能照抄 —— 很多内容对应老版本代码。凡有冲突，**以源码为准**。
 
 核实手段（按优先级）：
 
@@ -18,7 +17,7 @@
 
 **禁止编造**：不确定的方法、不存在的参数、臆想的调用点，宁可不写。
 
-## 二、API 参考页的结构（`/api/`、`/services/`、`/core/`）
+## 二、API 参考页的结构（`/api/` 与 `/api/services/`）
 
 > API 分类是**纯参考**，只回答"有哪些 API、怎么用"，**不铺教学**。
 > 禁止类比、"为什么需要它"、长故事、整包照抄的完整例子 —— 那些属于入门/示例分类。
@@ -39,7 +38,7 @@
 ## 二·补、入门 / 示例 / 插件分类的结构
 
 这几类才是教学，可保留完整叙事（是什么 / 为什么 / 完整例子 / 常见坑）。
-写 UI 前先读 `docs/design/ui-style-guide.md`。
+写 UI 前先读 `backup/docs-2026-11-03/design/ui-style-guide.md`（归档）。
 
 ## 三、代码示例的硬要求（用户最在意的一条）
 
@@ -61,10 +60,10 @@
 - 涉及清单/配置就给 **JSON 全文**；涉及 import 写清**从哪个包**导入。
 - 关键步骤用 `// ① ② ③` 标出，正文逐条对应解释。
 - 尽量贴近仓库真实写法：动手前先读一两份真实源码做参照，例如
-  `packages/plugins/plugin-theme-default/src/index.ts`、
+  `packages/plugins/plugin-theme-canvas/src/index.ts`、
   `packages/plugins/plugin-bottom-bar/src/nodeBarPlugin.ts`、
-  `packages/canvas-data/src/canvas/canvasBasePlugin.ts`。
-- 如果配了示例源码，放到 `packages/docs/public/examples/<页面名>/…`，并在正文说明
+  `packages/engine/canvas-data/src/canvas/canvasBasePlugin.ts`。
+- 如果配了示例源码，放到 `apps/docs/public/examples/<页面名>/…`，并在正文说明
   "同样的文件在仓库里也放了一份，可直接打开对照"。
 
 ## 四、语气
@@ -80,11 +79,11 @@
 - 注册场 `order` 方向：**越小 = 越在外层 / 优先级越高**；单赢家槽取 order 最小者。
 - **"一个能手"是服务（会换实现才做服务），"一张表"是场** —— 别把注册场写成服务。
 - kernel **不依赖任何其它 `@plume-canvas` 包**；它不认识画布、不认识 Vue。
-- 渲染宿主的服务（`nodeLayout` / `viewport` / `pluginManager`）在**纯数据层拿不到**。
+- 渲染宿主的服务（`view` / `canvas` / `canvasBoot` / `nodeToolbar`）在**纯数据层拿不到**。
 - `ctx` 上的 `nodes` / `theme` / `commands` / `slots` / `settings` 是**语法糖**，落点是对应注册场。
 
 ## 六、写完必须做
 
-1. `pnpm -C packages/docs build` 必须通过。
+1. `pnpm -C apps/docs build` 必须通过。
 2. 抽查你写的页面真的渲染了（浏览器或构建产物）。
 3. 汇报：改了什么、覆盖了哪些小节、怎么验证、证据、遗留问题。

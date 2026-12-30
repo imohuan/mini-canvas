@@ -3,37 +3,36 @@ layout: home
 
 hero:
   name: plume-canvas
-  text: 插件系统文档
-  tagline: 画布本身几乎什么都不做，功能全靠插件装上去 —— 从一个极简的前后端插件开始
+  text: 可扩展的 AI 画布
+  tagline: 画布只负责节点、连线、视口和保存；文本、图片、视频、音频、3D、Agent 对话和插件管理都由插件加进来
+
   actions:
     - theme: brand
-      text: ★ 极简实战：前后端写一个插件
-      link: /start/quickstart-fullstack
+      text: 使用指南
+      link: /guide/
     - theme: alt
-      text: 先看看这是什么
-      link: /start/about
+      text: 开发者文档
+      link: /start/
 
 features:
-  - icon: 🧱
-    title: 三层分工
-    details: 框架只装插件、数据层只管数据、渲染层只管画面。谁擅长什么谁来做。
-  - icon: 🔌
-    title: 七个原语
-    details: 写插件只用学七样东西，其余全靠注册场往里放。
-  - icon: 👁
-    title: 看得见
-    details: 活快照直接读运行中的画布，谁注册了什么，当场看得到。
+  - icon: 🎨
+    title: 节点即素材
+    details: 图片、视频、音频、3D 预览、文本都能当节点摆放、连线、组合；生成产物自动落回节点。
+  - icon: 🧩
+    title: 插件即功能
+    details: 35 个插件包，节点、状态栏、右键菜单、设置页、后台接口和 Agent 工具都能独立装卸。
+  - icon: 🛠
+    title: 前后端同构
+    details: 插件用同一套 name / inject / apply 写，前端管界面、后台管接口与任务；写插件从极简实战开始。
 ---
 
-## 这个站是干什么的
+## 从这里开始
 
-它讲清楚一件事：**plume-canvas 的插件系统是怎么运转的**，
-以及**你当前这台画布上到底装了什么、注册了什么**。
+| 你是 | 入口 |
+| --- | --- |
+| **使用者**：想安装、用画布、生成、和 Agent 对话 | [使用指南](/guide/) —— 从 [安装启动](/guide/install) 或 [项目介绍](/guide/overview) 开始 |
+| **开发者**：想写插件、改内核、查 API | [开发文档](/start/) —— 从 [本地环境](/start/dev-setup) 到 [★ 极简实战](/start/quickstart-fullstack) |
+| 想抄案例 | [示例](/examples/) 与 [案例速查](/examples/recipe-map) |
+| 想查签名的 API | [API 参考](/api/) 与 [插件列表](/plugins/) |
 
-不知道从哪看起 → 走 [入门](/start/) 的路线：
-[这是什么](/start/about) → [本地环境](/start/dev-setup) →
-[★ 极简实战](/start/quickstart-fullstack)（前后端各写一个插件）→
-[核心概念](/intro/three-layers) → [深入各层](/kernel/)。
-
-写的时候手边开两样：[示例](/examples/recipe-map)（我想做 X 抄哪个）和
-[API 参考](/api/)（按名查签名）。想看这台画布真实装了什么 → [活快照](/plugins/live)。
+> 文档站同时服务两类读者：实用说明都走 [使用指南](/guide/)，插件与 API 细节都在 [开发文档](/start/)、[示例](/examples/)、[插件](/plugins/)、[API](/api/)。

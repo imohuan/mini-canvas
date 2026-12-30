@@ -1,21 +1,22 @@
 
-# CanvasHost / CanvasSurface / canvasHostCore
+# CanvasProvider / CanvasHost / CanvasSurface / canvasHostCore
 
-**一句话定位**：**`<CanvasHost>` 是「一行渲染出完整画布」的官方宿主组件；`CanvasSurface` 是它里层的渲染子树宿主（负责 provide 渲染上下文）；`canvasHostCore.ts` 是这两个组件背后的纯逻辑（数据 → 画面 的翻译规则）。**
+**一句话定位**：**`<CanvasProvider>` 负责启动内核（建宿主、装插件、暴露 window API）；`<CanvasHost>` 是「一行渲染出完整画布」的官方渲染组件；`CanvasSurface` 是它里层的渲染子树宿主（负责 provide 渲染上下文）；`canvasHostCore.ts` 是这两个组件背后的纯逻辑（数据 → 画面 的翻译规则）。**
 
-**它属于哪一档**：**渲染层的三个入口件**。源码：packages/engine/canvas-render/src/host/CanvasHost.vue、host/CanvasSurface.vue、host/canvasHostCore.ts。
+**它属于哪一档**：**渲染层的四个入口件**。源码：`packages/engine/canvas-render/src/host/CanvasProvider.vue`、`host/CanvasHost.vue`、`host/CanvasSurface.vue`、`host/canvasHostCore.ts`、`host/canvasHostTypes.ts`。
 
 ## 它是什么
 
-三份文件的分工很干净，记住这个比喻就够了：
+四份文件的分工很干净，记住这个比喻就够了：
 
 | 文件 | 比喻 | 真正管什么 |
 | --- | --- | --- |
-| CanvasHost.vue | **总调度** | 建宿主、订阅数据、装配主题、接住交互、落盘、把内容安排给内层 |
-| CanvasSurface.vue | **发放窗口** | 等 boot 完成后才挂载，把「渲染上下文」provide 给子树；真正渲染 `<VueFlow>` |
+| CanvasProvider.vue | **发动机** | 调 `createPlumeHost` 建内核、装插件、provide `ctx/host/api/manager`、卸载时落盘并停内核 |
+| CanvasHost.vue | **总调度** | 只消费 Provider 提供的宿主：订阅数据、装配主题、接住交互、落盘、把内容安排给内层 |
+| CanvasSurface.vue | **发放窗口** | 等首帧构图就绪后才挂载，把「渲染上下文」provide 给子树；真正渲染 `<VueFlow>` |
 | canvasHostCore.ts | **翻译手册** | 把节点/边翻译成 VueFlow 认的形状；根据主题槽算出「每个类型用哪个壳」（纯函数，可单测） |
 
-为什么要把 CanvasSurface 单独拆出来？因为 CanvasHost 在自己的 setup 期就得 provide —— 可那时内核还没建好，只能 provide 一个「盒子」（Ref），消费方拿到后还得 .value 再判空。CanvasSurface 只会在 **boot 完成后**（模板里 v-else）挂载，它 setup 的时候 props.host 已经就绪，于是它能 provide **裸 ctx / 裸 host**：消费方写 useCanvasRender().ctx.get('doc')，零 .value、零判空。
+为什么要把 CanvasSurface 单独拆出来？因为 CanvasHost 在自己的 setup 期还得等内核就绪 —— 消费方拿到盒子后要 `.value` 再判空很别扭。CanvasSurface 只会在**就绪后**挂载，它 setup 的时候宿主已经就绪，于是它能 provide **裸 ctx / 裸 host**：消费方写 `useCanvasRender().ctx.get('doc')`，零 `.value`、零判空。
 
 ## 为什么需要它
 
@@ -31,24 +32,33 @@ CanvasHost 把这些收进一个组件，并给了三条硬保证：**数据一�
 
 ## 怎么用
 
-### CanvasHost 的 props
+### CanvasProvider 的启动参数（`CanvasHostBootProps`）
 
-源码：packages/engine/canvas-render/src/host/CanvasHost.vue 的 defineProps。
+源码：`packages/engine/canvas-render/src/host/canvasHostTypes.ts` 的 `CanvasHostBootProps`。
 
 | prop | 类型 | 缺省 | 干什么 |
 | --- | --- | --- | --- |
-| plugins | (PluginModule \| PluginClassLike)[] | 必填 | 冷启动插件，**顺序即装载顺序**。宿主负责给全：主题 + 业务节点 |
-| manifest | PluginManifest | 无 | 装配清单冷启动；**与 plugins 二选一，给则走 manifest**（停用项 / 配置覆盖 / 同 id 换版本生效） |
+| plugins | (PluginModule \| PluginClassLike)[] | `[]` | 冷启动插件，**顺序即装载顺序**。宿主负责给全：主题 + 业务节点 |
+| manifest | PluginManifest | 无 | 装配清单冷启动；**给则优先于 `plugins`**（停用项 / 配置覆盖 / 同 id 换版本生效） |
 | adapter | StorageAdapter | 内部建内存 adapter | 存储后端。想要刷新还在就传 LocalStorageAdapter |
 | seed | () => CanvasNode[] | 无 | 首次（存储为空）生成默认画布 |
+| dev | boolean | false | 落到 ctx.isDev：能力缺项 dev 抛错 / prod 只 warn。**必须由宿主显式传**（见坑 4） |
+| themeRegistry | ThemeRegistry | 内部新建 | 复用外部主题注册表（展厅里借宿主已装的主题） |
+| windowKey | string | 无（不挂） | 挂到 window 的调试 key（如 PlumeUI） |
+
+### CanvasHost 的渲染参数（`CanvasHostRenderProps`）
+
+`CanvasHost` **不再接收 `plugins / adapter / seed / dev / windowKey`**——那些归 `CanvasProvider`。
+它只接受影响「怎么画」的参数：
+
+| prop | 类型 | 缺省 | 干什么 |
+| --- | --- | --- | --- |
 | nodeWrite | NodeWrite | 内置实现 | 覆盖「标题就地重命名 / 卡片 resize」的写回。缺省 = 改 store 的 data / size 并落盘 |
 | edgeVisual | `Partial<EdgeVisual>` | DEFAULT_EDGE_VISUAL | 边外观覆盖。**传响应式对象**可实时生效 |
 | handleVisual | CanvasParams | DEFAULT_HANDLE_VISUAL | 浮动端口尺寸覆盖。**要传含全部字段的响应式对象**（BaseNode 读它不做逐字段回落） |
 | debugVisual | CanvasDebug | DEFAULT_DEBUG_VISUAL | 调试可视化开关（端口调试 / 吸附调试） |
 | snapZoneVisual | SnapZoneConfig | DEFAULT_SNAP_ZONE_CONFIG | 吸附带配置（高占节点比例 / 宽 / 偏移 / 形状） |
-| windowKey | string | 无（不挂） | 挂到 window 的调试 key（如 PlumeUI） |
 | persistViewport | boolean | true | 是否把视口（zoom + 平移）落盘。**启动不恢复存档视口**，一律按全部节点取景（见下） |
-| dev | boolean | false | 落到 ctx.isDev：能力缺项 dev 抛错 / prod 只 warn。**必须由宿主显式传**（见坑 4） |
 
 ### 启动时的视口：挂载前就算好，只算一次
 
@@ -67,7 +77,7 @@ CanvasHost 把这些收进一个组件，并给了三条硬保证：**数据一�
 
 等待期间界面显示「正在准备画布…」，画布区域本身还没挂，用户看不到任何中间态。
 
-异步插件把工作登记进 `canvasBoot`（见 [异步插件](/services/view#异步插件-插件登记-画布统一决定时机)），
+异步插件把工作登记进 `canvasBoot`（见 [异步插件](/api/services/view#异步插件-插件登记-画布统一决定时机)），
 同步插件什么都不用做。兜底 8 秒，失败不阻断。
 
 三个容易踩的点：
@@ -84,41 +94,54 @@ CanvasHost 把这些收进一个组件，并给了三条硬保证：**数据一�
 <!-- 片段：外观参数从应用状态里取，改属性画布实时跟着变
      格式：Vue 单文件组件模板
      位置：应用层组件（在 CanvasHost 外面） -->
-<CanvasHost
+<CanvasProvider
   :plugins="plugins"
   :adapter="adapter"
   :seed="seedDefaultCanvas"
-  :edge-visual="ui.cfg.edge"
-  :handle-visual="ui.cfg.handle"
-  :debug-visual="ui.cfg.debug"
-  :snap-zone-visual="ui.cfg.snapZone"
   :dev="DEV"
   window-key="PlumeUI"
   @ready="onCanvasReady"
-/>
+>
+  <CanvasHost
+    :edge-visual="ui.cfg.edge"
+    :handle-visual="ui.cfg.handle"
+    :debug-visual="ui.cfg.debug"
+    :snap-zone-visual="ui.cfg.snapZone"
+    @ready="onHostReady"
+    @context-menu="onContextMenu"
+  />
+</CanvasProvider>
 ```
 
-### CanvasHost 的 emits
+### CanvasProvider / CanvasHost 的 emits
+
+**CanvasProvider**（`CanvasProviderEmits`）：
+
+| 事件 | payload | 什么时候发 | 你该做什么 |
+| --- | --- | --- | --- |
+| ready | `CanvasHostHandle` | 内核已启动、ctx 可用（此时才渲染默认插槽） | 存下 `host`，驱动业务 |
+| boot-error | `Error` | 内核启动失败（默认插槽不渲染） | 显示错误 |
+
+**CanvasHost**（`CanvasHostEmits`）：
+
 | 事件 | payload | 什么时候发 | 你该做什么 |
 | --- | --- | --- | --- |
 | context-menu | `{ kind: 'node' \| 'pane' \| 'edge', clientX, clientY, nodeId?, edgeId? }` | 用户在节点 / 空白 / 连线上点右键（内部已 preventDefault） | 弹你自己的业务菜单 |
-| ready | `CanvasHostHandle` | 宿主就绪（boot 成功） | 存下 `host`，开始驱动业务（读 nodeStore、执行命令…） |
-| boot-error | `Error` | boot 失败 | 显示错误；此时模板渲染的是错误文案 |
+| ready | `CanvasHostHandle` | 画布渲染子树已挂载、订阅已接好 | 存下 `host`，开始驱动业务 |
 | plugin-issue | `{ name, lifecycle }` | **运行期**某插件装载失败（内核 `ctx:lifecycle-change` 报 error 时转发） | 提示用户「某插件坏了」，但画布本身照常用 |
 
 
-### CanvasHost 暴露给父级的东西
+### 组件暴露给父级的东西
 
-它**不内置任何业务工具栏 / 右键菜单**（那是应用层的事），所以把内部状态经 defineExpose 摊出来：
+`CanvasProvider` 与 `CanvasHost` 都经 `defineExpose` 暴露同一组只读属性：
 
 ```ts
-// 片段：父级用 ref 拿宿主组件实例
-const canvas = ref()
-canvas.value.host          // CanvasHostHandle | undefined（boot 前是 undefined）
+// 片段：父级用 ref 拿组件实例
+canvas.value.host          // CanvasHostHandle | undefined（未就绪前是 undefined）
 canvas.value.api           // PlumeApi | undefined
 canvas.value.manager       // PluginManager | undefined（统一安装句柄）
-canvas.value.ready         // boolean：!booting && !bootError
-canvas.value.bootErrorText // string：启动失败原因
+canvas.value.ready         // boolean
+canvas.value.bootErrorText // string：启动/挂载失败原因
 ```
 
 ### 模板结构（决定了你的 UI 该放哪）
@@ -149,7 +172,7 @@ CanvasHost 渲染出来的结构（缩进代表示层级）：
      格式：Vue 单文件组件
      位置：应用层 —— 用 #ui 插槽挂业务 UI，用 @ready 接住宿主 -->
 <script setup lang="ts">
-import { CanvasHost, SettingsHost, SlotHost } from '@plume-canvas/canvas-render'
+import { CanvasProvider, CanvasHost, SettingsHost, SlotHost } from '@plume-canvas/canvas-render'
 import { APP_PLUGINS, createDefaultStorageAdapter, seedDefaultCanvas } from './assembly'
 import { ref } from 'vue'
 
@@ -164,7 +187,7 @@ function onCanvasReady(host: unknown) {
 
 <template>
   <div style="width: 100vw; height: 100vh">
-    <CanvasHost
+    <CanvasProvider
       :plugins="APP_PLUGINS"
       :adapter="adapter"
       :seed="seedDefaultCanvas"
@@ -172,12 +195,14 @@ function onCanvasReady(host: unknown) {
       window-key="PlumeUI"
       @ready="onCanvasReady"
     >
-      <!-- ② 业务 UI 放 #ui：这里在渲染子树内，组件拿得到 ctx -->
-      <template #ui>
-        <SettingsHost v-if="settingsOpen" />
-        <SlotHost slot="mini-map" />
-      </template>
-    </CanvasHost>
+      <CanvasHost>
+        <!-- ② 业务 UI 放 #ui：这里在渲染子树内，组件拿得到 ctx -->
+        <template #ui>
+          <SettingsHost v-if="settingsOpen" />
+          <SlotHost slot="mini-map" />
+        </template>
+      </CanvasHost>
+    </CanvasProvider>
   </div>
 </template>
 ```
@@ -259,7 +284,7 @@ asm.nodeShells['text']   // → 文本类型最终使用的壳组件（undefined
 
 | 文件 | 它在干什么 |
 | --- | --- |
-| apps/web/src/App.vue | 成品应用一行 `<CanvasHost :plugins="APP_PLUGINS" …>`，`#ui` 插槽里放 SettingsHost / AgentPanel / 小地图容器 |
+| `apps/web/src/App.vue` | 成品应用用 `<CanvasProvider>` + `<CanvasHost>` 挂真画布，`#ui` 插槽里放 SettingsHost / AgentPanel / 小地图容器 |
 | packages/engine/canvas-render/src/host/CanvasHost.vue | 引用 nodesFromStore / edgesFromStore / assembleTheme / splitNodeWritePatch / DEFAULT_* |
 | packages/engine/canvas-render/src/host/__tests__/canvasHostCore.test.ts | 纯函数的单测（层级断言、写回拆分、悬挂边过滤都在这里） |
 | packages/engine/canvas-render/src/host/__tests__/canvasBaseHost.test.ts | 宿主装配行为测试（主题换壳、写回、数据同步） |
@@ -320,7 +345,7 @@ export const handle: CanvasParams = reactive({
      位置：应用装配层 —— 挂画布 + 用 @ready 拿到的句柄驱动业务 -->
 <script setup lang="ts">
 import { ref, shallowRef } from 'vue'
-import { CanvasHost, type CanvasHostHandle } from '@plume-canvas/canvas-render'
+import { CanvasProvider, CanvasHost, type CanvasHostHandle } from '@plume-canvas/canvas-render'
 import { LocalStorageAdapter } from '@plume-canvas/canvas-data'
 import { themeComponentsPlugin } from '@plume-canvas/plugin-theme-components'
 import { themeCanvasPlugin } from '@plume-canvas/plugin-theme-canvas'
@@ -361,26 +386,29 @@ function toggleEdgeColor() {
 
 <template>
   <div style="width: 100vw; height: 100vh">
-    <CanvasHost
-      ref="canvas"
+    <CanvasProvider
       :plugins="plugins"
       :adapter="adapter"
-      :edge-visual="edge"
-      :handle-visual="handle"
       :dev="import.meta.env.DEV"
       window-key="PlumeHostDemo"
-      @ready="onReady"
-      @plugin-issue="(p) => console.warn('插件出问题了：', p.name, p.lifecycle)"
     >
-      <!-- ⑥ 业务 UI 放 #ui 里：这里的组件能 useCanvasRender() 读 ctx -->
-      <template #ui>
-        <div class="demo-bar">
-          <button @click="addText">加文本节点</button>
-          <button @click="undo">撤销</button>
-          <button @click="toggleEdgeColor">换连线颜色</button>
-        </div>
-      </template>
-    </CanvasHost>
+      <CanvasHost
+        ref="canvas"
+        :edge-visual="edge"
+        :handle-visual="handle"
+        @ready="onReady"
+        @plugin-issue="(p) => console.warn('插件出问题了：', p.name, p.lifecycle)"
+      >
+        <!-- ⑥ 业务 UI 放 #ui 里：这里的组件能 useCanvasRender() 读 ctx -->
+        <template #ui>
+          <div class="demo-bar">
+            <button @click="addText">加文本节点</button>
+            <button @click="undo">撤销</button>
+            <button @click="toggleEdgeColor">换连线颜色</button>
+          </div>
+        </template>
+      </CanvasHost>
+    </CanvasProvider>
   </div>
 </template>
 

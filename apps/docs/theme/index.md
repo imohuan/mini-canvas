@@ -216,7 +216,7 @@ const disposeThemeMode = installThemeMode(interactionSettings)        // 落 <ht
    你在组件里写 `dark:` 变体能不能生效，取决于**你的应用入口**有没有这一行，而不是 canvas-render。
 
 2. **不要照抄别人组件里的具体色值。**
-   规范（`docs/design/ui-style-guide.md`）要求颜色一律来自 token 表。
+   规范要求颜色一律来自 token 表（`packages/engine/vue-render/src/styles/ui-theme.css` 与主题组件 token）。
    真实理由写在表里："翻转暗色主题时只需换底色，填充层级自动成立" —— 用黑色透明度而不是灰 hex，
    暗色就不用重调每一层灰。
 

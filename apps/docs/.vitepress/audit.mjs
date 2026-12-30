@@ -42,8 +42,8 @@ function urlOf(p) {
 }
 
 // ---------- ① 内链 ----------
-const distRoot = path.join(docsRoot, '.vitepress/dist')
-const distExists = fs.existsSync(distRoot)
+// 直接以内链目标对应的源文件（.md）为准 —— 不再依赖可能过期的 .vitepress/dist。
+// 这样即使没构建过也能抓到死链；构建产物只用于渲染验证。
 const broken = []
 for (const p of pages) {
   const c = fs.readFileSync(p, 'utf8')
@@ -52,12 +52,7 @@ for (const p of pages) {
     if (/\.(png|svg|json)$/.test(link)) continue
     const t1 = path.join(docsRoot, link.slice(1) + '.md')
     const t2 = path.join(docsRoot, link.slice(1), 'index.md')
-    if (!distExists && !fs.existsSync(t1) && !fs.existsSync(t2)) broken.push(path.basename(p) + ' -> ' + link)
-    if (distExists) {
-      const d1 = path.join(distRoot, link.slice(1) + '.html')
-      const d2 = path.join(distRoot, link.slice(1), 'index.html')
-      if (!fs.existsSync(d1) && !fs.existsSync(d2)) broken.push(path.basename(p) + ' -> ' + link)
-    }
+    if (!fs.existsSync(t1) && !fs.existsSync(t2)) broken.push(path.basename(p) + ' -> ' + link)
   }
 }
 if (broken.length) { problems++; console.log('✗ 内链死链 ' + broken.length + ' 处:'); broken.forEach(b => console.log('   ' + b)) }
@@ -71,10 +66,10 @@ for (const p of pages) {
   // 传进来的 p 已是绝对路径，substring(docsRoot.length + 1) 得到的是 siteRel（正确）。
   // z-index 误报排查：打印诊断
   if (sidebarSet.has(url) || sidebarSet.has(url + '/')) continue
-  // 首页 / README / 内部写作规范不算孤儿（首页是 layout:home 入口；README 与
-  // WRITING-GUIDE 不进站点导航是设计如此）
+  // 首页 / README / 内部写作规范 / 站点说明不算孤儿（首页是 layout:home 入口；README、
+  // AGENTS.md 与 WRITING-GUIDE 本身不进站点导航是设计如此）
   if (/(^|\/)(index|README)\.md$/.test(p.split(bs).join('/'))) continue
-  if (p.endsWith('WRITING-GUIDE.md')) continue
+  if (p.endsWith('WRITING-GUIDE.md') || p.endsWith('AGENTS.md')) continue
   let linked = false
   for (const o of pages) {
     if (o === p) continue
@@ -121,7 +116,7 @@ const dupTitle = []
 const multiH1 = []
 for (const p of pages) {
   const rel = p.substring(docsRoot.length + 1).split(bs).join('/')
-  if (/(^|\/)(index|README)\.md$/.test(rel) || p.endsWith('WRITING-GUIDE.md')) continue
+  if (/(^|\/)(index|README)\.md$/.test(rel) || p.endsWith('WRITING-GUIDE.md') || p.endsWith('AGENTS.md')) continue
   const L = fs.readFileSync(p, 'utf8').split(/\r?\n/)
   if (L[0] && L[0].startsWith('# ') && L[1] && L[1].startsWith('# ')) dupTitle.push(rel)
   let fence = false

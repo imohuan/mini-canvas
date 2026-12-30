@@ -3,7 +3,7 @@
 
 **一句话定位**：**这一篇给你一个最小的、真能跑起来的画布应用 —— 三个文件（`index.html` / `main.ts` / `App.vue`）加一份 `vite.config.ts`，照抄就能在浏览器里看到画布。**
 
-**它属于哪一档**：**渲染层的落地示例**。参照的真实装配是成品应用 `apps/web/`（`src/App.vue` + `src/assembly.ts` + `src/main.ts`），本篇是把它削到最小。
+**它属于哪一档**：**渲染层的落地示例**。参照的真实装配是成品应用 `apps/web/`（`src/App.vue` + `src/AppProvider.vue` + `src/main.ts`，插件清单在 dev 用 `src/dev-plugins.ts`），本篇是把它削到最小。
 
 ## 它是什么
 
@@ -12,7 +12,7 @@
 | # | 需要什么 | 由谁给 |
 | --- | --- | --- |
 | 1 | 一个 Vue 应用挂在页面上 | 你自己（`createApp`） |
-| 2 | 画布组件 `<CanvasHost>` | `@plume-canvas/canvas-render` |
+| 2 | 画布组件 `<CanvasProvider>` + `<CanvasHost>` | `@plume-canvas/canvas-render` |
 | 3 | 「皮肤」插件（节点壳 / 边 / 背景） | `@plume-canvas/plugin-theme-canvas`（通用件另装 `plugin-theme-components`） |
 | 4 | 至少一种业务节点 | `@plume-canvas/plugin-node-text`（或 image 等） |
 
@@ -38,7 +38,7 @@ canvas-app/
 ├── vite.config.ts      # 关掉 VueFlow 相关包的预打包（workspace 源码要交给 vite 直接编译）
 └── src/
     ├── main.ts         # 引样式 + createApp(App).mount('#app')
-    ├── App.vue         # 一行 CanvasHost（含装配清单、存储、种子、事件）
+    ├── App.vue         # CanvasProvider 启动 + CanvasHost 画画面，业务 UI 放 #ui 插槽
     └── assembly.ts     # 可选：把「装了哪些插件 / 用什么存储 / 种子数据」单独放一份
 ```
 
@@ -104,10 +104,10 @@ export function seedDefaultCanvas(): CanvasNode[] {
 ```vue
 <!-- 文件：canvas-app/src/App.vue
      格式：Vue 单文件组件
-     位置：应用装配层 —— 一行 CanvasHost 出画布，业务 UI 放 #ui 插槽 -->
+     位置：应用装配层 —— CanvasProvider 启动内核，CanvasHost 出画布，业务 UI 放 #ui 插槽 -->
 <script setup lang="ts">
 import { shallowRef } from 'vue'
-import { CanvasHost, type CanvasHostHandle } from '@plume-canvas/canvas-render'
+import { CanvasProvider, CanvasHost, type CanvasHostHandle } from '@plume-canvas/canvas-render'
 import { APP_PLUGINS, createStorage, seedDefaultCanvas } from './assembly'
 
 const adapter = createStorage()             // ① 存储：只建一次（重建会换一份数据）
@@ -132,23 +132,24 @@ function undo() {
 <template>
   <!-- ⑥ 画布铺满：CanvasHost 自己不吃尺寸，谁给它容器谁负责大小 -->
   <div style="width: 100vw; height: 100vh">
-    <CanvasHost
+    <CanvasProvider
       :plugins="APP_PLUGINS"
       :adapter="adapter"
       :seed="seedDefaultCanvas"
       :dev="import.meta.env.DEV"
       window-key="Plume"
       @ready="onReady"
-      @plugin-issue="(p) => console.warn('插件异常：', p.name, p.lifecycle)"
     >
-      <!-- ⑦ 业务 UI 必须放 #ui：只有渲染子树内才拿得到 ctx -->
-      <template #ui>
-        <div class="demo-bar">
-          <button @click="addText">加文本节点</button>
-          <button @click="undo">撤销</button>
-        </div>
-      </template>
-    </CanvasHost>
+      <CanvasHost @plugin-issue="(p) => console.warn('插件异常：', p.name, p.lifecycle)">
+        <!-- ⑦ 业务 UI 必须放 #ui：只有渲染子树内才拿得到 ctx -->
+        <template #ui>
+          <div class="demo-bar">
+            <button @click="addText">加文本节点</button>
+            <button @click="undo">撤销</button>
+          </div>
+        </template>
+      </CanvasHost>
+    </CanvasProvider>
   </div>
 </template>
 
@@ -277,7 +278,7 @@ Plume.uninstallPlugin('console-demo')   // ④ 卸掉：命令也一起消失
 
 | 成品应用多出来的 | 在哪 |
 | --- | --- |
-| 24 个插件的装配清单（含分组注释与「为什么某个不冷启动」的理由） | `apps/web/src/assembly.ts` |
+| dev 插件装配清单（含 kind 与理由） | `apps/web/src/dev-plugins.ts` |
 | 应用外壳布局（顶栏 / 左下状态 / 底部 dock / 左右抽屉） | `apps/web/src/components/CanvasShell.vue` |
 | 设置面板 + 小地图 + Agent 面板的挂载点（都在 `#ui` 里） | `apps/web/src/App.vue` |
 | 主题配色 / 交互开关 / 外观参数接到设置面板 | `apps/web/src/composables/ui.ts` |
@@ -288,7 +289,7 @@ Plume.uninstallPlugin('console-demo')   // ④ 卸掉：命令也一起消失
 | 文件 | 它在干什么 |
 | --- | --- |
 | `apps/web/src/App.vue` | 成品应用的真实装配（本 demo 的「完整版」对照） |
-| `apps/web/src/assembly.ts` | 真实装配清单 `APP_PLUGINS`（含每个插件的取舍理由） |
+| `apps/web/src/dev-plugins.ts` | dev 插件清单 `DEV_PLUGIN_REGISTRY`（含每个插件的取舍理由）；生产自带清单在 `apps/server/src/plugins/builtinPlugins.ts` |
 | `apps/web/src/main.ts` | 真实入口：先挂共享全局（供外部 UMD 插件取依赖），再 mount |
 | `apps/web/index.html` | 真实 `index.html`：默认挂 `class="dark"` 避免首屏亮→暗闪 |
 | `apps/web/vite.config.ts` | 真实的 `optimizeDeps.exclude` 长清单（照它抄最稳） |

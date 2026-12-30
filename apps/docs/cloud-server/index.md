@@ -54,10 +54,10 @@ http://127.0.0.1:8865/mcp     MCP 接口（配置给 AI 客户端）
 | 选项 | 缺省 | 干什么 |
 | --- | --- | --- |
 | `-p, --port` | 8865 | 端口；被占用直接报错，并提示用 `stop` 关掉旧服务 |
-| `-d, --dir` | `~/.plume/` | 数据根目录（画布/资源/插件数据都落这）；固定在用户主目录，不跟启动目录走 |
+| `-d, --dir` | `~/.plume/` | 数据根目录（画布/资源/插件数据都落这）；默认固定在用户主目录，可用 `-d` 指定（仓库开发脚本 `pnpm dev:server` 用仓库根 `.plume/`） |
 | `--server-plugins <目录>` | `<数据根>/server-plugins` | **后台插件目录：丢 .js 进去即多一个后台插件** |
 | `--no-mcp` | （默认开 MCP） | 不提供 MCP 接口 |
-| `--no-open` | （默认开浏览器） | 不自动开浏览器 |
+| `--no-open` | （默认不开浏览器） | 保留给旧脚本；默认行为就是不自动开浏览器 |
 
 ## 本组文档怎么读
 
@@ -66,11 +66,11 @@ http://127.0.0.1:8865/mcp     MCP 接口（配置给 AI 客户端）
 | 跑起来、发第一个请求 | [快速上手](/cloud-server/quickstart) |
 | 把服务发布到公网（Railway 免费档） | [部署到 Railway](/cloud-server/deploy-railway) |
 | 写一个后台插件（五种能力段总览） | [后台插件系统](/cloud-server/server-plugins) |
-| 给后台加一个 HTTP 接口 | [routes](/cloud-server/capabilities-routes) |
-| 插件存自己的数据 | [store](/cloud-server/capabilities-store) |
-| 每隔几分钟做点什么 | [jobs](/cloud-server/capabilities-jobs) |
-| 给 AI 加一个可调用工具 | [mcp](/cloud-server/capabilities-mcp) |
-| 拦截/改写 AI 对话轮次 | [agent](/cloud-server/capabilities-agent) |
+| 给后台加一个 HTTP 接口 | [routes](/api/server/routes) |
+| 插件存自己的数据 | [store](/api/server/store) |
+| 每隔几分钟做点什么 | [jobs](/api/server/jobs) |
+| 给 AI 加一个可调用工具 | [mcp](/api/server/mcp) |
+| 拦截/改写 AI 对话轮次 | [agent](/api/server/agent) |
 | 不重启就装/卸插件、从 NPM 装 | [热装热卸](/cloud-server/hot-load) |
 | 管理令牌、来源边界、审计日志（谁能改后台） | [管理鉴权与请求边界](/cloud-server/admin-auth) |
 | 内置服务与磁盘上存了什么 | [内置服务与存储布局](/cloud-server/builtin-services) |

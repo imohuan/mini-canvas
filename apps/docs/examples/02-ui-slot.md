@@ -113,7 +113,7 @@ export function apply(ctx: Context): void {
   })
 }
 
-// ⑦ 兼容旧装配的出口：宿主用 :plugins=[...] 数组装配时用这个对象，与裸导出等价
+// ⑦ 兼容旧装配的出口：宿主用 <CanvasProvider :plugins="[...]"> 数组装配时用这个对象，与裸导出等价
 export const countOverlayPlugin: PluginModule = { name, inject, apply }
 ```
 

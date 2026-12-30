@@ -12,13 +12,47 @@ import path from 'node:path'
 // 本地开发与默认构建不设该变量，base 仍是 /，行为不变。
 const siteBase = process.env.DOCS_BASE || '/'
 
+// —— 使用指南（/guide/）：面向使用者的产品文档 ——
 const guideSidebar = [
   {
-    text: '开始',
+    text: '上手',
     collapsed: false,
     items: [
-      { text: '这是什么', link: '/start/about' },
-      { text: '本地环境', link: '/start/dev-setup' },
+      { text: '使用指南', link: '/guide/' },
+      { text: '项目介绍', link: '/guide/overview' },
+      { text: '安装与启动', link: '/guide/install' },
+    ],
+  },
+  {
+    text: '画布工作台',
+    collapsed: false,
+    items: [
+      { text: '项目与资产', link: '/guide/projects' },
+      { text: '画布操作', link: '/guide/canvas' },
+      { text: '节点说明', link: '/guide/nodes' },
+      { text: '生成与任务', link: '/guide/generation' },
+    ],
+  },
+  {
+    text: '智能与扩展',
+    collapsed: false,
+    items: [
+      { text: 'Agent 对话', link: '/guide/agent' },
+      { text: '插件管理', link: '/guide/plugins' },
+      { text: '设置面板', link: '/guide/settings' },
+      { text: '云端与登录', link: '/guide/cloud' },
+    ],
+  },
+]
+
+// —— 开发文档（/start/ 与 /intro/）：开发者入门路线 ——
+const devStartSidebar = [
+  {
+    text: '入门',
+    collapsed: false,
+    items: [
+      { text: '开发文档', link: '/start/' },
+      { text: '本地开发环境', link: '/start/dev-setup' },
       { text: '★ 极简实战', link: '/start/quickstart-fullstack' },
     ],
   },
@@ -34,6 +68,10 @@ const guideSidebar = [
       { text: '生命周期', link: '/intro/lifecycle' },
     ],
   },
+]
+
+// —— 各层深入（/kernel/、/canvas-data/、/canvas-render/、/theme/）——
+const internalsSidebar = [
   {
     text: '内核 kernel',
     collapsed: false,
@@ -84,8 +122,12 @@ const guideSidebar = [
       { text: '颜色与预览', link: '/theme/preview' },
     ],
   },
+]
+
+// —— 后台 cloud-server（/cloud-server/）：运维与后台插件 ——
+const cloudServerSidebar = [
   {
-    text: '后台 cloud-server',
+    text: '后台概览',
     collapsed: false,
     items: [
       { text: '后台总览', link: '/cloud-server/' },
@@ -93,15 +135,15 @@ const guideSidebar = [
       { text: '部署到 Railway', link: '/cloud-server/deploy-railway' },
       { text: '管理鉴权', link: '/cloud-server/admin-auth' },
       { text: '平台配置', link: '/cloud-server/provider-settings' },
-      { text: '后台插件', link: '/cloud-server/server-plugins' },
-      { text: 'routes 接口', link: '/cloud-server/capabilities-routes' },
-      { text: 'store 存储', link: '/cloud-server/capabilities-store' },
-      { text: 'jobs 定时', link: '/cloud-server/capabilities-jobs' },
-      { text: 'mcp 工具', link: '/cloud-server/capabilities-mcp' },
-      { text: 'agent 中间件', link: '/cloud-server/capabilities-agent' },
-      { text: '热装热卸', link: '/cloud-server/hot-load' },
       { text: '内置服务', link: '/cloud-server/builtin-services' },
-      { text: '桥接总览', link: '/cloud-server/bridge-overview' },
+    ],
+  },
+  {
+    text: '后台插件',
+    collapsed: false,
+    items: [
+      { text: '后台插件系统', link: '/cloud-server/server-plugins' },
+      { text: '热装热卸', link: '/cloud-server/hot-load' },
     ],
   },
 ]
@@ -111,17 +153,18 @@ const examplesSidebar = [
     text: '示例',
     collapsed: false,
     items: [
+      { text: '示例首页', link: '/examples/' },
       { text: '速查表', link: '/examples/recipe-map' },
-      { text: '1 · 最小节点', link: '/examples/first-node' },
-      { text: '2 · 叠加 UI', link: '/examples/ui-slot' },
-      { text: '3 · 命令快捷键', link: '/examples/command-shortcut' },
-      { text: '4 · 配置面板', link: '/examples/config-panel' },
-      { text: '5 · 提供服务', link: '/examples/provide-service' },
-      { text: '6 · 生成工具', link: '/examples/register-tool' },
-      { text: '7 · 底栏动作', link: '/examples/bottom-bar' },
-      { text: '8 · 浏览器事件', link: '/examples/file-drop' },
-      { text: '9 · 状态栏按钮', link: '/examples/node-toolbar' },
-        { text: '10 · 项目页面板', link: '/examples/projects-panel' },
+      { text: '01 最小节点', link: '/examples/01-first-node' },
+      { text: '02 叠加 UI', link: '/examples/02-ui-slot' },
+      { text: '03 命令快捷键', link: '/examples/03-command-shortcut' },
+      { text: '04 配置面板', link: '/examples/04-config-panel' },
+      { text: '05 提供服务', link: '/examples/05-provide-service' },
+      { text: '06 生成工具', link: '/examples/06-register-tool' },
+      { text: '07 底栏动作', link: '/examples/07-bottom-bar' },
+      { text: '08 浏览器事件', link: '/examples/08-file-drop' },
+      { text: '09 状态栏按钮', link: '/examples/09-node-toolbar' },
+      { text: '10 项目页面板', link: '/examples/10-projects-panel' },
     ],
   },
 ]
@@ -129,9 +172,9 @@ const examplesSidebar = [
 /**
  * 「插件解析」侧边栏：**自动生成**，不手写。
  *
- * 为什么自动生成：解析页有 33 个插件、每个插件几个到十几个子页（/plugins/parsed/<插件>/<子页>）。
- * 手写 = 每加一个插件就要改一次配置，且极易漏页（漏了就是"孤儿页"，audit 会报）。
- * 这里扫目录生成：加一个插件目录 = 侧边栏自动多一组。
+ * 为什么自动生成：当前仓库已解析 5 个插件（bottom-bar / clipboard / context-menu / node-text / node-ui），
+ * 每个插件一页总览 + 若干子页（/plugins/parsed/<插件>/<子页>）。以后每加一个解析目录
+ * 就自动多一组，不用改这里；漏了就是"孤儿页"，audit 会报。
  *
  * 契约（各解析页必须遵守，见 plugins/parsed/index.md）：
  *   apps/docs/plugins/parsed/<插件目录>/index.md   ← 该插件的总览页（组名取它的 H1）
@@ -201,22 +244,34 @@ const parsedSidebar = readParsedSidebar()
 
 const pluginsSidebar = [
   {
-    text: '插件',
+    text: '插件总览',
     collapsed: false,
     items: [
       { text: '插件总览', link: '/plugins/' },
       { text: '活快照', link: '/plugins/live' },
+      { text: '插件解析', link: '/plugins/parsed/' },
+    ],
+  },
+  {
+    text: '核心插件',
+    collapsed: false,
+    items: [
       { text: '默认主题', link: '/plugins/theme-canvas' },
       { text: '默认组件库', link: '/plugins/theme-components' },
       { text: 'UI 开发', link: '/plugins/ui-development' },
       { text: '热重载', link: '/plugins/hot-reload' },
       { text: '音频分轨与翻译', link: '/plugins/seed-audio-tools' },
-      { text: '插件解析', link: '/plugins/parsed/' },
-      { text: '渲染宿主', link: '/plugins/canvas-render' },
-      { text: 'Agent 插件', link: '/cloud-server/bridge-agent' },
+    ],
+  },
+  {
+    text: '前后端对接',
+    collapsed: false,
+    items: [
+      { text: '桥接总览', link: '/plugins/bridge-overview' },
+      { text: 'Agent 插件', link: '/plugins/agent' },
       { text: 'Agent A2UI', link: '/plugins/agent-a2ui' },
       { text: 'Agent 技能库', link: '/plugins/agent-skills' },
-      { text: 'Cloud 客户端', link: '/cloud-server/bridge-cloud-client' },
+      { text: 'Cloud 客户端', link: '/plugins/cloud-client' },
     ],
   },
   {
@@ -255,37 +310,37 @@ const apiSidebar = [
       { text: 'API 总览', link: '/api/' },
       { text: '上下文 ctx', link: '/api/ctx' },
       { text: '注册场', link: '/api/registry' },
-      { text: '自省 surface', link: '/core/self-inspect' },
+      { text: '自省 surface', link: '/api/self-inspect' },
     ],
   },
   {
     text: '前端服务',
     collapsed: false,
     items: [
-      { text: 'doc', link: '/services/doc' },
-      { text: 'save', link: '/services/save' },
-      { text: 'selection', link: '/services/selection' },
-      { text: 'slots', link: '/services/slots' },
-      { text: 'settings', link: '/services/settings' },
-      { text: 'resources', link: '/services/resources' },
-      { text: 'view', link: '/services/view' },
-      { text: 'canvas', link: '/services/canvas' },
-      { text: 'nodeToolbar', link: '/services/node-toolbar' },
-      { text: 'tools', link: '/services/tools' },
-      { text: '服务与场现状', link: '/services/map' },
-      { text: '前端清单', link: '/core/' },
+      { text: '服务索引', link: '/api/services/' },
+      { text: '服务与场现状', link: '/api/services/map' },
+      { text: 'doc 数据', link: '/api/services/doc' },
+      { text: 'save 存储', link: '/api/services/save' },
+      { text: 'selection', link: '/api/services/selection' },
+      { text: 'slots 槽', link: '/api/services/slots' },
+      { text: 'settings 配置', link: '/api/services/settings' },
+      { text: 'resources', link: '/api/services/resources' },
+      { text: 'view 视口', link: '/api/services/view' },
+      { text: 'canvas 动作', link: '/api/services/canvas' },
+      { text: 'nodeToolbar', link: '/api/services/node-toolbar' },
+      { text: 'tools 工具', link: '/api/services/tools' },
     ],
   },
   {
-    text: '后端 cloud-server',
+    text: '后端能力',
     collapsed: false,
     items: [
-      { text: '后端总览', link: '/api/server' },
-      { text: 'routes 接口', link: '/api/server-routes' },
-      { text: 'store 存储', link: '/api/server-store' },
-      { text: 'jobs 定时', link: '/api/server-jobs' },
-      { text: 'mcp 工具', link: '/api/server-mcp' },
-      { text: 'agent 中间件', link: '/api/server-agent' },
+      { text: '后端总览', link: '/api/server/' },
+      { text: 'routes 接口', link: '/api/server/routes' },
+      { text: 'store 存储', link: '/api/server/store' },
+      { text: 'jobs 定时', link: '/api/server/jobs' },
+      { text: 'mcp 工具', link: '/api/server/mcp' },
+      { text: 'agent 中间件', link: '/api/server/agent' },
     ],
   },
 ]
@@ -307,7 +362,7 @@ export default withMermaid(defineConfig({
   base: siteBase,
   lang: 'zh-CN',
   title: 'Plume 羽画',
-  description: 'Plume 羽画：可堆叠插件的画布应用，文档含入门 · 示例 · 插件 · API 参考',
+  description: 'Plume 羽画：可堆叠插件的画布应用，文档含使用指南 · 入门 · 示例 · 插件 · API 参考',
   cleanUrls: true,
   lastUpdated: true,
   // 浏览器标签图标：与 apps/web 用同一套（源文件在 apps/web/public/）。
@@ -320,28 +375,32 @@ export default withMermaid(defineConfig({
   ],
   themeConfig: {
     outline: { level: [2, 3], label: '本页目录' },
-    // 右上角：四个平级分类，无下拉；每个分类的侧边栏是一棵完整树（全部展开）
+    // 右上角：五个平级分类；activeMatch 用正则覆盖整个分区（含子目录）
     nav: [
-      { text: '入门', link: '/start/', activeMatch: '/start/' },
-      { text: '示例', link: '/examples/', activeMatch: '/examples/' },
-      { text: '插件', link: '/plugins/', activeMatch: '/plugins/' },
-      { text: 'API', link: '/api/', activeMatch: '/api/' },
+      { text: '使用指南', link: '/guide/', activeMatch: '^/guide/' },
+      {
+        text: '开发文档',
+        link: '/start/',
+        activeMatch: '^/(start|intro|kernel|canvas-data|canvas-render|theme)/',
+      },
+      { text: '示例', link: '/examples/', activeMatch: '^/examples/' },
+      { text: '插件', link: '/plugins/', activeMatch: '^/plugins/' },
+      { text: 'API', link: '/api/', activeMatch: '^/api/' },
     ],
     // 同一棵树对象被多个前缀共享 → 分类内任何页面左侧都显示整棵树
     sidebar: {
-      '/start/': guideSidebar,
-      '/intro/': guideSidebar,
-      '/kernel/': guideSidebar,
-      '/canvas-data/': guideSidebar,
-      '/canvas-render/': guideSidebar,
-      '/theme/': guideSidebar,
-      '/cloud-server/': guideSidebar,
+      '/guide/': guideSidebar,
+      '/start/': devStartSidebar,
+      '/intro/': devStartSidebar,
+      '/kernel/': internalsSidebar,
+      '/canvas-data/': internalsSidebar,
+      '/canvas-render/': internalsSidebar,
+      '/theme/': internalsSidebar,
+      '/cloud-server/': cloudServerSidebar,
       '/examples/': examplesSidebar,
       // /plugins/ 一棵树：插件那几页 + 每个解析插件的自动分组
       '/plugins/': [...pluginsSidebar, ...parsedSidebar],
       '/api/': apiSidebar,
-      '/services/': apiSidebar,
-      '/core/': apiSidebar,
     },
     search: { provider: 'local' },
     docFooter: { prev: '上一页', next: '下一页' },
