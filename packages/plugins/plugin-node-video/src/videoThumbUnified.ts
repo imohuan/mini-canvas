@@ -10,7 +10,7 @@
  * - 同会话并发只生成一次（单飞 Promise），消费方共用同一份结果。
  */
 import { captureVideoThumb, VIDEO_THUMB_MAX_WIDTH } from './videoThumbService'
-import { hash32 } from './videoThumbKey'
+import { hash32 } from '@plume-canvas/media-thumb'
 
 /** 资源库端口（与 FrameCache 那份同形状：存字节 + 按引用取地址） */
 export interface ThumbResourcePort {

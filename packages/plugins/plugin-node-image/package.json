@@ -6,7 +6,6 @@
     "title": "图片节点",
     "description": "图片节点：上传 / 裁剪 / 旋转 / 生成",
     "pluginName": "image",
-    "builtin": true,
     "web": {
       "entry": "dist/plugin-node-image.js"
     }
@@ -32,6 +31,7 @@
   "devDependencies": {
     "@plume-canvas/plugin-sdk": "workspace:*",
     "@plume-canvas/canvas-data": "workspace:*",
+    "@plume-canvas/media-thumb": "workspace:*",
     "@plume-canvas/canvas-render": "workspace:*",
     "@plume-canvas/kernel": "workspace:*",
     "@plume-canvas/editor": "workspace:*",

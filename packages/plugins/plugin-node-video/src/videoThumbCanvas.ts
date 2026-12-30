@@ -19,27 +19,15 @@
  * 取帧仍然复用同包的 `captureFrame`（"seek 到某刻 → drawImage"）——
  * 只是把它当"整个画面/裁剪框的原图帧"用，缩放交给自己。
  */
+import { fitFrameIntoBox, OwnedObjectUrls } from '@plume-canvas/media-thumb'
+
+export { fitFrameIntoBox }
 
 /** 生成结果：可显示地址 + 像素尺寸 */
 export interface TierFrame {
   url: string
   width: number
   height: number
-}
-
-/** 等比装进 box 的尺寸；只缩不放；源尺寸拿不到返回 null */
-export function fitFrameIntoBox(
-  sourceWidth: unknown,
-  sourceHeight: unknown,
-  box: { width: number; height: number },
-): { width: number; height: number } | null {
-  if (typeof sourceWidth !== 'number' || typeof sourceHeight !== 'number') return null
-  if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight)) return null
-  if (sourceWidth <= 0 || sourceHeight <= 0) return null
-  const boxW = Math.max(1, Math.round(box.width))
-  const boxH = Math.max(1, Math.round(box.height))
-  const ratio = Math.min(boxW / sourceWidth, boxH / sourceHeight, 1)
-  return { width: Math.max(1, Math.round(sourceWidth * ratio)), height: Math.max(1, Math.round(sourceHeight * ratio)) }
 }
 
 /** 取帧端口（生产用 captureFrame；测试注入假实现） */
@@ -297,7 +285,7 @@ export class FrameCache {
    * 只释放自己造的：resource 服务解析出来的地址可能被多个节点共用（尤其本地 IndexedDB
    * 对同一个 ref 只建一个 objectURL），谁卸载谁 revoke 会把别人正在显示的图一起弄坏。
    */
-  private readonly owned = new Set<string>()
+  private readonly urls = new OwnedObjectUrls()
   /**
    * 已确认**不存在**的引用名。
    *
@@ -314,13 +302,12 @@ export class FrameCache {
 
   /** 记下一个 objectURL 的所有权（只有 blob: 才需要回收） */
   private own(url: string): void {
-    if (url.startsWith('blob:')) this.owned.add(url)
+    this.urls.own(url)
   }
 
   /** 归还本缓存拥有的地址；不是自己造的一律不碰 */
   private release(url: string): void {
-    if (!this.owned.delete(url)) return
-    try { URL.revokeObjectURL(url) } catch { /* 环境不支持 → 忽略 */ }
+    this.urls.release(url)
   }
 
   /**
@@ -440,8 +427,7 @@ export class FrameCache {
       // ② 没命中 → 生成
       const blob = await make()
       if (!blob) return null
-      let url = URL.createObjectURL(blob)
-      this.own(url)
+      let url = this.urls.create(blob)
       // ③ 存回资源库（固定名 + derived）：下次命中①
       if (ref && resources) {
         try {

@@ -20,42 +20,16 @@
  * （插件卸载时统一 revoke），不碰资源服务。
  */
 
+import { fitIntoBox, OwnedObjectUrls, type BoxSize } from '@plume-canvas/media-thumb'
+
+export { fitIntoBox }
+export type { BoxSize }
+
 /** 生成结果：可显示地址 + 它的像素尺寸 */
 export interface TierImage {
   url: string
   width: number
   height: number
-}
-
-/** 目标框（等比装进去，不裁不拉） */
-export interface BoxSize {
-  width: number
-  height: number
-}
-
-/**
- * 等比缩放后装进 `box` 的实际尺寸；**只缩不放**。
- *
- * 只缩不放的理由：把 160px 的小图放大到 512 的框只会更糊，还更占内存 ——
- * 超出目标框的原尺寸（说明这图本来就不大）就直接沿用。
- * 拿不到源尺寸（0 / 非法）时返回 null，调用方据此跳过生成、继续用原图。
- */
-export function fitIntoBox(
-  sourceWidth: unknown,
-  sourceHeight: unknown,
-  box: BoxSize,
-): { width: number; height: number; scaled: boolean } | null {
-  if (typeof sourceWidth !== 'number' || typeof sourceHeight !== 'number') return null
-  if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight)) return null
-  if (sourceWidth <= 0 || sourceHeight <= 0) return null
-  const boxW = Math.max(1, Math.round(box.width))
-  const boxH = Math.max(1, Math.round(box.height))
-  const ratio = Math.min(boxW / sourceWidth, boxH / sourceHeight, 1)
-  return {
-    width: Math.max(1, Math.round(sourceWidth * ratio)),
-    height: Math.max(1, Math.round(sourceHeight * ratio)),
-    scaled: ratio < 1,
-  }
 }
 
 /** 解码一张图（优先 createImageBitmap：跨域 blob 更稳；退回 <img>）。非浏览器环境返回 null */
@@ -188,21 +162,11 @@ export class ThumbCache {
    * 只释放自己造的：resources.resolve(ref) 返回的地址由资源服务（如本地 IndexedDB 适配器）
    * 共享缓存，多个节点可能指向同一个 URL；谁卸载谁 revoke 会把别的节点正在显示的图一起弄坏。
    */
-  private readonly owned = new Set<string>()
-
-  /** 记下 objectURL 所有权（只有 blob: 才需要回收） */
-  private own(url: string): void {
-    if (url.startsWith('blob:')) this.owned.add(url)
-  }
+  private readonly urls = new OwnedObjectUrls()
 
   /** 归还本缓存拥有的地址；不是自己造的一律不碰 */
   private release(url: string): void {
-    if (!this.owned.delete(url)) return
-    try {
-      URL.revokeObjectURL(url)
-    } catch {
-      /* 环境不支持 → 忽略 */
-    }
+    this.urls.release(url)
   }
 
   /**
@@ -270,8 +234,7 @@ export class ThumbCache {
       // ② 没命中 → 生成
       const blob = await doRender(src, box, quality)
       if (!blob) return null
-      let url = URL.createObjectURL(blob)
-      this.own(url)
+      let url = this.urls.create(blob)
       // ③ 存回资源库（固定名 + derived）：下次就命中①了
       if (ref && resources) {
         try {
