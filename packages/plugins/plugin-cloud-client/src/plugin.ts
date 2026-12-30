@@ -11,7 +11,7 @@
 // 历史弹窗由 apps/web 提供（读这里挂的服务）。
 import type { Context, PluginModule } from './shims.js'
 import { CloudApi } from './api.js'
-import { toBarAction, diffActions, staleActionIds, type BarActionLike } from './actions.js'
+import { toBarAction, type BarActionLike } from './actions.js'
 import { CanvasDiffAdapter } from './canvasDiffAdapter.js'
 import { createRemoteSync, toSnapshot } from './remoteSync.js'
 import { submitJob, type PromptSegmentLike, type ResourceLike, type RunDeps } from './jobRunner.js'
@@ -255,6 +255,12 @@ function isOwnCanvasResource(ref: string, canvasIdArg: string): boolean {
 
 const MEDIA_FIELD = 'url'
 
+/** 一个画布会话运行时的最小面：设置变了通知它、插件卸载时直接收掉 */
+interface CanvasSessionRuntime {
+  onConfigChange(): void
+  cleanup(): void
+}
+
 /** 连接态：apply 建、onCanvasReady 用。每次 apply 覆盖一份（插件热重载会重新来）。 */
 let shared:
   | {
@@ -267,6 +273,7 @@ let shared:
       status: CloudClientStatus
       notifyHistory: () => void
       offSettings?: { dispose(): void }
+      activeSessions: Set<CanvasSessionRuntime>
     }
   | undefined
 
@@ -350,13 +357,19 @@ export function apply(ctx: Context): void {
     if (s.enabled && !s.authed) gate.open(s)
   })
 
-  // 设置里改了地址 → 立刻换（不用重装插件）。画布侧的同步对象在会话里，
-  // 由 onCanvasReady 用同一份 api 实例，地址切换对它同样生效。
+  // 设置里改了地址 / 轮询间隔 → 立刻换（不用重装插件）。
+  // cfg 是唯一可变真源：API / 鉴权 / 画布 KV 适配器 / 兜底轮询都从这里读现值。
+  const activeSessions = new Set<CanvasSessionRuntime>()
   const offSettings = settings?.onChange?.((key, value) => {
+    let changed = false
     if (key === 'cloudClientBaseUrl' && typeof value === 'string') {
       // 脏值（比如存成了一个「的」字）一律按同源处理：api 内部还会再挡一次，
       // 这里同步把状态里的显示值也纠正，避免底栏显示一个用不了的地址。
       const next = normalizeConfiguredBase(value)
+      if (cfg.baseUrl !== next) {
+        cfg.baseUrl = next
+        changed = true
+      }
       api.setBaseUrl(next)
       auth.setBaseUrl(next)
       status.baseUrl = next
@@ -375,15 +388,51 @@ export function apply(ctx: Context): void {
           /* 设置项还没声明时跳过：读路径仍安全 */
         }
       }
+    } else if (key === 'cloudClientPollMs') {
+      const next = configFrom(settings as never).pollMs
+      if (cfg.pollMs !== next) {
+        cfg.pollMs = next
+        changed = true
+      }
+    }
+    if (changed) {
+      for (const sess of activeSessions) {
+        try {
+          sess.onConfigChange()
+        } catch {
+          /* 单个会话重建失败不影响其它会话 */
+        }
+      }
     }
   })
+  const sharedState = {
+    ctx,
+    settings,
+    cfg,
+    api,
+    auth,
+    gate,
+    status,
+    notifyHistory,
+    offSettings,
+    activeSessions,
+  }
   ctx.effect(() => () => {
     offSettings?.dispose?.()
     gate.destroy()
+    for (const sess of [...activeSessions]) {
+      try {
+        sess.cleanup()
+      } catch {
+        /* 会话已经收过：忽略 */
+      }
+    }
+    activeSessions.clear()
+    if (shared === sharedState) shared = undefined
   })
 
   /** 连接态存到这里，画布会话（onCanvasReady）复用同一份 api / status。 */
-  shared = { ctx, settings, cfg, api, auth, gate, status, notifyHistory, offSettings }
+  shared = sharedState
 }
 /**
  * onCanvasReady —— 画布会话钩子（mountCanvas 装完 doc/selection 后调用）。
@@ -396,6 +445,7 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
   // 没有连接态（插件没 apply 过）或当前不在画布内（没有 doc）→ 什么都不做。
   if (!s || !ctx.tryGet('doc')) return
   const { api, cfg, status, notifyHistory } = s
+  const activeSessionSet = s.activeSessions
 
   // 当前画布 id：URL 的 #/canvas/<id> 优先，拿不到回落 default。
   const CID = canvasId()
@@ -444,6 +494,14 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
   const localResourceAdapter = save?.adapterOf?.('resource') as
     | { resolveResource?(ref: string): Promise<string | undefined> }
     | undefined
+  /** 上一次切换 config/shortcut KV 适配器时用的 baseUrl（设置改了要重建） */
+  let kvBaseUrlApplied = cfg.baseUrl
+  /** config / shortcut 两格的 KV 适配器按当前 cfg.baseUrl 重建 */
+  function applyKvAdapters(): void {
+    save?.useAdapter('config', createCloudKvAdapter({ baseUrl: cfg.baseUrl, type: 'config' }))
+    save?.useAdapter('shortcut', createCloudKvAdapter({ baseUrl: cfg.baseUrl, type: 'shortcut' }))
+    kvBaseUrlApplied = cfg.baseUrl
+  }
   /**
    * 把四个存储域切到云端（由宿主在读画布之前调用，见下方 canvasBoot.beforeRestore 登记）。
    *
@@ -454,8 +512,7 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
   function switchAdaptersToCloud(): void {
     save?.useAdapter('canvas', adapter)
     save?.useAdapter('resource', createCloudResourceAdapter(api, CID))
-    save?.useAdapter('config', createCloudKvAdapter({ baseUrl: cfg.baseUrl, type: 'config' }))
-    save?.useAdapter('shortcut', createCloudKvAdapter({ baseUrl: cfg.baseUrl, type: 'shortcut' }))
+    applyKvAdapters()
   }
 
   /**
@@ -630,8 +687,26 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
   else void runRestore()
 
   // ==================== 2. 动作清单 → 底栏 ====================
-  let knownActionIds: string[] = []
   let actionVersion: number | undefined
+  /** 本会话注册进 node/bar 的动作 id / 写入器 kind：清理时只摘自己放的 */
+  const ownActionIds = new Set<string>()
+  const ownAppliers = new Set<string>()
+  function removeOwnAction(id: string): void {
+    if (!ownActionIds.delete(id)) return
+    try {
+      ctx.registryOf<BarActionLike>('node/bar').remove(`actions/${id}`, id)
+    } catch {
+      /* 注册场已回收 / 假宿主：忽略 */
+    }
+  }
+  function removeOwnApplier(kind: string): void {
+    if (!ownAppliers.delete(kind)) return
+    try {
+      ctx.registryOf<unknown>('node/bar').remove(`appliers/${kind}`, kind)
+    } catch {
+      /* 注册场已回收 / 假宿主：忽略 */
+    }
+  }
 
   const bar = (): BarService | undefined => ctx.tryGet<BarService>('nodeBar')
 
@@ -674,7 +749,7 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
     }
   }
 
-  /** 全量重建：先摘掉已消失的，再注册新清单（同 id = 替换） */
+  /** 全量重建：先摘掉本插件已消失的，再注册新清单（同 id = 替换） */
   async function reloadActions(): Promise<void> {
     const nodeBar = bar()
     if (!nodeBar) return
@@ -684,35 +759,24 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
       status.actions = r.actions.length
       status.error = undefined
       if (!r.changed) return
-      const f = ctx.registryOf<BarActionLike>('node/bar')
       /*
-       * 摘掉两类：① 上次有、这次没了的；② 同名族里不在清单中的
-       *（后者是本地插件"等底栏装好再试一次"那条重试路径可能留下的，也可能是后台删了的）。
+       * 只摘**本插件自己注册过、这次清单里已经消失**的动作。
        *
-       * ★ key 必须与注册时一致：`registerBarAction` 用的是 `actions/${id}`，
-       *   id 也用动作 id。以前这里写成 `f.list('node/bar')` / `f.remove('node/bar', id)`，
-       *   list 永远空、remove 永远 false —— 旧动作一条都删不掉，于是「停用平台后
-       *   下拉里还留着那些模型」（用户 2026-11-10 两次反馈）。见 staleKeyRemoval.test.ts。
+       * 以前扫描整个 node/bar 场并按全局 remove 删条目：会误伤别的插件注册的
+       * 同名族动作（尤其 root ctx 的 remove 语义不区分来源时）。现在按 ownActionIds
+       * 记账，卸载/清单变化只动自己的条目。
        */
-      const existingIds: string[] = []
-      for (const key of f.keys()) {
-        if (!key.startsWith('actions/')) continue
-        for (const entry of f.list(key)) existingIds.push(entry.id)
+      const nextIds = new Set(r.actions.map((a) => a.id))
+      for (const id of [...ownActionIds]) {
+        if (!nextIds.has(id)) removeOwnAction(id)
       }
-      for (const id of staleActionIds(existingIds, r.actions.map((a) => a.id))) {
-        f.remove(`actions/${id}`, id)
-      }
-      // 以「实际扫到的旧条目」为准，而不是内存里的 knownActionIds：
-      // 热重装 / 首屏竞态都可能让 knownActionIds 落后，漏删就是幽灵菜单项。
-      const { toRemove, toRegister } = diffActions([...new Set([...knownActionIds, ...existingIds])], r.actions)
-      for (const id of toRemove) f.remove(`actions/${id}`, id)
-      for (const def of toRegister) {
+      for (const def of r.actions) {
         // ★ 云端动作的进度由**后台**写进节点；底栏不要再写一遍（两支笔写同一张便利贴会来回跳）。
         const barAction = toBarAction(def, handlersFor(def))
         barAction.externalRunState = true
         nodeBar.register(ctx, barAction)
+        ownActionIds.add(def.id)
       }
-      knownActionIds = r.actions.map((a) => a.id)
     } catch (err) {
       status.error = err instanceof Error ? err.message : String(err)
     }
@@ -740,6 +804,7 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
         nodeBarForApplier.registerApplier(ctx, kind, (nodeId: string, result: { urls?: string[]; text?: string }) =>
           write(doc, nodeId, result, writeDeps),
         )
+        ownAppliers.add(kind)
       } catch {
         // 已经有人注册（老路径）：不重复注册、也不报错
       }
@@ -838,10 +903,13 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
     onError: (msg, err) => console.warn('[cloud-client] ' + msg, err),
   })
 
+  let disposed = false
   // 装完再开订阅：否则会拿空基准比一次，把远端已有的全当成"新增"再插一遍
   void ready.then(async () => {
+    if (disposed) return
     try {
       await sync.refreshBase()
+      if (disposed) return
       sync.start()
       // 对账定时器在画布恢复之后才开：一开始 doc 还是本地的，扫不到真实的 running
       jobsWatcher.start()
@@ -856,16 +924,32 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
   })
 
   // ==================== 6. 启动 & 兜底轮询 ====================
-  void reloadActions()
   let timer: ReturnType<typeof setInterval> | null = null
-  if (typeof setInterval === 'function' && cfg.pollMs > 0) {
-    timer = setInterval(() => void reloadActions(), cfg.pollMs)
-  }
-
-  // 离开画布：停 SSE、退兜底轮询、把四个 adapter 换回进画布前的那一格。
-  return () => {
+  function stopTimer(): void {
     if (timer) clearInterval(timer)
     timer = null
+  }
+  function startTimer(): void {
+    stopTimer()
+    const pollMs = Number(cfg.pollMs)
+    if (typeof setInterval === 'function' && Number.isFinite(pollMs) && pollMs > 0) {
+      timer = setInterval(() => void reloadActions(), pollMs)
+    }
+  }
+  startTimer()
+  void reloadActions()
+
+  /**
+   * 离开画布 / 插件卸载的唯一清理入口（幂等）。
+   * 动作与写入器是经 root ctx 注册的，不会随插件 scope 自动回收 —— 必须在这里显式摘掉。
+   */
+  function cleanup(): void {
+    if (disposed) return
+    disposed = true
+    activeSessionSet.delete(sessionRuntime)
+    stopTimer()
+    for (const id of [...ownActionIds]) removeOwnAction(id)
+    for (const kind of [...ownAppliers]) removeOwnApplier(kind)
     jobsWatcher.stop()
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibleAgain)
     sync.stop()
@@ -874,6 +958,20 @@ export function onCanvasReady(ctx: Context): void | (() => void) {
     if (previousAdapters.config) save?.useAdapter('config', previousAdapters.config)
     if (previousAdapters.shortcut) save?.useAdapter('shortcut', previousAdapters.shortcut)
   }
+  const sessionRuntime: CanvasSessionRuntime = {
+    onConfigChange: () => {
+      if (disposed) return
+      // 服务地址变了：config / shortcut 的 KV 适配器按新地址重建
+      if (cfg.baseUrl !== kvBaseUrlApplied) applyKvAdapters()
+      // 轮询间隔也可能变了：按新值重启定时器
+      startTimer()
+    },
+    cleanup,
+  }
+  activeSessionSet.add(sessionRuntime)
+
+  // 离开画布：停 SSE、退兜底轮询、把四个 adapter 换回进画布前的那一格。
+  return cleanup
 }
 
 export const cloudClientPlugin: PluginModule = { name, inject, Config, apply, onCanvasReady }

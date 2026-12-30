@@ -109,6 +109,26 @@ describe('宿主通用转发', () => {
     await expect(proxy.fetchApi({ path: '/api/canvases', method: 'GET' })).resolves.toBeTruthy()
   })
 
+  it('★ 方法必须与路径类别配对：读路径只 GET/HEAD，写路径只 POST', async () => {
+    const { calls, impl } = recorder()
+    const proxy = createHostProxy({ fetchImpl: impl, baseUrl: 'http://x', canvasId: 'c1', nodeId: 'n1', token: 'tok' })
+    // 写方法不能打只读路径
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
+      await expect(proxy.fetchApi({ path: '/api/actions', method })).rejects.toThrow('允许范围')
+    }
+    // 危险方法不能打写路径
+    for (const method of ['DELETE', 'PUT', 'PATCH']) {
+      await expect(proxy.fetchApi({ path: '/api/canvases/c1/nodes', method })).rejects.toThrow('允许范围')
+    }
+    // 只读路径不能用异常写方法
+    await expect(proxy.fetchApi({ path: '/api/canvases/c1', method: 'DELETE' })).rejects.toThrow('允许范围')
+    // 写路径不能 GET
+    await expect(proxy.fetchApi({ path: '/api/jobs', method: 'GET' })).rejects.toThrow('允许范围')
+    expect(calls.length).toBe(0)
+    // HEAD 属于读路径，放行
+    await expect(proxy.fetchApi({ path: '/api/canvases', method: 'HEAD' })).resolves.toBeTruthy()
+  })
+
   it('非 2xx 也原样返回（不抛），由页面自己判断', async () => {
     // ★ 沙箱页交上来的 origin / host / cookie 一律丢掉：那是浏览器与宿主说了算的
     const { calls, impl } = recorder()

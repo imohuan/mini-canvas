@@ -358,9 +358,18 @@ export function createHostProxy(options: HostProxyOptions): HostProxy {
         /^\/api\/asset-folders(\?|$)/,
       ]
       const method = String(req.method ?? 'GET').toUpperCase()
-      const list = method === 'GET' || method === 'HEAD' ? ALLOWED_READ : ALLOWED_WRITE
+      /*
+       * 方法必须和路径类别严格配对，不能「非 GET 就当写」：
+       * 否则 DELETE / PUT / PATCH 能打到只读路径上，最小权限形同虚设。
+       *   · 读路径：只允许 GET / HEAD
+       *   · 写路径：只允许 POST
+       * 其它方法（DELETE / PUT / PATCH / OPTIONS…）一律拒绝。
+       */
+      const isRead = method === 'GET' || method === 'HEAD'
+      const isWrite = method === 'POST'
+      const list = isRead ? ALLOWED_READ : isWrite ? ALLOWED_WRITE : []
       if (!list.some((re) => re.test(path))) {
-        throw new Error('这个接口不在沙箱页面的允许范围内：' + path)
+        throw new Error('这个接口不在沙箱页面的允许范围内：' + method + ' ' + path)
       }
       const res = await fetchImpl(base + path, {
         method,

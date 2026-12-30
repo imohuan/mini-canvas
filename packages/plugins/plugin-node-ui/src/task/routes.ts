@@ -28,7 +28,7 @@ import { listScripts, runScript, scriptMethods, getTaskRuns } from './runs.js'
 import type { ScriptInfo } from './runs.js'
 import { isSafeScriptName } from './scripts.js'
 import { authorizeScriptCall } from './authorize.js'
-import type { TaskEvent } from './runner.js'
+import type { TaskEvent, TaskRun } from './runner.js'
 
 /**
  * 手册里那段「这台机器上有哪些脚本」。
@@ -57,49 +57,100 @@ const MAX_BUFFERED = 400
 /** 心跳间隔（与项目里两处 SSE 同口径：低于常见的 30 秒空闲超时） */
 const PING_INTERVAL_MS = 25_000
 
-/** 这次调用能等多久（`wait: true` 时用；超过它就只回 runId） */
+/** 这条调用能等多久（`wait: true` 时用；超过它就只回 runId） */
 const WAIT_CAP_MS = 10 * 60 * 1000
 
-interface Channel {
-  events: TaskEvent[]
-  /** 端子事件已经进来（客户端排空后可以收尾） */
-  ended: boolean
-  /** 有人等着新事件时挂在这里 */
-  wake: (() => void) | null
+/** 任务结束后事件缓冲再留多久（与 runner 的 KEEP_MS 对齐，供晚到的订阅者回放） */
+export const TASK_CHANNEL_TTL_MS = 5 * 60 * 1000
+
+interface BufferedEvent {
+  seq: number
+  event: TaskEvent
 }
 
-/** runId → 事件缓冲。模块级：同一次调用无论谁订阅都看同一份 */
+interface Channel {
+  /** 环形日志：按 seq 递增，超出容量从头部裁掉；每个订阅者自己维护 cursor，不互相消费 */
+  events: BufferedEvent[]
+  nextSeq: number
+  /** 端子事件已经进来（客户端排空后可以收尾） */
+  ended: boolean
+  /** 所有正在等新事件的订阅者；publish 一次叫醒全部 */
+  waiters: Set<() => void>
+  /** 任务结束后按 TTL 回收整条 channel（避免 runId → 缓冲只增不减） */
+  cleanupTimer: ReturnType<typeof setTimeout> | null
+}
+
+/** runId → 事件缓冲。模块级：同一次调用无论谁订阅都看同一份日志，但各自推进 cursor */
 const channels = new Map<string, Channel>()
 
 function channelOf(runId: string): Channel {
   let ch = channels.get(runId)
   if (!ch) {
-    ch = { events: [], ended: false, wake: null }
+    ch = { events: [], nextSeq: 0, ended: false, waiters: new Set(), cleanupTimer: null }
     channels.set(runId, ch)
   }
   return ch
 }
 
-/** 收下一条事件（来自 runner 的回调），叫醒正在等的订阅者 */
+function wakeAll(ch: Channel): void {
+  if (ch.waiters.size === 0) return
+  const waiters = [...ch.waiters]
+  ch.waiters.clear()
+  for (const wake of waiters) wake()
+}
+
+function scheduleCleanup(runId: string, ch: Channel): void {
+  if (ch.cleanupTimer) return
+  ch.cleanupTimer = setTimeout(() => {
+    ch.cleanupTimer = null
+    if (channels.get(runId) === ch) channels.delete(runId)
+  }, TASK_CHANNEL_TTL_MS)
+  const timer = ch.cleanupTimer as unknown as { unref?: () => void }
+  timer.unref?.()
+}
+
+/** 收下一条事件（来自 runner 的回调），叫醒所有正在等的订阅者 */
 function publish(runId: string, e: TaskEvent): void {
   const ch = channelOf(runId)
-  ch.events.push(e)
+  ch.events.push({ seq: ch.nextSeq++, event: e })
   if (ch.events.length > MAX_BUFFERED) ch.events.splice(0, ch.events.length - MAX_BUFFERED)
-  if (e.type === 'done' || e.type === 'error' || e.type === 'cancelled') ch.ended = true
-  ch.wake?.()
-  ch.wake = null
+  if (e.type === 'done' || e.type === 'error' || e.type === 'cancelled') {
+    ch.ended = true
+    scheduleCleanup(runId, ch)
+  }
+  wakeAll(ch)
+}
+
+/** 当前还留着事件缓冲的 runId 数（诊断 / 测试 TTL 回收） */
+export function activeTaskChannelCount(): number {
+  return channels.size
 }
 
 function sseFrame(e: TaskEvent): string {
   return 'data: ' + JSON.stringify(e) + '\n\n'
 }
 
-/** 把一条事件缓冲做成 SSE 响应（先回放，再等新的；端子事件后收尾） */
-function sseResponse(runId: string): Response {
+/**
+ * 把一条事件缓冲做成 SSE 响应（先回放，再等新的；端子事件后收尾）。
+ *
+ * 旧实现用 `splice` 共享消费缓冲，第二个订阅者只能拿到剩余事件；且只有一个 wake 槽，
+ * 多订阅者会互相覆盖。现在每个订阅者持有自己的 seq cursor，channel 只追加/裁剪。
+ */
+function sseResponse(runId: string, run?: TaskRun): Response {
   const ch = channelOf(runId)
+  // channel 已按 TTL 回收，但 runner 的终态记录还在：用记录重建一次回放，避免晚到订阅永远挂起
+  if (run && !ch.ended && ch.events.length === 0 && run.state !== 'running') {
+    for (const line of run.tail) publish(runId, { type: 'log', line })
+    if (run.state === 'done') publish(runId, { type: 'done', result: run.result ?? null })
+    else if (run.state === 'error') publish(runId, { type: 'error', message: run.error ?? '任务失败' })
+    else publish(runId, { type: 'cancelled' })
+  }
   const encoder = new TextEncoder()
   let closed = false
   let ping: ReturnType<typeof setInterval> | undefined
+  let waiter: (() => void) | null = null
+  // 从第一条还在缓冲里的事件开始回放；还没事件则从下一个 seq 开始等
+  let cursor = ch.events[0]?.seq ?? ch.nextSeq
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -115,6 +166,7 @@ function sseResponse(runId: string): Response {
         if (closed) return
         closed = true
         if (ping) clearInterval(ping)
+        ping = undefined
         try {
           controller.close()
         } catch {
@@ -123,28 +175,41 @@ function sseResponse(runId: string): Response {
       }
 
       void (async () => {
-        // ① 先回放：从订阅者拿到的 runId 到真正连上之间发生的事
         while (!closed) {
-          if (ch.events.length > 0) {
-            for (const e of ch.events.splice(0, ch.events.length)) push(sseFrame(e))
-            if (ch.ended && ch.events.length === 0) return finish()
-            continue
+          // ① 先回放：从订阅者拿到的 runId 到真正连上之间发生的事；只推进自己的 cursor
+          const firstSeq = ch.events[0]?.seq ?? ch.nextSeq
+          if (cursor < firstSeq) cursor = firstSeq
+          for (const entry of ch.events) {
+            if (entry.seq < cursor) continue
+            cursor = entry.seq + 1
+            push(sseFrame(entry.event))
+            if (closed) break
           }
-          if (ch.ended) return finish()
-          // ② 没事件就睡着，等 publish 叫醒（一个订阅者一条挂起的 promise，不空转）
+          if (closed) break
+          if (ch.ended && cursor >= ch.nextSeq) return finish()
+          // ② 没事件就睡着，等 publish 叫醒（每个订阅者一个 waiter，全部唤醒）
           await new Promise<void>((resolve) => {
-            ch.wake = resolve
+            waiter = resolve
+            ch.waiters.add(resolve)
           })
+          waiter = null
         }
       })()
 
       ping = setInterval(() => push(': ping\n\n'), PING_INTERVAL_MS)
+      const timer = ping as unknown as { unref?: () => void }
+      timer.unref?.()
     },
     cancel() {
       closed = true
       if (ping) clearInterval(ping)
-      ch.wake?.()
-      ch.wake = null
+      ping = undefined
+      if (waiter) {
+        ch.waiters.delete(waiter)
+        const wake = waiter
+        waiter = null
+        wake()
+      }
     },
   })
 
@@ -316,8 +381,9 @@ export function registerTaskRoutes(ctx: TaskServerCtx, dir: string): void {
 
   ctx.routes.get('/api/task/events', (c) => {
     const runId = c.req.query?.('runId') ?? ''
-    if (!getTaskRuns().get(runId)) return c.json({ ok: false, error: '没有这次调用：' + runId }, 404)
-    return sseResponse(runId)
+    const run = getTaskRuns().get(runId)
+    if (!run) return c.json({ ok: false, error: '没有这次调用：' + runId }, 404)
+    return sseResponse(runId, run)
   })
 
   ctx.routes.get('/api/task/status', (c) => {

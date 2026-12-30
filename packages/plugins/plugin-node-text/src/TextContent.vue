@@ -37,6 +37,7 @@ import type { TextNodeService } from './nodeTextPlugin'
 import { isSkeletonMode, resolveDisplayText, resolveLodThresholds, resolveTextContentSpec } from './textViewMode'
 import { beginEdit, endEdit, isTextEditing } from './textEditSession'
 import { resolveScrollbarThumb, scrollStepForWheel, scrollTopForThumbDrag } from './textScrollbar'
+import { currentTextCanvasId, textStreamPreviewOf, type TaskStreamLikeEvent } from './textStreamPreview'
 import TextSkeleton from './TextSkeleton.vue'
 
 /** 内容区固定内边距（px）：横条要在这个框里排，所以外层与预览字共享同一组数值 */
@@ -272,16 +273,31 @@ function streamSsePath(): string {
   }
 }
 function subscribeStream(): void {
+  const onEvent = (raw: unknown): void => {
+    const text = textStreamPreviewOf(raw as TaskStreamLikeEvent, {
+      canvasId: currentTextCanvasId(),
+      nodeId: props.id,
+    })
+    if (text !== null) streamText.value = text
+  }
   const registry = (globalThis as unknown as {
     __plumeKvEvents?: { subscribe?: (p: string, cb: (e: unknown) => void) => () => void }
   }).__plumeKvEvents
-  if (typeof registry?.subscribe !== 'function') return
-  offStream = registry.subscribe(streamSsePath(), (event) => {
-    const e = event as { type?: unknown; nodeId?: unknown; textField?: unknown; text?: unknown }
-    if (!e || e.type !== 'task-stream') return
-    if (e.nodeId !== props.id || e.textField !== 'text') return
-    if (typeof e.text === 'string') streamText.value = e.text
-  })
+  if (typeof registry?.subscribe === 'function') {
+    offStream = registry.subscribe(streamSsePath(), onEvent)
+    return
+  }
+  // 没有宿主共享通道（独立使用 / 测试页面）时自己开一条；跨源时要带登录 cookie
+  if (typeof EventSource === 'undefined') return
+  const source = new EventSource(streamSsePath(), { withCredentials: true })
+  source.onmessage = (ev: MessageEvent<string>) => {
+    try {
+      onEvent(JSON.parse(ev.data))
+    } catch {
+      /* 坏帧忽略；EventSource 自己会重连 */
+    }
+  }
+  offStream = () => source.close()
 }
 
 onMounted(() => {

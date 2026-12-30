@@ -55,4 +55,30 @@ describe('/api/agent/file', () => {
     const res = await get('?path=' + encodeURIComponent(missing))
     expect(res.status).toBe(404)
   })
+
+  it('数据根里的符号链接指向根外图片 → 拒绝（不能借链接读任意本机图片）', async (ctx) => {
+    const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-file-outside-'))
+    try {
+      await fs.writeFile(path.join(outsideDir, 'secret.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+      const rootDir = path.join(dir, 'agent')
+      await fs.mkdir(rootDir, { recursive: true })
+      const linkDir = path.join(rootDir, 'escape')
+      try {
+        // Windows 上目录 junction 不需要管理员/开发者模式，普通符号链接需要
+        await fs.symlink(outsideDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir')
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP' || code === 'UNKNOWN') {
+          ctx.skip()
+          return
+        }
+        throw err
+      }
+      const res = await get('?path=' + encodeURIComponent(path.join(linkDir, 'secret.png')))
+      expect(res.status).toBe(400)
+      expect(await res.text()).toContain('Agent 数据目录')
+    } finally {
+      await fs.rm(outsideDir, { recursive: true, force: true })
+    }
+  })
 })

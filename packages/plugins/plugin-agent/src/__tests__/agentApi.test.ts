@@ -106,10 +106,10 @@ describe('管理令牌', () => {
   it('json() 一处覆盖所有 Agent 请求：会话写与 chat/completion 都带同一个头', async () => {
     ;(globalThis as { localStorage?: unknown }).localStorage = new MemoryStorage()
     localStorage.setItem(ADMIN_TOKEN_KEY, 'agent-tok')
-    const seen: Array<{ url: string; headers: Record<string, string> }> = []
+    const seen: Array<{ url: string; headers: Record<string, string>; credentials?: RequestCredentials }> = []
     const api = new AgentApi({
       fetchImpl: async (url, init) => {
-        seen.push({ url: String(url), headers: headersOf(init) })
+        seen.push({ url: String(url), headers: headersOf(init), credentials: init?.credentials })
         if (String(url).includes('/messages')) return sseResponse(['data: {"type":"done"}\n\n'])
         return new Response(JSON.stringify({ ok: true, id: 's1', resumed: false }), { status: 200 })
       },
@@ -125,6 +125,7 @@ describe('管理令牌', () => {
       '/api/agent/canvases/default/sessions/s1/goal',
     ])
     expect(seen.every((s) => s.headers[ADMIN_TOKEN_HEADER] === 'agent-tok')).toBe(true)
+    expect(seen.every((s) => s.credentials === 'include'), '登录 cookie 必须随请求发送').toBe(true)
   })
 
   it('没有令牌时任何请求都不带该头（不是空串头）', async () => {

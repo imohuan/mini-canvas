@@ -453,9 +453,10 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
    */
   async function readWatchReport(pluginName: string): Promise<PluginWatchReport | undefined> {
     try {
-      const res = await fetch('/api/kv/config/' + encodeURIComponent(PLUGIN_WATCH_PREFIX + pluginName), {
+      const res = await fetch(backend('/api/kv/config/' + encodeURIComponent(PLUGIN_WATCH_PREFIX + pluginName)), {
         headers: { accept: 'application/json' },
         cache: 'no-store',
+        credentials: 'include',
       })
       if (!res.ok) return undefined
       const body = (await res.json()) as { value?: unknown }
@@ -495,6 +496,8 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
    */
   async function handlePluginWatchEvent(pluginName: string): Promise<void> {
     const report = await readWatchReport(pluginName)
+    // watch 又写入了新上报：解除「已自动卸载」去重标记，后续再失联还能按新状态处理
+    if (report) autoUninstalled.delete(pluginName)
     const declared = report?.front?.trim()
     // 有上报地址就用它；没有（老格式 / 读取失败）才退回清单 —— 老插件不受影响。
     const url = declared || (await catalogUrlOf(pluginName))
@@ -565,13 +568,14 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
       const pluginName = e.key.slice(KEY_PREFIX.length)
       if (pluginName) void handlePluginWatchEvent(pluginName)
     }
+    const eventsPath = backend('/api/kv/events')
     if (shared && typeof shared.subscribe === 'function') {
       // 复用宿主共享连接（cloud-client 同款做法，防连接爆表）
-      kvWatchStop = shared.subscribe('/api/kv/events', onEvent)
+      kvWatchStop = shared.subscribe(eventsPath, onEvent)
       log({ sourceId: 0, sourceLabel: 'kv-plugin-watch', action: 'connected', detail: '共享 KV 通道' })
     } else if (typeof EventSource !== 'undefined') {
-      // 没有共享宿主（独立使用）→ 自己开一条
-      const es = new EventSource('/api/kv/events')
+      // 没有共享宿主（独立使用）→ 自己开一条（跨源时要带上登录 cookie）
+      const es = new EventSource(eventsPath, { withCredentials: true })
       es.onmessage = (ev) => {
         try {
           const e = JSON.parse((ev as MessageEvent).data) as { type?: string; key?: string }
@@ -579,7 +583,7 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
         } catch { /* 坏帧忽略 */ }
       }
       kvWatchStop = () => es.close()
-      log({ sourceId: 0, sourceLabel: 'kv-plugin-watch', action: 'connected', detail: '/api/kv/events' })
+      log({ sourceId: 0, sourceLabel: 'kv-plugin-watch', action: 'connected', detail: eventsPath })
     } else {
       kvWatchStop = () => {} // Node 测试环境：no-op
     }
@@ -678,7 +682,7 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
       return shared.subscribe(eventsPath, onEvent)
     }
     if (typeof EventSource === 'undefined') return () => {}
-    const es = new EventSource(eventsPath)
+    const es = new EventSource(eventsPath, { withCredentials: true })
     es.onmessage = (ev): void => {
       try {
         const e = JSON.parse((ev as MessageEvent).data) as { type?: string; key?: string }
@@ -706,7 +710,11 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
     const presence = await readPresence()
     if (!presence) return
     for (const row of presence.plugins) {
-      if (!row.stale || row.ageMs < presence.staleAfterMs) continue
+      if (!row.stale || row.ageMs < presence.staleAfterMs) {
+        // 重新在线了：清掉去重标记，下次再失联仍可处理
+        autoUninstalled.delete(row.name)
+        continue
+      }
       if (autoUninstalled.has(row.name)) continue
       if (!installedList().includes(row.name)) {
         // 前端本来就没装：只把残留记录清掉，不再假装卸载了一次
@@ -715,7 +723,12 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
         continue
       }
       try {
-        uninstallOne(row.name)
+        const removed = uninstallOne(row.name)
+        if (!removed) {
+          // 卸载没生效（返回 false）：不标记、不删记录，下一轮广播再试
+          log({ sourceId: 0, sourceLabel: '自动卸载', action: 'error', detail: row.name + '：卸载未生效（未从内核移除）' })
+          continue
+        }
         autoUninstalled.add(row.name)
         await deleteWatchReport(row.name)
         log({
@@ -766,6 +779,7 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
       log({ sourceId: 0, sourceLabel: '调试插件', action: 'error', detail: name + '：' + String(err) })
       throw err
     }
+    autoUninstalled.delete(name)
     if (server) await installServerFromPath(name, server)
   }
 
@@ -816,7 +830,11 @@ export function createHotReload(deps: HotReloadDeps = {}): HotReload {
     const installed = new Set(installedList())
     if (installed.has(name)) {
       try {
-        uninstallOne(name)
+        const removed = uninstallOne(name)
+        if (!removed) {
+          // 返回 false = 没有真的卸掉：不能删记录（否则插件还在、记录却没了，无法重试）
+          throw new Error('内核未卸载该插件（uninstall 返回 false）')
+        }
         log({ sourceId: 0, sourceLabel: '调试插件', action: 'disconnected', detail: name + '：已从内核卸载' })
       } catch (err) {
         // 核心插件等不允许卸：明确记错误并停止（不能把记录删了、插件还在）

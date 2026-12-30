@@ -15,6 +15,13 @@ export const BAR_FIELD = 'node/bar'
 
 export function publishToolActions(ctx: PluginScope, opts: PublishToolActionsOptions): () => void {
   const kindFor = opts.kindOf ?? ((type: string) => type as ToolResourceKind)
+  /**
+   * 只记**本发布器自己加进去的条目**（key → 落场句柄）。
+   *
+   * 不能扫整个注册场里的 `actions/tool:*` 去删：同一个插件里两个 publishTools
+   * （或别的插件/宿主放的条目）共用同一个场，扫描会把别人的动作一起摘掉。
+   */
+  const owned = new Map<string, { id: string; dispose(): void }>()
 
   const sync = (): void => {
     const kind = kindFor(opts.types[0] ?? '')
@@ -24,18 +31,25 @@ export function publishToolActions(ctx: PluginScope, opts: PublishToolActionsOpt
       invoke(name: string, input: unknown): Promise<unknown>
     } | undefined>('tools')
     if (!tools) return
-    const wanted = new Map(tools.list({ produces: kind }).map((t) => ['tool:' + t.name, t] as const))
+    const wanted = new Map(tools.list({ produces: kind }).map((t) => ['actions/tool:' + t.name, t] as const))
     const field = ctx.registryOf<BarAction>(BAR_FIELD)
 
-    for (const tool of wanted.values()) {
+    for (const [key, tool] of wanted) {
       const action = barToolToAction(tool, opts, (input) =>
         tools.invoke(tool.name, { prompts: input.prompts, values: input.values, resources: input.resources }),
       )
-      field.add(`actions/${action.id}`, action, { id: action.id })
+      // 同 source 同 id 的 add 会替换自己那一层（并返回新的撤销句柄）
+      owned.set(key, field.add(key, action, { id: action.id }))
     }
-    for (const key of field.keys()) {
-      if (!key.startsWith('actions/tool:')) continue
-      if (!wanted.has(key.slice('actions/'.length))) field.remove(key, key.slice('actions/'.length))
+    // 只摘本发布器自己加过、这次不再需要的条目
+    for (const [key, handle] of [...owned]) {
+      if (wanted.has(key)) continue
+      try {
+        handle.dispose()
+      } catch {
+        /* 句柄可能已随插件作用域回收：忽略 */
+      }
+      owned.delete(key)
     }
   }
 

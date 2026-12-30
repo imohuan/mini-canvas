@@ -38,7 +38,10 @@ export function bareKvKey(type: string, key: string): string {
 
 export function createCloudKvAdapter(opts: CloudKvAdapterOptions): CloudKvAdapter {
   const baseUrl = opts.baseUrl ?? ''
-  const doFetch: FetchLike = opts.fetchImpl ?? ((url, init) => fetch(url, init))
+  const rawFetch: FetchLike = opts.fetchImpl ?? ((url, init) => fetch(url, init))
+  // 跨源访问后台时必须带登录 cookie（同源无害）
+  const doFetch: FetchLike = (url, init) =>
+    rawFetch(url, { ...(init ?? {}), credentials: init?.credentials ?? 'include' })
   const urlFor = (key: string): string =>
     joinUrl(baseUrl, '/api/kv/' + opts.type + '/' + encodeURIComponent(bareKvKey(opts.type, key)))
 

@@ -160,7 +160,7 @@ export interface PluginManagerService {
   searchNpmPlugins(q: string): Promise<NpmSearchResult[]>
   /** NPM 市场浏览：按允许的包名前缀列出全部可安装插件（列表页默认加载，不必先搜） */
   browseNpmPlugins(): Promise<NpmSearchResult[]>
-  /** 从 NPM 安装（含后台半时调用方须已确认） */
+  /** 从 NPM 安装（需要显式 serverConfirm: true；含后台半时调用方须先让用户确认） */
   installFromNpm(pkg: string, opts?: { serverConfirm?: boolean }): Promise<void>
   /** 从 NPM 更新到 latest */
   updateFromNpm(pkg: string): Promise<{ updated: boolean; to?: string }>
@@ -277,6 +277,27 @@ export function baseOfCatalogUrl(catalogUrl: string): string {
   }
 }
 
+/**
+ * 当前清单源同目录下的 `/plugin-catalog.json` 地址（保留 catalogUrl 的子路径）。
+ *
+ * 不能写 `origin + '/plugin-catalog.json'`：反向代理把服务挂在 `/prefix/` 时，
+ * `https://host/prefix/catalog.json` 会错误地退化成 `https://host/plugin-catalog.json`。
+ */
+export function pluginCatalogUrlOf(catalogUrl: string): string {
+  const raw = (catalogUrl || '').trim()
+  if (!raw) return '/plugin-catalog.json'
+  try {
+    const u = new URL(raw, 'http://plume.local')
+    const dir = u.pathname.replace(/[^/]*$/, '').replace(/\/+$/, '')
+    const pathname = dir + '/plugin-catalog.json'
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) return u.origin + pathname
+    if (raw.startsWith('//')) return '//' + u.host + pathname
+    return pathname
+  } catch {
+    return '/plugin-catalog.json'
+  }
+}
+
 /** 把清单里的相对 url（/plugins/…）补成绝对地址；已是绝对地址则原样返回 */
 export function absolutize(url: string, base: string): string {
   if (/^https?:\/\//i.test(url)) return url
@@ -291,7 +312,10 @@ export function createPluginManagerService(
   const catalogUrl = opts.catalogUrl || DEFAULT_CATALOG_URL
   /** 首启自带插件：宿主注入的优先；没有注入就保持旧行为（一个都不装） */
   const initialInstallIds = [...(opts.initialInstallIds ?? [])]
-  const doFetch = opts.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))
+  const rawFetch = opts.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))
+  // 登录态在 HttpOnly cookie 里：跨源 dev（5288 → 8865）默认不会带，统一补上
+  const doFetch = (input: RequestInfo | URL, init?: RequestInit) =>
+    rawFetch(input, { ...(init ?? {}), credentials: init?.credentials ?? 'include' })
   const win = opts.win ?? (globalThis as unknown as Record<string, unknown>)
   const doc = opts.document ?? (win.document as Document)
   /**
@@ -647,13 +671,12 @@ export function createPluginManagerService(
    * 这里拉一次、按 id 对齐，把真相写回行上。
    */
   async function syncServerState(): Promise<void> {
-    const origin = baseOfCatalogUrl(state.catalogUrl)
     const installedIds = new Set<string>()
     const loadedNames = new Set<string>()
     // 目录实况：任何来源装的后台半都在这里（含 NPM 装、启动装载、用户自己放的插件）。
     // 清单按插件目录扫，`server.url` 有值 = 这个插件带后台半。
     try {
-      const res = await doFetch(origin + "/plugin-catalog.json", { headers: { accept: "application/json" } })
+      const res = await doFetch(pluginCatalogUrlOf(state.catalogUrl), { headers: { accept: "application/json" } })
       if (res.ok) {
         const j = (await res.json()) as {
           plugins?: Array<{ id?: string; name?: string; server?: { url?: string } }>
@@ -1044,16 +1067,16 @@ export function createPluginManagerService(
   }
 
 
-  /** 装一个 NPM 包（含后台半时调用方必须已确认；confirm 直传后端） */
+  /** 装一个 NPM 包（显式确认才发 confirm:true；未确认时发 false 让服务端拒掉） */
   async function installFromNpm(pkg: string, opts?: { serverConfirm?: boolean }): Promise<void> {
     const origin = baseOfCatalogUrl(state.catalogUrl)
+    const confirmed = opts?.serverConfirm === true
     const res = await doFetch(origin + '/api/npm-plugins/install', {
       method: 'POST',
       headers: withAdminToken({ 'content-type': 'application/json' }),
-      // confirm 是「用户已同意安装」的语义，服务端必填；含后台的包在调用前已弹过确认框（serverConfirm）。
-      // 之前错写成 serverConfirm===true → 纯前端插件恒为 false，被服务端拒成
-      // 「需要 confirm: true」（用户实测 2026-11-23 装快捷键插件失败）。
-      body: JSON.stringify({ package: pkg, confirm: true }),
+      // confirm 是「用户已同意安装」的语义，服务端必填；不能硬编码 true 绕过确认。
+      // 含后台的包由界面弹窗确认后传 serverConfirm:true；纯前端包由界面点击安装后同样显式传 true。
+      body: JSON.stringify({ package: pkg, confirm: confirmed }),
     })
     const json = (await res.json()) as { ok?: boolean; error?: string }
     if (!res.ok || json.ok !== true) throw new Error(readableServerError(json.error ?? 'NPM 安装失败：' + res.status, res.status))

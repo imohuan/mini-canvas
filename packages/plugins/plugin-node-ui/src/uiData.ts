@@ -578,7 +578,7 @@ export function toCloneableState<T>(state: T): T {
  * 报到在 DOMContentLoaded / load 时还会再发一次：两边都幂等（页面收到状态是
  * 「清空 + 重放 + 出图」，重复收到只是白重放一遍，不丢东西）。
  */
-export function buildUiBridge(): string {
+export function buildUiBridge(token?: string): string {
   const S = String.fromCharCode(39)
   // 两个数据全局的名字（注入时由 bootstrap 赋值；这里要用同一份，别写死字面量）
   const IN = JSON.stringify(INPUTS_GLOBAL)
@@ -586,7 +586,9 @@ export function buildUiBridge(): string {
   return [
     '<script>',
     '(function(){',
-    '  function post(msg){ parent.postMessage(msg, ' + S + '*' + S + '); }',
+    // 每条上行消息都带上宿主注入的随机令牌：iframe 被导航到外部页面后，
+    // 外部页面（仍是沙箱不透明源 'null'）拿不到令牌，无法冒充生成页面发桥接消息。
+    '  function post(msg){' + (token ? ' msg.__canvasUiToken = ' + JSON.stringify(token) + ';' : '') + ' parent.postMessage(msg, ' + S + '*' + S + '); }',
     '  var cmdHandlers = [];',
     // 请求-回包：每条代发请求带一个 reqId，宿主回 {__canvasUi:1, type:'*-result', reqId}。
     // 页面这边只留 pending 表，按 reqId 结算；不再自己 fetch。
@@ -872,6 +874,13 @@ export interface SrcdocOptions {
   allowNetwork?: boolean
   /** 画布主题色板（亮/暗两套）；缺省 = 不给（生成物自己配色） */
   palette?: UiPalette
+  /**
+   * 桥接上行消息令牌（随机串，只注入给这一份文档）。
+   *
+   * 沙箱 iframe 被导航到外部页面后仍是不透明源（'null'），单靠 origin 分不出
+   * 「真生成页面」和「外站页面」；宿主校验消息里的令牌即可挡住导航后的冒充。
+   */
+  bridgeToken?: string
 }
 
 /**
@@ -957,7 +966,7 @@ export function buildSrcdoc(
     scrollVars +
     bootstrap +
     // 助手（window.CanvasUI）：页面用它把「状态」与「产物」交出来，不必自己记 postMessage 协议。
-    buildUiBridge()
+    buildUiBridge(options.bridgeToken)
 
   const body = html.trim()
 

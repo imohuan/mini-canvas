@@ -151,6 +151,14 @@ export function apply(ctx: PluginScope, config?: ThemeComponentsConfig) {
   ctx.effect(() => () => {
     appearanceOff?.dispose()
     clearThemeBridge()
+    // 卸载 / 热重载时把模块级目录和调试引用一起清掉，避免旧组件句柄与旧 ctx 被继续持有
+    setSettingsUiCatalog(undefined)
+    setStaticUiCatalog(undefined)
+    if (typeof window !== 'undefined') {
+      const w = window as unknown as Record<string, unknown>
+      delete w.__miniFeedback
+      delete w.__miniFeedbackService
+    }
   })
 
   const ui = ctx.registryOf<unknown>("ui")

@@ -829,5 +829,161 @@ describe('失联自动卸载（开关默认关）', () => {
     await tick(20)
     expect(calls).toEqual([])
   })
+
+  it('uninstallOne 返回 false 不标记、不删记录，下次还能重试', async () => {
+    let attempts = 0
+    let deletes = 0
+    const hr = createHotReload({
+      storage: memStorage(),
+      listInstalled: () => ['demo'],
+      uninstall: () => {
+        attempts += 1
+        return attempts >= 2
+      },
+      fetchJson: async (url, init) => {
+        const u = String(url)
+        if ((init?.method ?? 'GET') === 'DELETE') {
+          deletes += 1
+          return { ok: true }
+        }
+        if (u.includes('/api/plugin-presence')) {
+          return snapshot([{ name: 'demo', stale: true, ageMs: 120_000 }])
+        }
+        return { ok: true, values: {} }
+      },
+    })
+    hr.setAutoUninstallOnStale(true)
+    await tick(30)
+    expect(attempts).toBe(1)
+    expect(deletes).toBe(0)
+    // 第二轮还能再试，这次成功后才删记录
+    await hr.sweepStaleDebugPlugins()
+    expect(attempts).toBe(2)
+    expect(deletes).toBe(1)
+  })
+
+  it('重新上报 / 重装后清除已自动卸载标记（后续再失联还能处理）', async () => {
+    let uninstalls = 0
+    let deletes = 0
+    const values: Record<string, unknown> = { 'plugin-watch:demo': { front: 'http://h/demo.js' } }
+    const hr = createHotReload({
+      storage: memStorage(),
+      listInstalled: () => ['demo'],
+      uninstall: () => {
+        uninstalls += 1
+        return true
+      },
+      reloadByUrl: async () => {},
+      onReloaded: () => {},
+      fetchJson: async (url, init) => {
+        const u = String(url)
+        if ((init?.method ?? 'GET') === 'DELETE') {
+          deletes += 1
+          return { ok: true }
+        }
+        if (u.includes('/api/plugin-presence')) {
+          return snapshot([{ name: 'demo', stale: true, ageMs: 120_000 }])
+        }
+        return { ok: true, values }
+      },
+    })
+    hr.setAutoUninstallOnStale(true)
+    await tick(30)
+    expect(uninstalls).toBe(1)
+    expect(deletes).toBe(1)
+
+    await hr.reinstallDebugPlugin('demo')
+    await hr.sweepStaleDebugPlugins()
+    expect(uninstalls).toBe(2)
+    expect(deletes).toBe(2)
+  })
+
+  it('手动卸载时 uninstallOne 返回 false → 报错且不删记录', async () => {
+    let deletes = 0
+    const hr = createHotReload({
+      storage: memStorage(),
+      listInstalled: () => ['demo'],
+      uninstall: () => false,
+      fetchJson: async (_url, init) => {
+        if ((init?.method ?? 'GET') === 'DELETE') {
+          deletes += 1
+          return { ok: true }
+        }
+        return { ok: true, values: { 'plugin-watch:demo': { front: 'http://h/demo.js' } } }
+      },
+    })
+    await expect(hr.uninstallDebugPlugin('demo')).rejects.toThrow(/未卸载/)
+    expect(deletes).toBe(0)
+  })
+})
+
+describe('调试服务地址：上报读取与事件流都走 backendUrl', () => {
+  it('watchPluginChanges 订阅与 readWatchReport 都用配置的绝对地址（并带 cookie）', async () => {
+    const w = globalThis as Record<string, unknown>
+    let handler: ((e: { type: string; key: string }) => void) | undefined
+    const paths: string[] = []
+    w.__plumeKvEvents = {
+      subscribe(path: string, onEvent: (e: { type: string; key: string }) => void) {
+        paths.push(path)
+        handler = onEvent
+        return () => { handler = undefined }
+      },
+    }
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const u = String(input)
+      calls.push({ url: u, ...(init ? { init } : {}) })
+      if (decodeURIComponent(u).includes('/api/kv/config/plugin-watch:demo')) {
+        return { ok: true, json: async () => ({ value: { front: 'http://h/demo.js', t: 1 } }), text: async () => '' } as Response
+      }
+      return { ok: true, json: async () => ({}), text: async () => 'same' } as Response
+    }) as unknown as typeof fetch
+    try {
+      const hr = createHotReload({
+        storage: memStorage(),
+        backendUrl: 'http://127.0.0.1:8865',
+        reloadByUrl: async () => {},
+        onReloaded: () => {},
+      })
+      hr.watchPluginChanges()
+      expect(paths).toEqual(['http://127.0.0.1:8865/api/kv/events'])
+      handler?.({ type: 'config', key: 'plugin-watch:demo' })
+      await tick(30)
+      const reportCall = calls.find((c) => decodeURIComponent(c.url).includes('/api/kv/config/plugin-watch:demo'))
+      expect(reportCall, '没有读 watch 上报').toBeTruthy()
+      expect(reportCall!.url.startsWith('http://127.0.0.1:8865/api/kv/config/')).toBe(true)
+      expect(reportCall!.init?.credentials).toBe('include')
+    } finally {
+      globalThis.fetch = originalFetch
+      delete w.__plumeKvEvents
+    }
+  })
+
+  it('没有共享通道时 EventSource 也连 backendUrl 并带 withCredentials', () => {
+    const w = globalThis as Record<string, unknown>
+    delete w.__plumeKvEvents
+    const made: Array<{ url: string; opts?: unknown }> = []
+    const OriginalES = globalThis.EventSource
+    class FakeES {
+      onmessage: ((ev: { data: string }) => void) | null = null
+      constructor(url: string, opts?: unknown) {
+        made.push({ url, opts })
+      }
+      close(): void {}
+    }
+    ;(globalThis as unknown as { EventSource: unknown }).EventSource = FakeES
+    try {
+      const hr = createHotReload({ storage: memStorage(), backendUrl: 'http://127.0.0.1:8865' })
+      const stop = hr.watchPluginChanges()
+      expect(made).toHaveLength(1)
+      expect(made[0]!.url).toBe('http://127.0.0.1:8865/api/kv/events')
+      expect(made[0]!.opts).toEqual({ withCredentials: true })
+      stop()
+    } finally {
+      if (OriginalES === undefined) delete (globalThis as unknown as { EventSource?: unknown }).EventSource
+      else (globalThis as unknown as { EventSource: unknown }).EventSource = OriginalES
+    }
+  })
 })
 

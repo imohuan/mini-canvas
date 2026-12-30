@@ -8,12 +8,12 @@
  *   3. 结果 / 日志 / 状态都拿得到（订阅或不订阅都行）
  *   4. 取消真的把进程收掉
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../server'
-import { formatScriptList } from '../task/routes'
+import { activeTaskChannelCount, formatScriptList, TASK_CHANNEL_TTL_MS } from '../task/routes'
 
 /**
  * 手册里那段「这台机器上有哪些脚本」的文案。
@@ -373,6 +373,69 @@ describe('任务脚本：三条路由（+ 三条配套）', () => {
     expect(text).toContain('第一行')
     expect(text).toContain('第二行')
     expect(text).toContain('"type":"done"')
+  })
+
+  it('events：多个订阅者各自收到完整回放与实时输出（互不抢事件）', async () => {
+    await fs.writeFile(
+      path.join(dir, 'loud.mjs'),
+      [
+        'export const run = async (ctx) => {',
+        '  ctx.log("第一行")',
+        '  await new Promise((r) => setTimeout(r, 250))',
+        '  ctx.log("第二行")',
+        '  return "ok"',
+        '}',
+      ].join('\n'),
+    )
+    const s = fakeCtx(dir)
+    apply(s.ctx)
+    const started = (await bodyOf(
+      await s.routes.get('POST /api/task/call')!(
+        callCtx({ body: { type: 'call', name: 'loud', methods: 'run', args: [], nodeId: '3' } }),
+      ),
+    )) as { runId: string }
+    const route = s.routes.get('GET /api/task/events')!
+    const [res1, res2] = (await Promise.all([
+      route(callCtx({ query: { runId: started.runId } })),
+      route(callCtx({ query: { runId: started.runId } })),
+    ])) as Response[]
+    const [text1, text2] = await Promise.all([
+      new Response(res1.body as ReadableStream<Uint8Array>).text(),
+      new Response(res2.body as ReadableStream<Uint8Array>).text(),
+    ])
+    for (const text of [text1, text2]) {
+      expect(text).toContain('第一行')
+      expect(text).toContain('第二行')
+      expect(text).toContain('"type":"done"')
+    }
+  })
+
+  it('events：任务结束 TTL 后回收事件缓冲（不一直留在内存里）', async () => {
+    await fs.writeFile(path.join(dir, 'fast.mjs'), 'export const run = async () => "ok"\n')
+    const s = fakeCtx(dir)
+    apply(s.ctx)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const started = (await bodyOf(
+        await s.routes.get('POST /api/task/call')!(
+          callCtx({ body: { type: 'call', name: 'fast', methods: 'run', args: [], nodeId: '3' } }),
+        ),
+      )) as { runId: string }
+      const status = s.routes.get('GET /api/task/status')!
+      const deadline = Date.now() + 15000
+      for (;;) {
+        const r = await bodyOf(await status(callCtx({ query: { runId: started.runId } })))
+        const run = r.run as { state?: string } | undefined
+        if (run && run.state !== 'running') break
+        if (Date.now() > deadline) throw new Error('等不到调用结束：' + JSON.stringify(r))
+        await new Promise((res) => setImmediate(res))
+      }
+      const before = activeTaskChannelCount()
+      await vi.advanceTimersByTimeAsync(TASK_CHANNEL_TTL_MS + 1)
+      expect(activeTaskChannelCount()).toBe(before - 1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('events / status / cancel：runId 不认识就 404（不静默给空）', async () => {

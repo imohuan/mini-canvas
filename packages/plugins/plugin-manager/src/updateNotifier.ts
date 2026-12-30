@@ -9,6 +9,7 @@
  * - 没有 SSE 也能覆盖「页面先开、报告后到」：轮询就是那条通道。
  */
 import type { Context } from '@plume-canvas/plugin-sdk'
+import { withAdminToken } from '@plume-canvas/plugin-sdk'
 import type { NotifyContract } from '@plume-canvas/canvas-data'
 import { baseOfCatalogUrl, type PluginManagerService } from './pluginManagerService'
 import { pluginShortName, pluginTitleOf } from './pluginTitles'
@@ -59,6 +60,7 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
         // catalogUrl 缺省就是同源的 /plugin-catalog.json，直接用它。
         const res = await fetch(svc.state.catalogUrl || '/plugin-catalog.json', {
           headers: { accept: 'application/json' },
+          credentials: 'include',
         })
         if (!res.ok) return
         const body = (await res.json()) as { plugins?: Array<{ id?: string; name?: string; title?: string }> }
@@ -78,7 +80,10 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
 
   async function fetchOnce(): Promise<{ report?: { plugins?: ReportItem[]; checkedAt?: string | null }; notify?: NotifyInfo } | null> {
     try {
-      const res = await fetch(baseOfCatalogUrl(svc.state.catalogUrl) + '/api/updates', { headers: { accept: 'application/json' } })
+      const res = await fetch(baseOfCatalogUrl(svc.state.catalogUrl) + '/api/updates', {
+        headers: { accept: 'application/json' },
+        credentials: 'include',
+      })
       if (!res.ok) return null
       return (await res.json()) as { ok?: boolean; report?: { plugins?: ReportItem[]; checkedAt?: string | null }; notify?: NotifyInfo }
     } catch { return null }
@@ -155,7 +160,8 @@ export function startUpdateNotifier(ctx: Context, svc: PluginManagerService): vo
             onClick: () => {
               void fetch(baseOfCatalogUrl(svc.state.catalogUrl) + '/api/updates/read', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: withAdminToken({ 'content-type': 'application/json' }),
+                credentials: 'include',
                 body: JSON.stringify({ checkedAt, pkgs: unread.map((p) => ({ pkg: p.pkg, latest: p.latest })) }),
               }).catch(() => {})
             },

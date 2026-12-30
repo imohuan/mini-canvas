@@ -43,7 +43,7 @@ import { fetchBackendOrigin } from './uiOrigin'
 import { createUiFrameStyle, useUiFrame } from './ui-content/useUiFrame'
 import { useUiProxy } from './ui-content/useUiProxy'
 import { useUiOutput } from './ui-content/useUiOutput'
-import { useUiBridge } from './ui-content/useUiBridge'
+import { createBridgeToken, useUiBridge } from './ui-content/useUiBridge'
 import { useUiDebugWindow } from './ui-content/useUiDebugWindow'
 import UiDebugPrompt from './ui-content/UiDebugPrompt.vue'
 import UiInteractionGate from './ui-content/UiInteractionGate.vue'
@@ -292,7 +292,9 @@ watch(html, () => { gen.value += 1 })
  * frameDoc 只在「界面重建级」的变化（html / 调试态）时才变 —— 上游、参数、主题都走
  * postMessage 不经过它，这里重挂不会误伤用户正在输入的内容。
  */
-const { frameSeed, themeSeed, paletteSeed, pushDataToFrame, onBridgeMessage } = useUiBridge({
+/** 本节点文档的桥接令牌：注入 srcdoc，宿主只认带回它的上行消息 */
+const bridgeToken = createBridgeToken()
+const { frameSeed, themeSeed, paletteSeed, pushDataToFrame, onFrameLoad: resetFrameReady, onBridgeMessage } = useUiBridge({
   iframeEl,
   html,
   gen,
@@ -300,6 +302,7 @@ const { frameSeed, themeSeed, paletteSeed, pushDataToFrame, onBridgeMessage } = 
   inputValues,
   theme,
   palette,
+  bridgeToken,
   nodeData: () => props.data,
   nodeId: props.id,
   doc: () =>
@@ -353,6 +356,7 @@ const srcdoc = computed(() => {
     // 关掉它就是「纯展示」，连不上任何地方 —— 见 uiData.buildCsp 的说明。
     allowNetwork: pluginConfig.netEnabled,
     palette: paletteSeed.value,
+    bridgeToken,
   })
 })
 
@@ -423,10 +427,9 @@ const {
  * 报到发得出来，就证明它已经能收消息，重发链整条删掉。
  */
 function onFrameLoad(): void {
-  // 补一次最新数据：文档里注入的是"挂载那一刻"的初值，
-  // 而这期间上游/状态可能已经变了（那时页面还没建好，消息发不出去）。
-  // 只发这一条 —— 它把上游、参数、状态**一次全给**（见 pushDataToFrame）。
-  pushDataToFrame()
+  // 加载完成先吊销「已就绪」：只有文档里的桥接脚本（带令牌）重新 ready 才恢复。
+  // 旧实现在这里直接 pushDataToFrame，iframe 被导航到外站时会把节点数据送给外站页面。
+  resetFrameReady()
 }
 
 /**
@@ -763,7 +766,11 @@ function ensureFrame(): void {
    * 和新文档上下叠着 —— 肉眼看就像「节点里有另一份文档」，输入的东西也永远在另一颗上。
    */
   removeStaleFrames(iframeEl.value)
-  if (!iframeEl.value) iframeEl.value = createUiFrame(document)
+  if (!iframeEl.value) {
+    iframeEl.value = createUiFrame(document)
+    // 初次挂载也要监听 load：导航后重置「已就绪」（重复添加同一函数是幂等的）
+    iframeEl.value.addEventListener('load', onFrameLoad)
+  }
   const frame = iframeEl.value
   if (!frame) return
   if (frame.parentElement !== frameHostEl.value) frameHostEl.value?.appendChild(frame)

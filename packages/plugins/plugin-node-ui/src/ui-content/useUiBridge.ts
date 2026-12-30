@@ -15,6 +15,8 @@ export interface UseUiBridgeOptions {
   theme: Ref<'light' | 'dark'>
   /** 画布色板（亮/暗两套）；用来算滚动条那两格颜色 */
   palette: Ref<UiPalette>
+  /** 注入给这份文档的桥接令牌（上行消息必须带上它，防导航到外站后冒充） */
+  bridgeToken: string
   nodeData: () => Record<string, unknown>
   nodeId: string
   doc: () => {
@@ -33,6 +35,7 @@ export interface UseUiBridgeOptions {
 
 interface CanvasUiMessage extends Record<string, unknown> {
   __canvasUi?: unknown
+  __canvasUiToken?: unknown
   type?: unknown
   state?: unknown
   url?: unknown
@@ -54,6 +57,21 @@ function stripVersion(v: unknown): unknown {
   return typeof v === 'string' ? v.split('?v=')[0] : v
 }
 
+/** 生成一条桥接令牌（只用于校验本节点 iframe 上行消息；不承担密码学外用途） */
+export function createBridgeToken(): string {
+  try {
+    const c = globalThis.crypto
+    if (c && typeof c.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16)
+      c.getRandomValues(bytes)
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+    }
+  } catch {
+    /* 极端环境无 crypto：退回随机串 */
+  }
+  return Math.random().toString(36).slice(2) + Date.now().toString(36)
+}
+
 /**
  * 生成页面桥接：初值冻结、ready 回包、状态 / 产物写入。
  *
@@ -69,15 +87,33 @@ export function useUiBridge(options: UseUiBridgeOptions) {
    */
   const themeSeed = ref<'light' | 'dark'>(options.theme.value)
   const paletteSeed = ref<UiPalette>(options.palette.value)
+  /**
+   * 页面是否已经用**带本节点令牌的 ready** 报过到。
+   *
+   * 导航到外部页面后，旧文档的 ready 状态不能继续算数：iframe load 时重置，
+   * 只有新文档（若还是我们的 srcdoc）重新报到才允许宿主再往里面发数据。
+   */
+  let frameReady = false
 
   // 重挂（换 HTML）时把初值刷成最新 —— 否则新文档里注入的还是上一次挂载时的旧数据，
   // 而"数据变了"那条消息是在页面还没建好时发的，会丢。
   watch(options.gen, () => {
+    frameReady = false
     frameSeed.value = { inputs: options.inputValues.value, upstream: options.upstream.value }
     // 重挂出来的新文档，出生主题要跟着当时的主题走（否则换主题后一改 HTML 就回旧色）
     themeSeed.value = options.theme.value
     paletteSeed.value = options.palette.value
   })
+
+  /**
+   * iframe 的 load 事件：先吊销「已就绪」，等文档里的桥接脚本重新 ready。
+   *
+   * 这样即使 iframe 被导航到外部页面，宿主也不会因为旧状态继续把数据发过去
+   * （外部页面拿不到令牌，发不出合法 ready）。
+   */
+  function onFrameLoad(): void {
+    frameReady = false
+  }
 
   /** 滚动条那两格颜色（跟着主题走；壳里的 CSS 用 var() 读它们） */
   function scrollColorsOf(
@@ -90,8 +126,16 @@ export function useUiBridge(options: UseUiBridgeOptions) {
     return { thumb, hover: one?.scrollThumbHover || thumb }
   }
 
-  /** 把**这个节点的全部数据**发给页面（**不重挂**）。 */
+  /**
+   * 把**这个节点的全部数据**发给页面（**不重挂**）。
+   *
+   * `targetOrigin` 只能是 `'*'`：沙箱 iframe（sandbox="allow-scripts"）是不透明源，
+   * postMessage 的 targetOrigin 无法用某个源字符串指定它（'null' 不是合法 URI 源）。
+   * 因此安全边界放在三处：① `onBridgeMessage` 只认不透明源 'null' + 本 iframe 的 source
+   * + 文档随机令牌；② 没收到合法 ready 前不发送；③ iframe load 时重置 ready。
+   */
   function pushDataToFrame(): void {
+    if (!frameReady) return
     const win = options.iframeEl.value?.contentWindow
     if (!win) return
     const scroll = scrollColorsOf(options.palette.value, options.theme.value)
@@ -128,17 +172,23 @@ export function useUiBridge(options: UseUiBridgeOptions) {
   /**
    * 收生成页面「往外报」的两件事。
    *
-   * 必须校验 `ev.source`：只认本节点这个 iframe 发来的消息。
-   * 还要看 origin：沙箱 iframe 是不透明源（'null'）；同源导航页面不能冒充。
+   * 必须同时满足三件事才认：
+   *   1. `ev.source` 是本节点这个 iframe；
+   *   2. `ev.origin === 'null'` —— 沙箱 iframe（没有 allow-same-origin）是不透明源；
+   *      同源页面、普通外部源都不能冒充；
+   *   3. 消息里带本份文档的随机令牌 —— iframe 被导航到外部页面后，新页面虽然仍是
+   *      沙箱不透明源（'null'），但拿不到令牌，发不出合法桥接消息。
    */
   function onBridgeMessage(ev: MessageEvent): void {
     const win = options.iframeEl.value?.contentWindow
     if (!win || ev.source !== win) return
-    if (ev.origin && ev.origin !== 'null' && ev.origin === window.location.origin) return
+    if (ev.origin !== 'null') return
     const m = ev.data as CanvasUiMessage | null
     if (!m || m.__canvasUi !== 1) return
+    if (m.__canvasUiToken !== options.bridgeToken) return
     // 报到：页面已就绪 → 把存下来的状态送过去（刷新恢复）。同步返回，不走下面的 doc 写入。
     if (m.type === 'ready') {
+      frameReady = true
       pushDataToFrame()
       return
     }
@@ -197,5 +247,5 @@ export function useUiBridge(options: UseUiBridgeOptions) {
     }
   }
 
-  return { frameSeed, themeSeed, paletteSeed, pushDataToFrame, onBridgeMessage }
+  return { frameSeed, themeSeed, paletteSeed, pushDataToFrame, onFrameLoad, onBridgeMessage }
 }

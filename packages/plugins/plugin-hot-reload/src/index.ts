@@ -113,11 +113,16 @@ export const hotReloadPlugin: PluginModule = {
     // 服务上架：别的插件可 ctx.get('hot-reload') 拿同一份
     ctx.inject('hot-reload', manager)
 
-    // 失联自动卸载：经 ctx.settings 能力段订阅（原始 store 拿不到作用域语义，见 style-library 的说明）。
-    // 开关是插件自己的 Config 项，用户改完立即生效，不需要刷新页面。
+    // 失联自动卸载：订阅插件自己的配置项，用户改完立即生效，不需要刷新页面。
+    // 注意 ctx.tryGet('settings') 拿到的是内核 SettingsStore，它的签名是
+    // onChange(cb, { scope }) —— 不是能力段 ctx.settings.onChange(scope, cb)；
+    // 按作用域过滤要走第二个参数 opts.scope。
     const settings = ctx.tryGet<{
       get(key: string): string | number | boolean
-      onChange(scope: string, cb: (key: string, value: unknown) => void): { dispose(): void }
+      onChange(
+        cb: (key: string, value: unknown) => void,
+        opts?: { scope?: string },
+      ): { dispose(): void }
     }>('settings')
     const applyAutoUninstall = (v: unknown): void => {
       manager.setAutoUninstallOnStale(v === true)
@@ -125,9 +130,12 @@ export const hotReloadPlugin: PluginModule = {
     if (settings) {
       applyAutoUninstall(settings.get('autoUninstallOnStale'))
       ctx.effect(() => {
-        const sub = settings.onChange(name, (key, value) => {
-          if (key === 'autoUninstallOnStale') applyAutoUninstall(value)
-        })
+        const sub = settings.onChange(
+          (key, value) => {
+            if (key === 'autoUninstallOnStale') applyAutoUninstall(value)
+          },
+          { scope: name },
+        )
         return () => sub.dispose()
       })
     } else {

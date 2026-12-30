@@ -53,6 +53,7 @@ export async function submitAiRewriteJob(opts: AiRewriteJobInput): Promise<AiRew
     const res = await f(base + '/api/jobs', {
       method: 'POST',
       headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({
         canvasId: opts.canvasId,
         nodeId: opts.nodeId,

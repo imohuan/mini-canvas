@@ -197,7 +197,11 @@ export function createProviderManagerService(ctx: Context, feedback?: ConfirmLik
   async function call(path: string, init?: RequestInit): Promise<Response> {
     const headers = new Headers(init?.headers)
     for (const [k, v] of Object.entries(withAdminToken())) headers.set(k, v)
-    return fetch(baseOf() + path, { ...init, headers })
+    return fetch(baseOf() + path, {
+      ...init,
+      headers,
+      credentials: init?.credentials ?? 'include',
+    })
   }
 
   const state = reactive<ProviderManagerState>({

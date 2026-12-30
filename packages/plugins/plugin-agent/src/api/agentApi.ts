@@ -232,7 +232,12 @@ export class AgentApi {
     const headers = new Headers(init?.headers)
     if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
     const merged = withAdminToken(Object.fromEntries(headers.entries()))
-    return this.f(this.base + p, { ...init, headers: merged })
+    // 登录态在 HttpOnly cookie 里（跨源 dev 5288 → 8865 必须显式带 credentials）
+    return this.f(this.base + p, {
+      ...init,
+      credentials: init?.credentials ?? 'include',
+      headers: merged,
+    })
   }
 
   private async json<T>(p: string, init?: RequestInit): Promise<T> {

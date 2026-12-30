@@ -81,6 +81,12 @@ export function apply(ctx: PluginScope): void {
    *   · 装配完成前路由还没登记 —— 宿主是启动期装载，start() 会等它跑完。
    */
   const ready = assemble(ctx, ports)
+  // 单独挂一个只记日志的拒绝处理：宿主没 await agentReady 时不会变成未处理的 rejection；
+  // 原 Promise 仍原样交给宿主等待（装配失败宿主同样能 catch 到）。
+  ready.catch((err) => {
+    const detail = err instanceof Error ? (err.stack ?? err.message) : String(err)
+    console.error('[agent] 后台装配失败：' + detail)
+  })
   // 让宿主能等装配完成（测试与启动流程用得到）；拿不到就算了
   ctx.inject('agentReady', ready)
 }

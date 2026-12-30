@@ -71,8 +71,17 @@ export function agentRoutes(
     const ext = path.extname(cleaned).toLowerCase()
     const mime = IMAGE_MIME[ext]
     if (!mime) return c.json({ ok: false, error: '只允许读取图片文件' }, 400)
-    const root = path.resolve(agentRoot(config.dataDir))
-    const target = path.resolve(cleaned)
+    const rootPath = path.resolve(agentRoot(config.dataDir))
+    const targetPath = path.resolve(cleaned)
+    // 先做词法校验：词法越界（含不存在文件）统一 400，不泄露磁盘状态
+    const lexicalRel = path.relative(rootPath, targetPath)
+    if (!lexicalRel || lexicalRel.startsWith('..') || path.isAbsolute(lexicalRel)) {
+      return c.json({ ok: false, error: '文件不在 Agent 数据目录内' }, 400)
+    }
+    // 再按真实路径校验：数据目录里的符号链接不能指向根外（否则就是任意图片读取）
+    const root = await fs.realpath(rootPath).catch(() => null)
+    const target = await fs.realpath(targetPath).catch(() => null)
+    if (!root || !target) return c.json({ ok: false, error: '文件不存在' }, 404)
     const rel = path.relative(root, target)
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
       return c.json({ ok: false, error: '文件不在 Agent 数据目录内' }, 400)

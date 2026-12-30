@@ -16,6 +16,7 @@ import path from 'node:path'
 import {
   SkillsInstaller,
   githubTarballUrl,
+  isGnuTar,
   isSafeSkillKey,
   parseSkillFrontmatter,
   parseNpxSkillCommand,
@@ -56,7 +57,9 @@ async function makeTarball(repoRoot: string): Promise<Uint8Array> {
   await fs.mkdir(path.join(stage, 'package'), { recursive: true })
   await copyDir(repoRoot, path.join(stage, 'package'))
   const tgz = path.join(root, 'repo.tgz')
-  await run('tar', ['-czf', tgz, '-C', stage, 'package'])
+  const forceLocal = isGnuTar() ? ['--force-local'] : []
+  const tarPath = (p: string) => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p)
+  await run('tar', [...forceLocal, '-czf', tarPath(tgz), '-C', tarPath(stage), 'package'])
   return fs.readFile(tgz)
 }
 

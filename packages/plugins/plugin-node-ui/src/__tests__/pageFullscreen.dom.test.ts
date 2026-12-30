@@ -245,10 +245,17 @@ describe('页面全屏（k）· 真 DOM', () => {
     const host = mountUi({ uiHtml: '<div>hi</div>' })
     await flush()
     const frame = frameNow()
+    // 桥接令牌注入在 srcdoc 里：模拟沙箱页面发来的 host-key 必须带上它
+    const token = /__canvasUiToken\s*=\s*"([^"]+)"/.exec(frame.getAttribute('srcdoc') ?? '')?.[1]
+    expect(token, 'srcdoc 里没有桥接令牌').toBeTruthy()
     // 模拟沙箱页面发来的 host-key 消息
     const send = (key: string) => {
       window.dispatchEvent(
-        new MessageEvent('message', { data: { __canvasUi: 1, type: 'host-key', key }, source: frame.contentWindow }),
+        new MessageEvent('message', {
+          data: { __canvasUi: 1, __canvasUiToken: token, type: 'host-key', key },
+          source: frame.contentWindow,
+          origin: 'null',
+        }),
       )
     }
     send('k')

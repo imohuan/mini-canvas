@@ -90,12 +90,14 @@ describe('submitAiRewriteJob：AI 按钮下单给后台', () => {
     if (!r.ok) expect(r.error).toContain('已有任务在跑')
   })
 
-  it('请求头带管理令牌（漏了就是后台 403）', async () => {
+  it('请求头带管理令牌，并带上登录 cookie（漏了就是后台 403）', async () => {
     (globalThis as { localStorage?: unknown }).localStorage = new MemoryStorage()
     localStorage.setItem(ADMIN_TOKEN_KEY, 'tok-rewrite-2')
     const headers: Record<string, string> = {}
+    let credentials: RequestCredentials | undefined
     const f = (async (_url: string, init: RequestInit) => {
       Object.assign(headers, init.headers as Record<string, string>)
+      credentials = init.credentials
       return new Response(JSON.stringify({ ok: true, jobId: 'j2' }), { status: 200 })
     }) as unknown as typeof fetch
     await submitAiRewriteJob({
@@ -107,5 +109,6 @@ describe('submitAiRewriteJob：AI 按钮下单给后台', () => {
       fetchImpl: f,
     })
     expect(headers[ADMIN_TOKEN_HEADER]).toBe('tok-rewrite-2')
+    expect(credentials).toBe('include')
   })
 })

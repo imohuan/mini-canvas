@@ -5,6 +5,7 @@ import {
   INSTALLED_KEY,
   absolutize,
   baseOfCatalogUrl,
+  pluginCatalogUrlOf,
   resolveUpdateVersion,
   type CreateServiceOptions,
 } from '../pluginManagerService'
@@ -451,6 +452,33 @@ describe('地址归一', () => {
   it('baseOfCatalogUrl 取源', () => {
     expect(baseOfCatalogUrl('http://127.0.0.1:5320/catalog.json')).toBe('http://127.0.0.1:5320')
   })
+  it('pluginCatalogUrlOf 保留 catalogUrl 所在子路径', () => {
+    expect(pluginCatalogUrlOf('http://127.0.0.1:5320/catalog.json')).toBe('http://127.0.0.1:5320/plugin-catalog.json')
+    expect(pluginCatalogUrlOf('http://127.0.0.1:5320/prefix/catalog.json')).toBe(
+      'http://127.0.0.1:5320/prefix/plugin-catalog.json',
+    )
+    expect(pluginCatalogUrlOf('/prefix/catalog.json')).toBe('/prefix/plugin-catalog.json')
+    expect(pluginCatalogUrlOf('/plugin-catalog.json')).toBe('/plugin-catalog.json')
+  })
+  it('syncServerState 保留子路径请求 plugin-catalog.json', async () => {
+    const calls: string[] = []
+    const fetchImpl = (async (url: string | URL | Request) => {
+      calls.push(String(url))
+      return { ok: true, status: 200, json: async () => ({ ok: true, plugins: [] }), text: async () => '' } as Response
+    }) as unknown as typeof fetch
+    const ctx = new Context()
+    const { save } = fakeSave()
+    ctx.inject('save', save)
+    const win: Record<string, unknown> = {}
+    const svc = createPluginManagerService(ctx, {
+      catalogUrl: 'http://127.0.0.1:5320/prefix/catalog.json',
+      fetchImpl,
+      document: fakeDom(win),
+      win,
+    })
+    await svc.refresh()
+    expect(calls).toContain('http://127.0.0.1:5320/prefix/plugin-catalog.json')
+  })
   it('absolutize 把相对地址补成绝对；已是绝对则不变', () => {
     expect(absolutize('/plugins/a/a.js', 'http://h:5320')).toBe('http://h:5320/plugins/a/a.js')
     expect(absolutize('https://cdn/x.js', 'http://h')).toBe('https://cdn/x.js')
@@ -499,6 +527,44 @@ describe('plugin-manager 服务：NPM 市场（Task 5）', () => {
       '/api/npm-plugins/install': { body: { ok: false, error: '需要 confirm: true' }, status: 400 },
     })
     await expect(svc.installFromNpm('@plume-canvas/plugin-demo', { serverConfirm: false })).rejects.toThrow('需要 confirm: true')
+  })
+
+  it('installFromNpm 把 serverConfirm 映射为 confirm（未确认不硬编码 true）', async () => {
+    const ctx = new Context()
+    const host = fakeHost()
+    const { save } = fakeSave()
+    ctx.inject('pluginManager', host.manager)
+    ctx.inject('save', save)
+    const win: Record<string, unknown> = {}
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url)
+      if (u.includes('/api/npm-plugins/install')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+        bodies.push(body)
+        if (body.confirm !== true) {
+          return new Response(JSON.stringify({ ok: false, error: '需要 confirm: true' }), { status: 400 })
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 })
+      }
+      if (u.includes('/api/npm-plugins/installed')) {
+        return new Response(JSON.stringify({ ok: true, plugins: [] }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ ok: true, plugins: [] }), { status: 200 })
+    }) as unknown as typeof fetch
+    const svc = createPluginManagerService(ctx, {
+      catalogUrl: 'http://127.0.0.1:5320/catalog.json',
+      fetchImpl,
+      document: fakeDom(win),
+      win,
+    })
+    await expect(svc.installFromNpm('@plume-canvas/plugin-demo', { serverConfirm: false })).rejects.toThrow(
+      '需要 confirm: true',
+    )
+    expect(bodies[0]?.confirm).toBe(false)
+    await svc.installFromNpm('@plume-canvas/plugin-demo', { serverConfirm: true })
+    expect(bodies[1]?.confirm).toBe(true)
+    ctx.stop()
   })
 
   it('updateFromNpm 返回 updated/to；listNpmInstalled 返回记录', async () => {

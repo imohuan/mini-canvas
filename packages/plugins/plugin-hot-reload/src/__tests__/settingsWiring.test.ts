@@ -28,6 +28,27 @@ describe('热重载插件的设置页接线', () => {
     expect(HOT_RELOAD_NAV_ID).not.toBe('插件')
   })
 
+  it('自动卸载开关随 settings 变化实时生效（onChange 用 store 的 (cb, {scope}) 签名）', async () => {
+    const ctx = new Context()
+    await ctx.start()
+    const w = globalThis as Record<string, unknown>
+    try {
+      ctx.installPlugin(hotReloadPlugin as never)
+      const manager = w.PlumeHotReload as { autoUninstallOnStale: boolean }
+      const store = ctx.get<{
+        set(key: string, value: string | number | boolean): boolean
+      }>('settings')
+      expect(manager.autoUninstallOnStale).toBe(false)
+      store.set('autoUninstallOnStale', true)
+      expect(manager.autoUninstallOnStale).toBe(true)
+      store.set('autoUninstallOnStale', false)
+      expect(manager.autoUninstallOnStale).toBe(false)
+    } finally {
+      delete w.PlumeHotReload
+      ctx.stop()
+    }
+  })
+
   it('卸载后页与 window 单例一起回收（不留空壳）', async () => {
     const ctx = new Context()
     await ctx.start()

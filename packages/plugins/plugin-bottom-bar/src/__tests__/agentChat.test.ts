@@ -157,10 +157,13 @@ describe('节点里记住的模型选择', () => {
 
 /** 提交任务的下单契约（用户 2026-11-09：点发送 = 提交任务给后台） */
 describe('submitAgentChatJob：提交任务给后台', () => {
-  function fetchOk(): { f: typeof fetch; calls: Array<{ url: string; body: Record<string, unknown> }> } {
-    const calls: Array<{ url: string; body: Record<string, unknown> }> = []
+  function fetchOk(): {
+    f: typeof fetch
+    calls: Array<{ url: string; body: Record<string, unknown>; credentials?: RequestCredentials }>
+  } {
+    const calls: Array<{ url: string; body: Record<string, unknown>; credentials?: RequestCredentials }> = []
     const f = (async (url: string, init: RequestInit) => {
-      calls.push({ url: String(url), body: JSON.parse(String(init.body)) })
+      calls.push({ url: String(url), body: JSON.parse(String(init.body)), credentials: init.credentials })
       return new Response(JSON.stringify({ ok: true, jobId: 'job-1' }), { status: 200 })
     }) as unknown as typeof fetch
     return { f, calls }
@@ -187,6 +190,7 @@ describe('submitAgentChatJob：提交任务给后台', () => {
       const body = calls[0]!.body
       expect(body.actionId).toBe('agent:chat')
       expect(body.nodeId).toBe('n9')
+      expect(calls[0]!.credentials).toBe('include')
       const values = body.values as Record<string, unknown>
       expect(values.agentModel).toBe('deepseek-v4.1-flash')
       expect(values.agentProvider).toBe('deepseek')

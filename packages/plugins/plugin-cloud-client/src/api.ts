@@ -584,7 +584,7 @@ export class CloudApi {
     if (!factory && typeof EventSource === 'undefined') return () => {}
 
     const create =
-      factory ?? ((url: string) => new EventSource(url) as unknown as EventSourceLike)
+      factory ?? ((url: string) => new EventSource(url, { withCredentials: true }) as unknown as EventSourceLike)
 
     let source: EventSourceLike | null = null
     try {

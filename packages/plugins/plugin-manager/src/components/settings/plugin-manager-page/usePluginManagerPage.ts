@@ -700,7 +700,9 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     npmBusyPkgs.value.set(pkg, 'npm-install:' + pkg)
     npmError.value = ''
     try {
-      await svc.installFromNpm(pkg, { serverConfirm: hasServer })
+      // 走到这里用户已经点过安装：含后台的包已在上面确认过服务端权限；
+      // 服务端安装接口只接受显式 confirm:true，这里作为安装确认传入。
+      await svc.installFromNpm(pkg, { serverConfirm: true })
       npmInstalled.value = await svc.listNpmInstalled()
       // 装完清缓存：下次进 tab 拉到的是装完的最新列表
       clearMarketCache()

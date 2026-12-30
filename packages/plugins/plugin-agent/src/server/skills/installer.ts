@@ -13,6 +13,7 @@
  *   4. 先写临时目录，校验通过再原子替换；失败保留旧版本。
  */
 import { promises as fs } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -161,6 +162,36 @@ export function githubTarballUrl(repo: string, ref = 'main'): string {
 /** 清理临时目录（失败不抛） */
 async function rmQuiet(dir: string): Promise<void> {
   await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined)
+}
+
+let gnuTarProbed = false
+let gnuTarDetected = false
+
+/**
+ * 当前 PATH 上的 `tar` 是不是 GNU tar。
+ *
+ * Windows 上 GNU tar（Git Bash 自带）会把 `C:\...` 当成远程主机名，必须加 `--force-local`；
+ * macOS / Windows 的 bsdtar 不认这个参数，所以只在 `tar --version` 明确含 "GNU tar" 时加。
+ */
+export function isGnuTar(): boolean {
+  if (gnuTarProbed) return gnuTarDetected
+  gnuTarProbed = true
+  try {
+    const res = spawnSync('tar', ['--version'], { encoding: 'utf8', windowsHide: true })
+    gnuTarDetected = `${res.stdout ?? ''}\n${res.stderr ?? ''}`.includes('GNU tar')
+  } catch {
+    gnuTarDetected = false
+  }
+  return gnuTarDetected
+}
+
+function tarArgs(flags: string[], rest: string[]): string[] {
+  return [...(isGnuTar() ? ['--force-local'] : []), ...flags, ...rest]
+}
+
+/** GNU tar 在 Windows 上会把参数里的反斜杠当转义符：路径统一给正斜杠 */
+function tarPath(p: string): string {
+  return process.platform === 'win32' ? p.replace(/\\/g, '/') : p
 }
 
 /** 递归统计文件数与大小；同时做路径穿越与体积校验 */
@@ -606,8 +637,8 @@ export class SkillsInstaller {
     const run = promisify(execFile)
     const opts = { maxBuffer: 32 * 1024 * 1024, timeout: this.timeoutMs }
     const [listing, verbose] = await Promise.all([
-      run('tar', ['-tzf', tgz], opts),
-      run('tar', ['-tvzf', tgz, '--numeric-owner'], opts),
+      run('tar', tarArgs(['-tzf'], [tarPath(tgz)]), opts),
+      run('tar', tarArgs(['-tvzf'], [tarPath(tgz), '--numeric-owner']), opts),
     ])
     const entries = listing.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
     if (entries.length > this.limits.maxFiles) throw new Error('压缩包文件数超过上限')
@@ -635,7 +666,7 @@ export class SkillsInstaller {
       total += parsed.size
       if (total > this.limits.maxTotalBytes) throw new Error('解包内容超过总大小上限')
     }
-    await run('tar', ['-xzf', tgz, '-C', dest, '--strip-components=1'], opts)
+    await run('tar', tarArgs(['-xzf'], [tarPath(tgz), '-C', tarPath(dest), '--strip-components=1']), opts)
   }
 
   /** 按布局把仓库内容整理成技能包根目录（staging） */

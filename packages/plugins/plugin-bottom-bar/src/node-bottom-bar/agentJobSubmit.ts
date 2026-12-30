@@ -56,6 +56,7 @@ export async function submitAgentChatJob(opts: AgentJobInput): Promise<AgentJobS
     const res = await f(base + '/api/jobs', {
       method: 'POST',
       headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({
         // 用调用方显式给的画布（见 AgentJobInput.canvasId 的说明），不靠 URL 猜
         canvasId: opts.canvasId || currentCanvasId(),
