@@ -52,8 +52,21 @@ export function createSettingsPersist(store: SettingsStore, save: SaveService): 
   let off: Disposable | null = null
   /** 适配器切换订阅（云插件把 config 域切到云端后重读一次） */
   let offAdapter: Disposable | null = null
+  /** 旧键从设置快照删除时同步从桥内快照删掉并写回 */
+  let offSavedKeysRemoved: Disposable | null = null
   /** 持久化值快照（桥内副本；改动即 save.set，flush 由 SaveService 防抖负责） */
   let snapshot: Record<string, string | number | boolean> = {}
+
+  offSavedKeysRemoved = store.onSavedKeysRemoved((keys) => {
+    if (disposed) return
+    let changed = false
+    for (const key of keys) {
+      if (!Object.prototype.hasOwnProperty.call(snapshot, key)) continue
+      delete snapshot[key]
+      changed = true
+    }
+    if (changed) save.set(SETTINGS_SAVE_KEY, snapshot, 'config')
+  })
 
   /** 订阅运行期任何配置变更：并入快照并写 save（type=config）。热装插件 define 时 restore 已把 saved 值作为初值，
    *  不重复覆盖；此订阅只捕获真正 set/clear 的变化。 */
@@ -141,6 +154,8 @@ export function createSettingsPersist(store: SettingsStore, save: SaveService): 
       off = null
       offAdapter?.dispose()
       offAdapter = null
+      offSavedKeysRemoved?.dispose()
+      offSavedKeysRemoved = null
     },
   }
 }

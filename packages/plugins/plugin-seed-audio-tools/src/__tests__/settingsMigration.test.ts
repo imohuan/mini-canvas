@@ -110,6 +110,90 @@ describe('migrateLegacySettings', () => {
     expect(() => migrateLegacySettings(null)).not.toThrow()
   })
 
+  it('迁移后从快照删掉旧键，用户清空新键后不会被旧值反复写回', () => {
+    const values: Record<string, string | number | boolean> = { ...DEFAULTS }
+    const saved: Record<string, string | number | boolean> = {
+      apiKey: 'legacy-key',
+      baseUrl: 'https://legacy.example/api/v3',
+    }
+    const settings: LegacySettingsLike = {
+      get: (key) => values[key],
+      set: (key, value) => {
+        values[key] = value
+        return true
+      },
+      getSavedSnapshot: () => ({ ...saved }),
+      deleteSavedKeys: (keys) => {
+        for (const key of keys) delete saved[key]
+      },
+    }
+    migrateLegacySettings(settings)
+    expect(values.seedAudioApiKey).toBe('legacy-key')
+    expect(values.seedAudioBaseUrl).toBe('https://legacy.example/api/v3')
+    expect(saved.apiKey).toBeUndefined()
+    expect(saved.baseUrl).toBeUndefined()
+
+    values.seedAudioApiKey = ''
+    migrateLegacySettings(settings)
+    expect(values.seedAudioApiKey).toBe('')
+  })
+
+  it('旧键已被别的插件声明时不读取、不删除（保护别人的同名键）', () => {
+    const saved: Record<string, string | number | boolean> = { apiKey: 'other-plugin-value' }
+    const sets: Array<[string, string | number | boolean]> = []
+    const settings: LegacySettingsLike = {
+      get: () => '',
+      set: (key, value) => {
+        sets.push([key, value])
+        return true
+      },
+      has: (key) => key === 'apiKey',
+      getSavedSnapshot: () => ({ ...saved }),
+      deleteSavedKeys: (keys) => {
+        for (const key of keys) delete saved[key]
+      },
+    }
+    migrateLegacySettings(settings)
+    expect(sets).toEqual([])
+    expect(saved.apiKey).toBe('other-plugin-value')
+  })
+
+  it('宿主先 apply 后 restore：快照到达后微任务里完成迁移', async () => {
+    const values: Record<string, string | number | boolean> = { ...DEFAULTS }
+    let saved: Record<string, string | number | boolean> | null = null
+    const listeners = new Set<() => void>()
+    const settings: LegacySettingsLike = {
+      get: (key) => values[key],
+      set: (key, value) => {
+        values[key] = value
+        return true
+      },
+      getSavedSnapshot: () => saved,
+      deleteSavedKeys: (keys) => {
+        if (saved) for (const key of keys) delete saved[key]
+      },
+      onSavedSnapshot: (cb) => {
+        listeners.add(cb)
+        return { dispose: () => listeners.delete(cb) }
+      },
+    }
+    const ctx = {
+      tryGet: (name: string) => (name === 'settings' ? settings : undefined),
+      slots: { register: () => '' },
+    }
+    const dispose = apply(ctx as never)
+    expect(typeof dispose).toBe('function')
+    expect(values.seedAudioApiKey).toBe('')
+
+    saved = { apiKey: 'legacy-key' }
+    for (const l of listeners) l()
+    await Promise.resolve()
+    expect(values.seedAudioApiKey).toBe('legacy-key')
+    expect(saved.apiKey).toBeUndefined()
+
+    dispose?.()
+  })
+
   it('apply(ctx) 启动时自动迁移 settings 里的旧键', () => {
     const { settings, values } = fakeSettings({
       ...DEFAULTS,

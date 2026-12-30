@@ -32,13 +32,31 @@ export interface SeedAudioToolsConfig {
   seedAudioTosUploadToken?: string
 }
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context): void | (() => void) {
   // 设置键从泛化名（apiKey / baseUrl / …）改成带前缀的新名后，启动时把旧的已存值搬过来。
   // 放在最前面且吞掉异常：settings 还没装配（极简测试 ctx）时不能挡住顶栏 / 设置页注册。
+  let disposeMigration: (() => void) | undefined
   try {
     const settings =
       typeof ctx.tryGet === 'function' ? ctx.tryGet<LegacySettingsLike>('settings') : undefined
-    if (settings) migrateLegacySettings(settings)
+    if (settings) {
+      const runMigration = (): void => {
+        try {
+          migrateLegacySettings(settings)
+        } catch {
+          /* settings 尚未就绪：跳过迁移 */
+        }
+      }
+      runMigration()
+      // 宿主顺序是「先装载插件（apply）→ 后 restore 设置快照」：apply 时快照还没注入，
+      // 等快照到达后再迁一次。延后到微任务，确保持久化桥的 watch 已接好，set/删除能落盘。
+      if (typeof settings.onSavedSnapshot === 'function') {
+        const sub = settings.onSavedSnapshot(() => {
+          queueMicrotask(runMigration)
+        })
+        disposeMigration = () => sub.dispose()
+      }
+    }
   } catch {
     /* settings 未就绪：跳过迁移 */
   }
@@ -79,6 +97,7 @@ export function apply(ctx: Context): void {
     order: 18,
     component: markRaw(SettingsPage),
   })
+  return disposeMigration
 }
 
 export const seedAudioToolsPlugin: PluginModule = { name, inject, Config, apply }

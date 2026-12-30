@@ -93,6 +93,10 @@ export class SettingsStore {
   private groupOrders = new Map<string, SettingGroupOrder>()
   /** 用户已保存值快照（settingsPersist 桥注入）：define 命中即以快照值为初值；set 同步写回；clearSavedKeys 删除。 */
   private savedSnapshot: Record<string, string | number | boolean> | null = null
+  /** 快照注入订阅（插件在 restore 晚于 apply 时可据此延后迁移） */
+  private savedSnapshotListeners = new Set<() => void>()
+  /** 旧键从快照删除订阅（持久化桥据此同步删除磁盘存档里的键） */
+  private savedKeysRemovedListeners = new Set<(keys: string[]) => void>()
 
   /** 申报一组配置项。同组重复申报抛错（防覆盖）。scope = 申报方插件名(供按作用域订阅) */
   define(group: string, defs: Record<string, SettingSchema>, scope?: string): void {
@@ -202,6 +206,41 @@ export class SettingsStore {
         item.value = value
         this.notify(item.scope, key, value)
       }
+    }
+    for (const l of this.savedSnapshotListeners) {
+      try { l() } catch { /* 忽略单个订阅者异常 */ }
+    }
+  }
+
+  /** 订阅保存快照注入（restore / 切换云后端时触发）；返回取消句柄 */
+  onSavedSnapshot(cb: () => void): Disposable {
+    this.savedSnapshotListeners.add(cb)
+    return { dispose: () => this.savedSnapshotListeners.delete(cb) }
+  }
+
+  /** 订阅「旧键从保存快照里删除」；持久化桥用它同步写回磁盘存档 */
+  onSavedKeysRemoved(cb: (keys: string[]) => void): Disposable {
+    this.savedKeysRemovedListeners.add(cb)
+    return { dispose: () => this.savedKeysRemovedListeners.delete(cb) }
+  }
+
+  /**
+   * 只从保存快照里删除某些 key（不动当前已声明的值、也不触发配置变更）。
+   *
+   * 用于键名迁移完成后清掉旧泛化键：旧键以后可能被别的插件声明，
+   * 留在快照里会被当成那个插件的用户值，甚至被迁移逻辑反复读回来。
+   */
+  deleteSavedKeys(keys: string[]): void {
+    if (!this.savedSnapshot) return
+    const removed: string[] = []
+    for (const key of keys) {
+      if (!Object.prototype.hasOwnProperty.call(this.savedSnapshot, key)) continue
+      delete this.savedSnapshot[key]
+      removed.push(key)
+    }
+    if (removed.length === 0) return
+    for (const l of this.savedKeysRemovedListeners) {
+      try { l(removed) } catch { /* 忽略单个订阅者异常 */ }
     }
   }
 

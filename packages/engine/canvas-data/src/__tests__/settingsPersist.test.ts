@@ -89,6 +89,20 @@ describe('SettingsPersist 配置持久化桥', () => {
     persist.dispose()
   })
 
+  it('deleteSavedKeys 会同步从磁盘快照删掉旧键（键名迁移用）', async () => {
+    const { store, save } = makePair()
+    store.define('g', { seedAudioApiKey: { type: 'text', default: '' } }, 'p')
+    save.set(SETTINGS_SAVE_KEY, { apiKey: 'legacy' }, 'config')
+    await save.flush()
+    const persist = createSettingsPersist(store, save)
+    await persist.restore()
+    store.set('seedAudioApiKey', 'legacy')
+    store.deleteSavedKeys(['apiKey'])
+    await save.flush()
+    expect(await save.get(SETTINGS_SAVE_KEY, 'config')).toEqual({ seedAudioApiKey: 'legacy' })
+    persist.dispose()
+  })
+
   it('配置后端从本地切到云端后自动重读：刷新/换后端不丢云端设置', async () => {
     // 模拟启动：本地内存后端（空）先 restore
     const { store, save } = makePair()

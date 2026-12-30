@@ -41,6 +41,28 @@ describe('SettingsStore 保存快照（配置持久化桥原语）', () => {
     const s = new SettingsStore()
     expect(s.getSavedSnapshot()).toBeNull()
   })
+  it('deleteSavedKeys 只删快照键，不动已声明值；通知删除订阅', () => {
+    const s = new SettingsStore()
+    s.define('g', { x: { type: 'number', default: 1 } }, 'p')
+    s.setSavedSnapshot({ x: 9, legacyKey: 'a' })
+    const removed: string[][] = []
+    s.onSavedKeysRemoved((keys) => removed.push(keys))
+    s.deleteSavedKeys(['legacyKey', 'missing'])
+    expect(s.get('x')).toBe(9) // 已声明值不动
+    expect(s.get('legacyKey')).toBeUndefined()
+    expect(s.getSavedSnapshot()).toEqual({ x: 9 })
+    expect(removed).toEqual([['legacyKey']])
+  })
+  it('onSavedSnapshot 在注入快照时触发，退订后不再触发', () => {
+    const s = new SettingsStore()
+    let calls = 0
+    const sub = s.onSavedSnapshot(() => { calls += 1 })
+    s.setSavedSnapshot({ a: 1 })
+    expect(calls).toBe(1)
+    sub.dispose()
+    s.setSavedSnapshot({ a: 2 })
+    expect(calls).toBe(1)
+  })
 })
 
 describe('SettingsStore onSchemaChange（P2-1 schema 变更订阅）', () => {
