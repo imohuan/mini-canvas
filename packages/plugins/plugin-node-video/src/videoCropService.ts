@@ -18,6 +18,7 @@
  * 后台没装插件、源视频是外链或本地 blob、ffmpeg 不存在……这些都返回 undefined，
  * 调用方按原来的"取景式裁剪"处理（记 cropRect，CSS 放大）。宁可退化成旧行为，也不让按钮点了没反应。
  */
+import { withAdminToken } from '@plume-canvas/plugin-sdk'
 import type { Rect } from './videoCrop'
 
 /** 后台裁剪接口（插件 server/plugin-video-crop.js 提供） */
@@ -178,7 +179,8 @@ export async function cropVideoOnBackend(input: {
   try {
     const res = await fetch(CROP_ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({
         canvasId: currentCanvasId(),
         nodeId: input.nodeId,
@@ -252,7 +254,8 @@ export async function cutVideoOnBackend(input: {
   try {
     const res = await fetch(CUT_ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({
         canvasId: currentCanvasId(),
         nodeId: input.nodeId,
@@ -314,7 +317,8 @@ export async function extractAudioOnBackend(input: {
   try {
     const res = await fetch(AUDIO_ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({
         canvasId: currentCanvasId(),
         nodeId: input.nodeId,

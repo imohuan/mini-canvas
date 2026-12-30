@@ -4,9 +4,13 @@
  * 为什么要有它：云模式下不换这两格，设置与快捷键就留在浏览器 local，换台机器全丢。
  * 这里锁两条：① 读写走对的 URL；② **404 = 从未保存过 → undefined**（不能把 404 当错误）。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createCloudKvAdapter, bareKvKey } from '../cloudKvAdapter'
 import type { FetchLike } from '../apiTypes'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 /** 假后端：KV 读写，记录收到的请求 */
 function fakeBackend(initial: Record<string, unknown> = {}) {
@@ -71,6 +75,23 @@ describe('CloudKvAdapter', () => {
     const fetchImpl: FetchLike = async () => new Response('boom', { status: 500 })
     const a = createCloudKvAdapter({ baseUrl: 'http://srv', type: 'config', fetchImpl })
     await expect(a.set('config:x', 1)).rejects.toThrow()
+  })
+
+  it('写请求带 credentials include 与旧版管理令牌头（跨源经 cookie / 令牌都能过鉴权）', async () => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === 'plume_admin_token' ? 'tok-kv' : null),
+      setItem: () => {},
+      removeItem: () => {},
+    })
+    let seen: RequestInit | undefined
+    const fetchImpl: FetchLike = async (_url, init) => {
+      seen = init
+      return new Response(JSON.stringify({ ok: true }), { status: 200 })
+    }
+    const a = createCloudKvAdapter({ baseUrl: 'http://srv', type: 'config', fetchImpl })
+    await a.set('config:x', 1)
+    expect(seen?.credentials).toBe('include')
+    expect(new Headers(seen?.headers).get('x-admin-token')).toBe('tok-kv')
   })
 })
 

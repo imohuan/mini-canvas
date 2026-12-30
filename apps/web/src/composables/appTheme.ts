@@ -25,6 +25,7 @@ import {
   THEME_MODE_KEY,
   type ThemeMode,
 } from '@plume-canvas/canvas-render'
+import { withAdminToken } from '@plume-canvas/plugin-sdk'
 
 import { subscribeKvEvents } from './kvEvents'
 
@@ -119,7 +120,8 @@ async function putSettings(merged: AppSettings): Promise<void> {
   try {
     const res = await fetch(SETTINGS_KV_PATH, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({ value: merged }),
     })
     if (res.ok) return
@@ -156,7 +158,11 @@ export async function saveThemeMode(mode: ThemeMode): Promise<void> {
  */
 export async function clearLegacyThemeModeKey(): Promise<void> {
   try {
-    await fetch(LEGACY_THEME_MODE_KV_PATH, { method: 'DELETE' })
+    await fetch(LEGACY_THEME_MODE_KV_PATH, {
+      method: 'DELETE',
+      headers: withAdminToken(),
+      credentials: 'include',
+    })
   } catch {
     /* 后台没连 / 已删过：忽略 */
   }

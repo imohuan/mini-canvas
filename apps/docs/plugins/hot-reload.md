@@ -92,6 +92,10 @@ pnpm -C packages/plugins/plugin-bottom-bar watch --backend http://127.0.0.1:8865
 
 后台产物的路径用 `--server` 指定，不指定就用 `dist/server.js`。
 
+后台开启登录保护后，写产物记录（`PUT /api/kv/config/plugin-watch:<插件名>`）需要管理令牌。
+watch 会依次尝试环境变量 `PLUME_ADMIN_TOKEN`、`PLUME_DATA_DIR/admin-token`、`~/.plume/admin-token`
+和仓库 `.plume/admin-token`；都找不到时先在终端设置 `PLUME_ADMIN_TOKEN` 再跑 watch，否则记录会 403。
+
 > 想盯别的插件就把包名换掉：`plugin-agent`、`plugin-bottom-bar`、`plugin-context-menu`、`plugin-node-audio`、`plugin-node-image`、`plugin-node-ui`、`plugin-node-video`、`plugin-seed-audio-tools`、`plugin-theme-components` 都带同款 `scripts/watch.mjs`（各目录独立副本，行为一致）；复制到新插件时可从 `packages/plugins/plugin-bottom-bar/scripts/watch.mjs` 取模板。
 
 ### 4. 改一行代码

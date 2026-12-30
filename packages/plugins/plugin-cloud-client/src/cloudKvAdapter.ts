@@ -36,12 +36,34 @@ export function bareKvKey(type: string, key: string): string {
   return key.startsWith(prefix) ? key.slice(prefix.length) : key
 }
 
+/** 旧版管理令牌（与 api.ts 同键名；产物零 import，所以就地内联） */
+const ADMIN_TOKEN_KEY = 'plume_admin_token'
+const ADMIN_TOKEN_HEADER = 'x-admin-token'
+
+function readLegacyAdminToken(): string | undefined {
+  try {
+    if (typeof localStorage === 'undefined') return undefined
+    const token = (localStorage.getItem(ADMIN_TOKEN_KEY) ?? '').trim()
+    return token || undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function createCloudKvAdapter(opts: CloudKvAdapterOptions): CloudKvAdapter {
   const baseUrl = opts.baseUrl ?? ''
   const rawFetch: FetchLike = opts.fetchImpl ?? ((url, init) => fetch(url, init))
-  // 跨源访问后台时必须带登录 cookie（同源无害）
-  const doFetch: FetchLike = (url, init) =>
-    rawFetch(url, { ...(init ?? {}), credentials: init?.credentials ?? 'include' })
+  // 跨源访问后台时必须带登录 cookie（同源无害）；旧版 localStorage 令牌作为恢复通道一起带上
+  const doFetch: FetchLike = (url, init) => {
+    const headers = new Headers(init?.headers)
+    const token = readLegacyAdminToken()
+    if (token) headers.set(ADMIN_TOKEN_HEADER, token)
+    return rawFetch(url, {
+      ...(init ?? {}),
+      headers,
+      credentials: init?.credentials ?? 'include',
+    })
+  }
   const urlFor = (key: string): string =>
     joinUrl(baseUrl, '/api/kv/' + opts.type + '/' + encodeURIComponent(bareKvKey(opts.type, key)))
 

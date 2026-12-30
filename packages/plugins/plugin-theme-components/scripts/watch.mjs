@@ -10,6 +10,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, watch as fsWatch } from 'node:fs'
 import { createServer } from 'node:http'
+import { homedir } from 'node:os'
 import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +41,33 @@ const HEARTBEAT_URL = BACKEND + '/api/plugin-presence/heartbeat'
 const LEAVE_URL = BACKEND + '/api/plugin-presence/leave'
 const INSTANCE = process.pid + '-' + Math.random().toString(36).slice(2, 8)
 const HEARTBEAT_MS = 10_000
+
+/** 后台管理令牌：写 KV 产物记录需要登录；优先环境变量，其次常见数据目录的 admin-token */
+function readAdminToken() {
+  const fromEnv = (process.env.PLUME_ADMIN_TOKEN || '').trim()
+  if (fromEnv) return fromEnv
+  const candidates = [
+    process.env.PLUME_DATA_DIR ? join(process.env.PLUME_DATA_DIR, 'admin-token') : '',
+    join(homedir(), '.plume', 'admin-token'),
+    join(PKG_ROOT, '..', '..', '..', '.plume', 'admin-token'),
+  ].filter(Boolean)
+  for (const p of candidates) {
+    try {
+      const token = readFileSync(p, 'utf8').trim()
+      if (token) return token
+    } catch {
+      /* 试下一个候选路径 */
+    }
+  }
+  return ''
+}
+const ADMIN_TOKEN = readAdminToken()
+function kvHeaders() {
+  return {
+    'content-type': 'application/json',
+    ...(ADMIN_TOKEN ? { 'x-admin-token': ADMIN_TOKEN } : {}),
+  }
+}
 
 async function catalogFrontUrl() {
   try {
@@ -182,7 +210,7 @@ async function reportArtifacts(reason) {
   try {
     const res = await fetch(KV_URL, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: kvHeaders(),
       body: JSON.stringify({ value: { t: Date.now(), ...(front ? { front } : {}), ...(server ? { server } : {}) } }),
     })
     console.log('[watch] ' + reason + ' → 产物记录 ' + (res.ok ? 'OK' : '失败 ' + res.status) + ' | front=' + (front || '-'))
@@ -239,7 +267,7 @@ async function buildOnce(reason) {
     const { front, server } = presenceProps(built)
     const res = await fetch(KV_URL, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: kvHeaders(),
       body: JSON.stringify({ value: { t: Date.now(), ...(front ? { front } : {}), ...(server ? { server } : {}) } }),
     })
     if (!res.ok) console.error('[watch] 后台拒绝了产物记录（HTTP ' + res.status + '）——检查后台是否在跑、地址是否正确')

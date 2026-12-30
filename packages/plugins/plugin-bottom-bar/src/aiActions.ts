@@ -503,6 +503,7 @@ export async function requestAiText(opts: AiRequestOptions): Promise<AiRequestRe
       const res = await f(base + '/api/agent/chat/completion', {
         method: 'POST',
         headers: withAdminToken({ 'content-type': 'application/json', accept: 'text/event-stream' }),
+        credentials: 'include',
         body: JSON.stringify({
           stream: true,
           ...(opts.model ? { provider: opts.model.provider, model: opts.model.modelId } : {}),
@@ -571,7 +572,8 @@ export async function saveAiActions(
   try {
     const res = await f(base + ACTIONS_PATH, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({ value: list }),
     })
     if (!res.ok) return { ok: false, error: await readErrorBody(res) }
@@ -614,7 +616,8 @@ export async function saveAiModels(
   try {
     const res = await f(base + MODELS_PATH, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: withAdminToken({ 'content-type': 'application/json' }),
+      credentials: 'include',
       body: JSON.stringify({ value: normalizeAiModelConfig(config) }),
     })
     if (!res.ok) return { ok: false, error: await readErrorBody(res) }

@@ -9,6 +9,7 @@
  *   PUT  body { value }
  * 落点用 `config` 作用域下的一个 key，和 AI 动作清单同一个桶。
  */
+import { withAdminToken } from '@plume-canvas/plugin-sdk'
 import {
   loadPromptPresets,
   normalizePresets,
@@ -80,7 +81,8 @@ export async function savePresets(
     try {
       const res = await f(base + presetPathOf(opts.nodeType), {
         method: 'PUT',
-        headers: { 'content-type': 'application/json' },
+        headers: withAdminToken({ 'content-type': 'application/json' }),
+        credentials: 'include',
         body: JSON.stringify({ value: list }),
       })
       if (res.ok) return { ok: true, where: 'cloud' }
