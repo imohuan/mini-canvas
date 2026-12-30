@@ -460,7 +460,7 @@ notify?.success('已保存')
 
 ## 样式规矩
 
-- 颜色、圆角、字号只读 `--ui-*` / `--plume-*` token，不自造色值。写 UI 前读 `docs/design/ui-style-guide.md`。
+- 颜色、圆角、字号只读 `--ui-*` / `--plume-*` token，不自造色值。写 UI 前读 `.codex/skills/ui-development/ui-rules.md` 与 `apps/docs/plugins/ui-development.md`。
 - 用 Tailwind class 排布局；组件外观优先靠 `variant` / `size` prop，不靠覆盖内部样式。
 - `class` 只用于位置、大小、间距。不要用 `:deep()` 改公共组件的内部结构，除非是在改组件库本身。
 - 图标用 `lucide-vue-next`，按钮里图标尺寸交给 Button 的 `[&_svg]` 规则，别手写一大套。
