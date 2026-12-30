@@ -17,8 +17,6 @@ const DropdownMenuTrigger = useUiComponent('DropdownMenuTrigger')
 
 源码在 `packages/libs/ui-kit/src/components/ui/dropdown-menu/`。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

@@ -1,4 +1,4 @@
-# 核心流程：它到底怎么工作
+# 核心流程
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 
@@ -118,7 +118,7 @@ flowchart TD
 | [节点类型 `ui`](/plugins/parsed/node-ui/node-type) | 节点长什么样、数据字段有哪些 |
 | [命令](/plugins/parsed/node-ui/commands) | 外部（Agent / MCP / 快捷键）按 id 调的入口 |
 | [界面与沙箱](/plugins/parsed/node-ui/ui-sandbox) | **你写的 HTML 跑在哪**、注入什么、怎么往外输出 |
-| [后台半与 MCP 工具](/plugins/parsed/node-ui/server-mcp) | **11 个 MCP 工具**：读手册 / 写界面 / 打包 / 列函数 / 调函数 |
+| [后台半与 MCP 工具](/plugins/parsed/node-ui/server-mcp) | **17 个 MCP 工具**：读手册 / 写界面 / 打包收藏 / 列函数调函数 / 调试节点 |
 | [任务脚本](/plugins/parsed/node-ui/task-scripts) | **后台脚本怎么写**、ctx 里有什么、产物落哪个字段 |
 | [依赖声明与 403](/plugins/parsed/node-ui/declare) | 为什么"不声明就调不动"、怎么自动补 |
 | [后台路由](/plugins/parsed/node-ui/routes) | 界面调后台走的 HTTP 接口 |

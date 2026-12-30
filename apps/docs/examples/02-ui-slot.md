@@ -269,8 +269,8 @@ id 首段 = 当前一级名，面板同样传 `{ group, active, onSelect }`。�
 | `packages/plugins/plugin-theme-components/src/components/settings/PluginSettingsContent.vue` | 菜单消费端 | 读 `settingsMenu.resolve()` 画左导航；旧 `settings.nav` 只补 page / component |
 | `packages/plugins/plugin-cursor-effect/src/index.ts` | 真实菜单注册 | `ctx.settingsMenu.nav/section` 声明「画布 → 工具 → 光标」；旧 `settings.nav` 只留给兼容装配 |
 | `packages/plugins/plugin-theme-components/src/components/settings/PluginSettingsContent.vue:330` | settingsGroup 消费端 | 读 `'settingsGroup/' + sectionKey`；replace 模式接管整组内容 |
-| `packages/plugins/plugin-mini-map/src/miniMapPlugin.ts:55` | 专用槽 | `ctx.slots.register('mini-map', …)` —— 宿主想放哪就 `<SlotHost slot="mini-map" />` 放哪 |
-| `apps/web/src/App.vue:181` | 专用槽消费端 | 成品 UI 用 `<SlotHost slot="mini-map" />` 给小地图选位置 |
+| `packages/plugins/plugin-mini-map/src/miniMapPlugin.ts:50` | 专用槽 | `ctx.slots.register('mini-map', …)` —— 宿主想放哪就 `<SlotHost slot="mini-map" />` 放哪 |
+| `apps/web/src/App.vue:292` | 专用槽消费端 | 成品 UI 用 `<SlotHost slot="mini-map" />` 给小地图选位置 |
 
 ## 常见坑
 

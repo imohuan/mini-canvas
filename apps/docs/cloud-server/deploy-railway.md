@@ -133,8 +133,6 @@ curl https://xxx.up.railway.app/health          # {"ok":true}
 curl https://xxx.up.railway.app/api/auth/status # {"configured":true,...}
 ```
 
-## 免费额度的账怎么算
-
 ## 一条命令部署与清空数据
 
 仓库里有 `scripts/deploy-railway.mjs`，把「确认版本 → 部署」和「清空数据卷 → 从零部署」都串好了。

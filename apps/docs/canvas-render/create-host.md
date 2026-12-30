@@ -121,7 +121,7 @@ canvas.exposeToWindow()   // ⑤ 控制台：Plume.getContext().get('doc').getNo
 
 ### 全链路：建图 + 命令 + 撤销重做 + 落盘
 
-下面这段是**不需要浏览器**的完整链路（`packages/engine/canvas-render/src/host/__tests__/fullchain.test.ts` 覆盖的就是这条），可以直接用 vitest 跑：
+下面这段是**不需要浏览器**的完整链路（`packages/engine/canvas-render/src/host/__tests__/createPlumeHostPersist.test.ts` 与 `canvasSession.test.ts` 覆盖的落盘/会话部分），可以直接用 vitest 跑：
 
 ```ts
 // 文件：src/__tests__/host-chain.test.ts
@@ -278,9 +278,9 @@ Plume.installPlugin({ name: 'x', apply(ctx) { /* … */ } })
 | --- | --- |
 | `packages/engine/canvas-render/src/host/CanvasProvider.vue` | **生产启动调用点**：`onMounted` 里 `await createPlumeHost({ adapter, manifest, coldPlugins: props.plugins, seedDefault: props.seed, dev: props.dev })`，然后 `exposeToWindow(props.windowKey)`；CanvasHost 只负责渲染 |
 | `packages/engine/canvas-render/src/host/__tests__/createPlumeHost.test.ts` | 门面行为测试：seed 语义、热装热卸重载、manifest、`dev` 落位、window key 清理 |
-| `packages/engine/canvas-render/src/host/__tests__/fullchain.test.ts` | 全链路集成测试：建图 → 编辑 → 落盘 → 二次启动恢复 |
 | `packages/engine/canvas-render/src/host/__tests__/createPlumeHostPersist.test.ts` | 配置持久化桥（`persistSettings`）的行为测试 |
-| `packages/plugins/plugin-cloud-client/src/manager/` | 「插件管理」插件：运行期用 `manager` 装 / 卸 / 重装第三方插件 |
+| `packages/engine/canvas-render/src/host/__tests__/canvasSession.test.ts` | 画布会话落盘与恢复测试（建图 → 编辑 → 落盘 → 二次启动） |
+| `packages/plugins/plugin-manager/src/pluginManagerService.ts` | 「插件管理」插件服务：运行期装 / 卸 / 更新第三方插件 |
 
 ## 完整例子
 

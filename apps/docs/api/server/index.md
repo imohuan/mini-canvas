@@ -14,7 +14,8 @@
 ## 后端插件的形状
 
 ```js
-// 一个文件：丢进 <数据根>/server-plugins/<名字>.js 就生效
+// 文件：<数据根>/plugins/my-server-plugin/dist/server.js
+// 同目录的 package.json 用 plume.server.entry 指向这个入口
 export const name = 'my-server-plugin'
 
 export function apply(ctx) {
@@ -22,8 +23,7 @@ export function apply(ctx) {
 }
 ```
 
-因为是按 `data:` URL 加载的**单文件**（没有依赖解析），插件必须自包含：
-import 不了别的包，只能用宿主一定有的东西（例如 `hono` 的处理函数签名）。
+推荐把后台入口打成自包含单文件：正常加载优先走文件路径，退化到 `data:` URL 时没有依赖解析，relative import 会失败。
 五种能力段各自的完整写法、每步解释与常见坑，见各能力页；系统层面的加载与信任边界见
 [后台插件系统](/cloud-server/server-plugins)。
 

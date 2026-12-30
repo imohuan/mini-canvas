@@ -1,4 +1,4 @@
-# 后台半与 MCP 工具
+# 后台半与 MCP
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 
@@ -9,14 +9,15 @@
 
 | 种类 | 数量 | 内容 |
 | --- | --- | --- |
-| MCP 工具 | 11 | 下面第一节逐个列 |
-| 后台路由 | 6 | `/api/task/*`（见[后台路由](/plugins/parsed/node-ui/routes)） |
-| 节点包路由 | 5 | `/api/node-packages/*`（见[节点包](/plugins/parsed/node-ui/node-package)） |
-| 其它路由 | 1 | `GET /api/node-ui/info`（报后台自身地址） |
+| MCP 工具 | 17 | 下面第一节逐个列 |
+| 任务路由 | 6 | `/api/task/*`（见[后台路由](/plugins/parsed/node-ui/routes)） |
+| 节点包路由 | 6 | `/api/node-packages/*`（含 export；见[节点包](/plugins/parsed/node-ui/node-package)） |
+| 自身信息路由 | 1 | `GET /api/node-ui/info`（报后台自身地址） |
+| 调试路由 | 6 | `/api/node-ui/debug-*` 与画布 `debug-docs` / 调试资源（见[后台路由](/plugins/parsed/node-ui/routes)） |
 
-## 一、11 个 MCP 工具逐个
+## 一、17 个 MCP 工具逐个
 
-### 画界面这条线（4 个）
+### 画界面这条线（6 个）
 
 #### `canvas_ui_guide(canvasId?)`
 
@@ -96,15 +97,23 @@
 
 `draft: true` 表示名字还带下划线（在建，没验完）；`undocumented` 列出没写 docs 的函数名。
 
-### 收藏 / 复现这条线（4 个）
-
 #### `canvas_ui_package(canvasId?, nodeId, name?, folderId?)`
 
 | 项 | 内容 |
 | --- | --- |
 | 参数 | `nodeId`（必填）、`name`（包名）、`folderId` |
-| 干什么 | 把"这个节点 + 它用到的脚本"打成一个 `.plumenode` 包，存进**资产库** |
+| 干什么 | 把"这个节点 + 它用到的脚本"打成一个 `.plumenode` 包，存进**资产库**（只带 `data.uiScripts` 声明过的脚本） |
 | 何时用 | 想把这个节点复用到别的画布 |
+
+### 收藏 / 复现这条线（4 个）
+
+#### `canvas_ui_export(canvasId?, nodeId, name?)`
+
+| 项 | 内容 |
+| --- | --- |
+| 参数 | `nodeId`（必填）、`name`（导出文件名，省略 = 用节点标题） |
+| 干什么 | 把节点（界面 + 声明的后台脚本）打包成 `.plumenode` 文件，**自动保存到本机下载目录**，返回文件绝对路径；同名文件不覆盖，自动加 ` (2)` 后缀 |
+| 何时用 | 前后端调通后的收尾；想留一份本机保命符（要和资产库互通再调 `canvas_ui_package`） |
 
 #### `canvas_ui_describe(canvasId?, nodeId, what, effect?, inputsJson?, outputsJson?)`
 
@@ -200,6 +209,39 @@
    canvas_fn_call("scale", "run", canvasId, nodeId, argsJson: "[640]") → 产物落进这个节点
 ```
 
+### 调试这条线（4 个）
+
+#### `canvas_ui_connect(canvasId?, nodeId)`
+
+| 项 | 内容 |
+| --- | --- |
+| 参数 | `nodeId`（必填）、`canvasId`（省略 = default） |
+| 干什么 | 对节点发起**调试连接**：给节点写临时邀请标记，打开这张画布的标签页会弹确认框；用户在哪个标签页确认就建在哪个标签页的节点实例上 |
+| 返回 | `{ ok, canvasId, nodeId, session, hint }`；页面没开或用户没确认时会挂着，可用返回的 `session` 再次 connect |
+| 何时用 | 需要在真实浏览器里调试节点 iframe 时 |
+
+#### `canvas_ui_debug_eval(canvasId, code)`
+
+| 项 | 内容 |
+| --- | --- |
+| 参数 | `canvasId`（必填，调试会话按画布挂）、`code`（必填，要在节点 iframe 里执行的 JavaScript） |
+| 干什么 | 在已建立的调试连接里执行脚本（与页面同上下文：能读 window、DOM、变量），把结果或报错拿回来；不能结构化克隆的部分会被 JSON 化 |
+| 前提 | 先 `canvas_ui_connect` 且用户在某个标签页确认；30 秒没等到回包按超时返回 |
+
+#### `canvas_ui_disconnect(canvasId?, nodeId?)`
+
+| 项 | 内容 |
+| --- | --- |
+| 干什么 | 断开 `canvas_ui_connect` 建立的调试连接；节点数据与页面都不动，只停掉执行通道 |
+
+#### `canvas_ui_build_debug_doc(canvasId?, nodeId, version?)`
+
+| 项 | 内容 |
+| --- | --- |
+| 参数 | `nodeId`（必填）、`canvasId`、`version`（版本后缀，省略 = 覆盖无版本那份） |
+| 干什么 | 把节点 HTML + 上游数据 + 参数拼成三份文件（`debug-*.html` / `context-*.js` / `sdk-*.js`），落到画布 `resources/debug/`，返回独立调试源（另一个端口）的可打开 URL 与本机绝对路径 |
+| 何时用 | 真卡住时用 Chrome MCP / 浏览器自动化打开调试页全自动调试；普通页面、无沙箱，`CanvasUI.save` 用只绑本节点的短令牌（10 分钟）；窗口每 5 秒轮询 context，变了自动重画 |
+
 ## 二、其余画布操作复用**内置**工具
 
 本插件**不重复造**这些（它们本来就支持 update / delete，而且是增量、带写锁的）：
@@ -228,13 +270,12 @@
 
 > 2026-10-12 用户指出「我不是有一个删除的功能吗」—— 对，重复了，所以本插件不再各造一个。
 
-## 三、后台半怎么被加载（为什么它必须自包含）
+## 三、后台半怎么被加载（为什么它要自包含）
 
-打成**单文件** `dist/server.js` → 丢进 cloud-server 的 `server-plugins` →
-启动时用 `import(data:text/javascript)` 加载。
-
+打成单文件 `dist/server.js`，目录放进 `<数据根>/plugins/plugin-node-ui/`（随包内置件在 `assets/plugins/plugin-node-ui/`），
+由 `package.json` 的 `plume.server.entry` 指向它；启动时 `pluginLoader` 按文件路径 import（被运行器拦下时退回 `import(data:text/javascript)`）。
 **`data:` URL 里解析不了裸模块名**，所以产物必须自包含：除了 `node:` 内置模块，什么都不许 external
-（见 `scripts/build-server.mjs`）。于是它只用 `ctx` 给的能力段（`routes / mcp / tryGet`），**零第三方依赖**。
+（见 `scripts/build-server.mjs`）。于是它只用 `ctx` 给的能力段（`routes / mcp / tryGet`、`docPool` 等宿主服务），**零第三方依赖**。
 
 ## 注意事项
 

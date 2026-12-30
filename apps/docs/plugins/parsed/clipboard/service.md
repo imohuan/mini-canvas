@@ -1,4 +1,4 @@
-# 服务 `clipboard`
+# 服务
 
 > 插件：复制粘贴 clipboard · [返回总览](/plugins/parsed/clipboard/)
 

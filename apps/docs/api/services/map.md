@@ -2,23 +2,23 @@
 
 日期：2026-10-31。本文是**当前代码的对照表**，不写历史方案。
 
-## 一、基础服务只剩 7 个
+## 一、基础服务共 8 个（外加渲染层辅助 nodeToolbar）
 
-`ctx.injectedServices()` 只列宿主与基础插件放进服务表的名字。`tools` 是内核内置，
-不出现在这个数组里，但 `ctx.get('tools')` / `ctx.hasService('tools')` 仍然可用。
+`ctx.injectedServices()` 只列宿主与基础插件放进服务表的名字（不含内核自带的 `tools` 与能力层内置的 `slots` / `settings`，它们不在服务表里但 `ctx.get` / `ctx.hasService` 仍可取）。
 
 | 服务 | 归谁 | 一句话 |
 | --- | --- | --- |
-| `tools` | kernel | 外部能力注册表 |
 | `doc` | canvas-data | 节点、边、事务、撤销、快照、订阅 |
 | `selection` | canvas-data | 选中集 |
 | `save` | canvas-data | 存储；`save.settings`、`save.autoSave` 是它的子对象 |
 | `resources` | canvas-data | Blob / object URL 生命周期 |
+| `nodeGeometry` | canvas-data | 节点尺寸 / 矩形的唯一读写口（尺寸只存 `node.size`） |
 | `view` | canvas-render | 节点几何 + 视口 + 唯一取景算法 `fitTo` |
 | `canvas` | canvas-render | 建节点、选中、取景、模式、打组、提示、底栏动作、命令执行 |
+| `canvasBoot` | canvas-render | 启动时序：读数据前换后端、算构图前等异步初始化 |
 
-另有一个渲染层辅助服务 `nodeToolbar`：节点上下状态栏的会话与模式注册。
-它不算基础七名，但宿主会注入，插件可按名取。
+另有渲染层辅助服务 `nodeToolbar`：节点上下状态栏的会话与模式注册。它不算基础八名，但宿主会注入，插件可按名取。
+内核自带的 `tools` 与能力层内置的 `slots`、`settings` 也能 `ctx.get` 到（见 [服务索引](/api/services/)）。
 
 ### 不再按名可取
 

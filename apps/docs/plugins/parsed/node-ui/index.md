@@ -6,7 +6,7 @@
 生成的界面还能反过来调画布接口、跑后台脚本 —— 所以它不只是"画给你看"，而是能**干活**。
 
 > 用户口径（2026-10-12）：「没必要给他画 UI 了……如果要给他画 UI，可以直接交给那个 Agent，那个 AI 做得更完善一些。」
-> 所以本插件**刻意没有**底栏动作、没有设置面板 —— 空态只说一句话：让 Agent 帮你画。
+> 所以本插件**刻意没有**底栏动作、没有独立设置页 —— 空态只说一句话：让 Agent 帮你画。
 
 ## 🔰 先读这一页
 
@@ -20,14 +20,14 @@
 | --- | --- | --- | --- |
 | **前端** 服务 | `uiNode` | `UiNodeService_`：建节点 / 写 HTML / 读内容 / 读参数 / 清空 | [服务](/plugins/parsed/node-ui/service) |
 | **前端** 节点类型 | `ui` | 一块放 HTML 的面板（内容组件 `UiContent.vue`） | [节点类型](/plugins/parsed/node-ui/node-type) |
-| **前端** 命令 | `ui.getContext` / `ui.setHtml` / `ui.clear` / `node-ui:fullscreen`（k）；聚焦 G 注册在 auto-layout（`auto-layout:focus-content`，所有节点通用） | 给 Agent / MCP 的入口，以及选中节点时的聚焦与全屏快捷键 | [命令](/plugins/parsed/node-ui/commands) |
+| **前端** 命令 | `node-ui:get-context` / `node-ui:set-html` / `node-ui:clear` / `node-ui:fullscreen`（k）；聚焦 G 注册在 auto-layout（`auto-layout:focus-content`，所有节点通用） | 给 Agent / MCP 的入口，以及选中节点时的聚焦与全屏快捷键 | [命令](/plugins/parsed/node-ui/commands) |
 | **前端** 事件 | `ui/context` | 把"该画什么"的上下文回给调用方 | [事件](/plugins/parsed/node-ui/events) |
-| **前端** 设置项 | `uiNodeAllowNetwork` 等 3 条 | 是否允许界面调后台 + 默认尺寸 | [设置项](/plugins/parsed/node-ui/config) |
+| **前端** 设置项 | `uiNodeAllowNetwork` 等 8 条 | 是否允许界面调后台 + 默认尺寸 + 三档渲染清晰度 | [设置项](/plugins/parsed/node-ui/config) |
 | **沙箱** 注入与助手 | `__CANVAS_*__` / `CanvasUI` | 界面能读什么、能调什么 | [界面与沙箱](/plugins/parsed/node-ui/ui-sandbox) |
-| **后台** MCP 工具 | 11 个 `canvas_ui_*` / `canvas_fn_*` | 让 AI 读约定、写界面、打包、调函数 | [后台半与 MCP 工具](/plugins/parsed/node-ui/server-mcp) |
+| **后台** MCP 工具 | 17 个 `canvas_ui_*` / `canvas_fn_*` | 让 AI 读约定、写界面、打包收藏、调函数、调试节点 | [后台半与 MCP 工具](/plugins/parsed/node-ui/server-mcp) |
 | **后台** 任务脚本 | `task-scripts/*.mjs` | 后台活怎么干（转码/抽帧/批处理） | [任务脚本](/plugins/parsed/node-ui/task-scripts) |
 | **后台** 依赖声明 | `data.uiScripts` | 界面调脚本的授权（不声明 → 403） | [依赖声明与 403](/plugins/parsed/node-ui/declare) |
-| **后台** 路由 | `/api/task/*` 等 12 条 | 界面调后台走的 HTTP 口 | [后台路由](/plugins/parsed/node-ui/routes) |
+| **后台** 路由 | `/api/task/*` 等 19 条 | 界面调后台走的 HTTP 口（任务 / 节点包 / 自身信息 / 调试） | [后台路由](/plugins/parsed/node-ui/routes) |
 | **后台** 节点包 | `.plumenode` | 导出 / 导入 / 版本化 | [节点包](/plugins/parsed/node-ui/node-package) |
 | 复盘 | — | AI 写界面最容易踩的坑 | [常见坑](/plugins/parsed/node-ui/pitfalls) |
 
@@ -52,13 +52,19 @@
 | 键 | 含义 |
 | --- | --- |
 | `uiHtml` | 节点里渲染的 HTML（内容本体，由 Agent 写入） |
+| `outputType` | 这个节点对外产出什么（image / video / audio / text）；空或不认识 = 没有输出口 |
 | `uiGeneratedAt` | 写入时间（展示"什么时候画的"） |
 | `uiBy` | 是谁写的（`'agent'` / `'mcp'` / `'user'`，排查用） |
 | `uiBackendOrigin` | 后台自己的地址（生成的页面直连它） |
 | `uiInputs` | 这个节点的参数（键 → 值） |
 | `uiUpstream` | 上一次用到的上游素材 |
-| `uiScripts` | **依赖声明**：这界面调了哪几个后台脚本 |
-| `uiNodeDoc` | 功能说明书（做什么 / 输入 / 输出） |
+
+节点数据里还会用到两个字段（由任务/打包模块定义，不在 `UI_DATA_KEYS` 常量表里）：
+
+| 键 | 含义 |
+| --- | --- |
+| `uiScripts` | **依赖声明**：这界面调了哪几个后台脚本（`task/declarePlan.ts` 的 `UI_SCRIPTS_KEY`） |
+| `uiNodeDoc` | 功能说明书（做什么 / 输入 / 输出；`task/nodeDoc.ts` 的 `NODE_DOC_KEY`） |
 
 ## 注意事项
 

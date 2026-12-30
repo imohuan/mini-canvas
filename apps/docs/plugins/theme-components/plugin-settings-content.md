@@ -9,8 +9,6 @@
 
 源码：`packages/plugins/plugin-theme-components/src/components/settings/PluginSettingsContent.vue`。
 
-## 功能说明
-
 ## 活演示
 
 `BaseNode` 是 VueFlow 渲染每个节点时套上的壳，**离开画布宿主渲染不出来** —— 所以下面嵌一块真画布（装了默认主题 + 示例节点），你在真环境里看它：

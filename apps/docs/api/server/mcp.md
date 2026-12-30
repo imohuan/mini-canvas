@@ -7,7 +7,7 @@
 ## 用法
 
 ```js
-// 文件：<数据根>/server-plugins/demo-mcp.js
+// 文件：<数据根>/plugins/demo-mcp/dist/server.js
 export const name = 'demo-mcp'
 
 export function apply(ctx) {
@@ -24,8 +24,8 @@ export function apply(ctx) {
 ## 完整代码
 
 ```js
-// 文件：<数据根>/server-plugins/demo-mcp.js
-// 格式：自包含单文件后台插件
+// 文件：<数据根>/plugins/demo-mcp/dist/server.js
+// 同目录 package.json 的 plume.server.entry 指向它；入口推荐自包含单文件
 // 作用：注册一个 AI 可调用的加法工具 + 一条查看路由
 
 export const name = 'demo-mcp'
@@ -70,7 +70,7 @@ interface McpToolDef {
 
 ## 每一步在干什么
 
-- **③ 参数为什么是简表**：外挂插件是 data: URL 装载的**单文件**，引不了 zod 依赖（data: URL 没有相对解析）。所以框架收一个「参数名 → 类型」的朴素简表（只支持 `string` / `number` / `boolean` 三种），再由宿主翻译成 MCP SDK 认识的 zod schema。绝大多数工具够用；复杂 schema 走宿主内置工具。
+- **③ 参数为什么是简表**：后台插件入口可能退化到 `data:` URL 加载（也是推荐的自包含单文件形态），引不了 zod 依赖（data: URL 没有相对解析）。所以框架收一个「参数名 → 类型」的朴素简表（只支持 `string` / `number` / `boolean` 三种），再由宿主翻译成 MCP SDK 认识的 zod schema。绝大多数工具够用；复杂 schema 走宿主内置工具。
   想给某个参数补一句说明，把值写成对象：`input: { nodeId: { type: 'string', description: '要改的节点 id' } }`。这句会进 `inputSchema`，Agent 面板悬停工具时显示在参数名下面（和内置工具一致）。
 - **② description 是写给 AI 看的**：AI 靠这句话决定什么时候调你的工具。写「做什么、什么时候用、参数含义」，别写「强大灵活」。
 - **① 工具名建议带插件前缀**：注册场（`server/mcp-tool`）按 name 为 key，撞名会互相覆盖。统一 `插件名.动作` 形式，如 `demo.add`。
@@ -83,7 +83,7 @@ interface McpToolDef {
 | 简表类型限制 | `apps/server/src/serverFramework/mcp.ts` 的 `McpParamType` / `McpParamSpec` | 类型三选一；可额外带 `description` |
 | 工具声明形状 | 同上 `McpToolDef` | name / description / input? / required? / handler |
 | 注册落点 | 同上 `createMcpRegistrar` | `field.add(def.name, def, { id: scopeName })` |
-| 为什么不用 zod | 同上文件头「形状为什么这么简单」 | data: URL 插件引不了依赖，收简表由宿主翻译 |
+| 为什么不用 zod | 同上文件头「形状为什么这么简单」 | 后台入口可能走 data: URL 加载、引不了依赖，收简表由宿主翻译 |
 | 每请求现读注册场 | 同上文件头「回收」段 + `listPluginMcpTools` | MCP server stateless，建时现取最新集合 |
 | 内置工具清单 | `apps/server/src/mcp/server.ts` 的 `TOOL_LIST` | CLI `list-tools` 打印的就是它 |
 

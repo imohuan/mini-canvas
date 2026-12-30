@@ -1,4 +1,4 @@
-# 界面与沙箱：你写的 HTML 跑在哪
+# 界面与沙箱
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 
@@ -31,7 +31,7 @@ window.__CANVAS_UI__       // { theme, baseUrl, canvasId, nodeId, palette }
 所以两种写法都成立：直接现读全局，或者只用 `onChange`。**别把上游抄进变量里就再也不看** ——
 那样连线删了，你的界面还会显示「上游 图片 1」（2026-11-26 真机就是这个现象）。
 
-## 二、界面往外交东西：`window.CanvasUI`（就 5 个）
+## 二、界面往外交东西：`window.CanvasUI`（共 6 个）
 
 | 方法 | 干什么 | 走哪条路 |
 | --- | --- | --- |

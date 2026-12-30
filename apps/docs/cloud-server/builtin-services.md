@@ -1,12 +1,12 @@
 # 内置服务与存储布局
 
-**一句话定位**：cloud-server 自带的那些接口（画布存取、KV、任务、历史、Agent……）不是散装代码，而是 16 个「内置后台插件」用与外挂插件**同一套机制**注册进来的。这篇讲清 adopt 与 mount 的区别、宿主把哪些服务摆上了货架、数据根目录里每样东西存哪，以及最常用的路由速查表。
+**一句话定位**：cloud-server 自带的那些接口（画布存取、KV、任务、历史、Agent……）不是散装代码，而是 17 个「内置后台插件」用与外挂插件**同一套机制**注册进来的。这篇讲清 adopt 与 mount 的区别、宿主把哪些服务摆上了货架、数据根目录里每样东西存哪，以及最常用的路由速查表。
 
 ## 这篇能让你做什么
 
 读完本篇你会：
 
-- 知道 `/api/*` 那一大堆接口从哪来（16 个内置插件），以及它们和「丢进去的外挂插件」走的是同一条路；
+- 知道 `/api/*` 那一大堆接口从哪来（17 个内置插件），以及它们和「数据根插件目录里的后台半」走的是同一条路；
 - 分清 `ctx.routes.adopt()` 与 `ctx.routes.mount()` 各适合什么；
 - 能用 `need<T>(ctx, S.xxx)` 在自己的插件里取宿主服务（比如把画布数据读出来）；
 - 拿到一张数据根目录的「藏宝图」：每类数据在磁盘的哪个文件里。
@@ -22,16 +22,18 @@
 // 格式：TypeScript 模块（内置后台插件样板）
 // 作用：注册 GET /health，行为与原来 server.ts 手写的一字不变
 
+import type { Context, PluginModule } from '@plume-canvas/kernel'
+
 export const name = 'health'
 
 export function apply(ctx: Context): void {
-  ctx.routes.get('/health', (c) => c.json({ ok: true }));
+  ctx.routes.get('/health', (c) => c.json({ ok: true }))
 }
 
-export const healthPlugin: PluginModule = { name, apply };
+export const healthPlugin: PluginModule = { name, apply }
 ```
 
-其余 15 个照这个形状写，只是 `apply` 里调用的是 `ctx.routes.adopt(...)`。
+其余 16 个照这个形状写，多数 `apply` 里调用的是 `ctx.routes.adopt(...)`。
 
 ### ② adopt 与 mount 的区别
 
@@ -44,7 +46,7 @@ export const healthPlugin: PluginModule = { name, apply };
 | 顺序约束 | 子应用路由必须在 **mount 之前**建齐（Hono `route()` 的固有行为） | 严格保持子应用原本的注册顺序（顺序一反，静态路由会被动态路由吃掉） |
 | 适用场景 | 新写的、带统一前缀的子模块 | **接老代码**：那些 `xxxRoutes(依赖)` 工厂本来就把路径写全了 |
 
-内置插件全部用 adopt —— 因为 12 组路由工厂已经过测试、路径本来就写全了，重写只会引入回归风险。`kv.ts` 是个典型：
+`kv.ts` 是个典型：
 
 ```ts
 // 文件：apps/server/src/plugins/builtin/routes.ts（节选，kv 插件）
@@ -65,7 +67,7 @@ export const kvPlugin: PluginModule = {
 
 ### ③ 宿主摆上货架的服务清单（ctx 里能取到的）
 
-宿主在 `server.ts` 装配期用 `host.ctx.inject(...)` 上架这些服务，插件里用 `need<T>(ctx, S.xxx)` 取：
+宿主在 `server.ts` 装配期用 `host.ctx.inject(...)` 上架这些服务，插件里用 `need<T>(ctx, S.xxx)` 或 `ctx.tryGet` 取：
 
 | 服务名（S 常量） | 类型 | 管什么 |
 | --- | --- | --- |
@@ -74,22 +76,28 @@ export const kvPlugin: PluginModule = {
 | `canvasResources` | `CanvasResourceStore` | 画布资源（生成图、上传附件，内容寻址去重） |
 | `projectStore` | `ProjectStore` | 项目注册表 + 画布索引（项目 → 画布的归属） |
 | `assetStore` | `AssetStore` | 资产目录（生成产物登记 + 上传字节） |
-| `doc` | `CanvasDocument` | 默认画布的文档门面（MCP 与网页读写的同一份） |
+| `doc` / `docPool` / `canvasDocPool` | `CanvasDocument` / `CanvasDocumentPool` | 默认画布文档门面 / 按画布 id 取同一实例的文档池（保证写锁跨请求有效） |
 | `providerRegistry` | `ProviderRegistry` | 平台提供方注册表（生成任务的动作清单） |
 | `taskManager` | `TaskManager` | 生成任务（下单 / 轮询 / 撤单） |
-| `history` | `HistoryStore` | 生成历史归档（`history.json`） |
-| `pluginsDir` / `serverPluginsDir` | `string` | 插件目录 / 后台插件目录的绝对路径 |
-| `selfOrigin` | `string` | 本服务 origin（如 `http://127.0.0.1:8865`），跨源检查用 |
+| `history` | `HistoryStore` | 生成历史归档 |
+| `providerCalls` | `ProviderCallLog` | provider 原始调用记录（排障用） |
+| `resourceProbe` | `ResourceProbe` | 素材探测（测宽高 / 时长，token 计价用） |
+| `pluginsDir` / `pluginRoots` | `string` / `PluginRoots` | 全局插件目录 / 两层插件根（全局 + 随包 `assets/plugins`） |
+| `selfOrigin` / `debugOrigin` | `string` / 调试源 | 本服务 origin（来源检查用）/ 独立调试页来源 |
+| `pluginPresence` | `PluginPresence` | 本机调试在场表（只有监听回环时才注入） |
+| `auditLog` / `taskTokens` | 审计日志 / 短时令牌 | 管理写入口审计 / 任务脚本只能写本节点产物的令牌 |
+| `providerAdmin` | `ProviderAdminService` | 平台管理接口的后台服务（平台配置读写 / 重扫） |
+| `serverPluginsLoaded` | `string[]` | 已登记外挂后台插件名（启动名单 + 热装热卸实时增删的活数组） |
 
-Agent 打开时（默认开）还有 7 个：`agentConfig`（全局配置）、`agentSessions`（会话存储）、`agentRuntime`（对话轮次运行时）、`agentBranches`（分支）、`agentHub`（后台对话事件通道）、`agentQueue`（队列调度）、`agentGoal`（目标运行时）。另外 `serverPluginsLoaded` 是一个字符串数组（已登记外挂插件名，热装热卸会实时增删）。
+Agent 打开时（默认开），Agent 服务组由 `plugin-agent` 自己的后台半装配并注入（`AGENT_SERVICES`：`agentConfig`、`agentSkills`、`agentSessions`、`agentRuntime`、`agentBranches`、`agentHub`、`agentQueue`、`agentGoal`、`agentA2UI`、`agentGenerationDefaults`、`agentLoadSdk` 等）；宿主只额外注入 `agentBranches` 与 `agentPorts` 等端口，供 Agent 后台半使用。
 
 ### ④ 数据根目录的存储布局
 
-数据根缺省是 `./.plume/`（`-d` 可换）。磁盘上长这样：
+数据根缺省是 `~/.plume/`（`-d` 可换；仓库开发脚本 `pnpm dev:server` 用仓库根 `.plume/`）。磁盘上长这样：
 
 ```text
-.plume/                      # 数据根（cli.ts DEFAULT_DATA_DIR）
-├── settings.json                  # KV：config / shortcut 两桶小数据（kvStore.ts）
+.plume/                      # 数据根（cli.ts DEFAULT_DATA_DIR = ~/.plume）
+├── settings.json                  # KV：config / shortcut 两桶小数据（kvStore.ts；旧 kv/ 迁移后残留为 kv.migrated）
 ├── projects.json                  # 项目注册表（projectStore.ts）
 ├── canvases/                      # 画布（canvasStore.ts + canvasPaths.ts）
 │   ├── index.json                 #   画布索引（id → 名字 / 所属项目）
@@ -104,14 +112,27 @@ Agent 打开时（默认开）还有 7 个：`agentConfig`（全局配置）、`
 │   ├── folders.json               #   资产文件夹树
 │   └── files/<hash>               #   自己上传的字节（内容寻址去重）
 ├── providers/                     # 平台提供方投递箱（providers/load.ts）
-├── server-plugins/                # 外挂后台插件目录（pluginLoader.ts 扫这里）
-│   └── .npm-installed.json        #   NPM 安装来源记录（pkg / version / sha256）
-└── plugin-data/                   # 插件私有存储（store.ts；<命名空间>.json）
-    └── notes.json                 #   例如插件用 ctx.store.namespace('notes') 存的数据
+├── providers-config.json          # 平台配置（启用 / 账号 / 模型开关）
+├── plugins/                       # 插件目录（pluginLoader / catalog 扫这里）
+│   ├── .npm-installed.json        #   NPM 安装来源记录（pkg / version / sha256）
+│   └── <插件目录>/                #   一个插件一个子目录
+│       ├── package.json           #     plume.web.entry / plume.server.entry
+│       └── dist/                  #     web.js / server.js 等产物
+├── plugin-data/                   # 插件私有存储（store.ts；<命名空间>.json，卸载即清）
+├── skills/                        # Agent 共享技能库
+├── agent/                         # Agent 全局配置（模型 / 技能 / MCP / 审批规则）
+├── provider-calls/                # provider 原始调用记录（<jobId>.json）
+├── task-scripts/                  # 任务脚本相关落盘
+├── audit.log / audit.log.head     # 管理写入口审计日志与头文件
+├── auth.json                      # 登录密码哈希
+├── admin-token                    # 管理令牌（首次启动自动生成）
+├── server-state.json / server.log # 后台模式状态与日志（cli.ts start）
+└── ui/                            # 托管的画布界面产物（如有）
 ```
 
 - 画布 id / 资产名都要过白名单（字母数字下划线连字符，点号不在表内），`..` 路径穿越天然被拒 —— 拼路径和查安全绑在同一层（`canvasPaths.ts`）。
-- KV 只装真正的配置类小数据；画布与资源不在这里（大数据、按画布分家）。
+- KV 只装真正的配置类小数据（`settings.json`）；画布与资源不在这里（大数据、按画布分家）。
+- 内置插件随包放在 `apps/server/assets/plugins/`，首次运行**不复制**到数据根；全局目录里装过 / 更新过的同一插件才优先使用全局那份（内置插件默认仍用随包那份，除非全局目录里是 `plume.npmInstalled: true` 的 NPM 副本）。
 
 ### ⑤ 常用内置路由速查
 
@@ -122,37 +143,39 @@ Agent 打开时（默认开）还有 7 个：`agentConfig`（全局配置）、`
 - `GET /api/canvases`、`GET` / `PUT /api/canvases/:id` — 画布清单与本体读写，源文件 `routes/canvases.ts`
 - `POST /api/canvases/:id/resources` — 画布资源上传，源文件 `routes/canvases.ts`
 - `POST /api/canvas/nodes`、`POST /api/canvases/:id/nodes` — 增量写节点，源文件 `routes/canvasOps.ts`
-- `GET` / `POST /api/projects`、`PATCH` / `DELETE /api/projects/:id` — 项目管理，源文件 `routes/projects.ts`
+- `GET` / `POST /api/projects`、`PATCH` / `DELETE /api/projects/:id` — 项目管理（含画布归属与画布操作），源文件 `routes/projects.ts`
 - `GET` / `POST /api/assets`、`PATCH` / `DELETE /api/assets/:id` — 资产目录，源文件 `routes/assets.ts`
-- `GET /api/actions` — 动作清单（前端菜单数据源），源文件 `routes/actions.ts`
+- `GET /api/actions`、`POST /api/actions/labels` — 动作清单与动作文案，源文件 `routes/actions.ts`、`routes/actionLabels.ts`
+- `GET /api/providers`、`POST /api/providers/reload`、`PUT /api/providers/...` — 平台管理与配置，源文件 `routes/providerAdmin.ts`
 - `POST /api/jobs`、`GET /api/jobs/:id`、`POST /api/jobs/:id/cancel` — 生成任务下单 / 查单 / 撤单，源文件 `routes/jobs.ts`
 - `GET /api/history`、`POST /api/history/batch-*` — 生成历史与批量操作，源文件 `routes/history.ts`
-- `GET /api/agent/config` 等 — Agent 全局配置（模型 / 技能 / MCP / 审批），源文件 `routes/agent.ts`
-- `GET` / `POST /api/agent/canvases/:id/sessions` 等 — Agent 会话（队列 / 目标 / 分支），源文件 `routes/agentSessions.ts`
-- `GET` / `POST /api/server-plugins`、`POST /api/server-plugins/install` 与 `uninstall` — 后台插件管理，源文件 `routes/serverPlugins.ts`
-- `GET /api/npm-plugins/browse`、`GET /api/npm-plugins/search`、`GET /api/npm-plugins/installed` — NPM 插件市场查询，源文件 `routes/npmPlugins.ts`
+- `GET /api/provider-calls/...` — provider 原始调用记录（只读），源文件 `routes/providerCalls.ts`
+- `GET /api/agent/config` 等 — Agent 配置 / 技能 / 对话接口，源文件在 `plugin-agent` 的后台半（`packages/plugins/plugin-agent/src/server/routes/`）
+- `GET` / `POST /api/auth/*` — 登录、会话、改密码，源文件 `routes/auth.ts`
+- `GET /api/plugin-presence`、`POST /api/plugin-presence/heartbeat` / `leave`、`GET /api/plugin-events` — 调试在场记录 / 心跳 / 离开与插件产物变更事件，源文件 `routes/pluginPresenceRoute.ts`、`plugins/pluginWatch.ts`
+- `GET /api/npm-plugins/browse`、`GET /api/npm-plugins/search`、`GET /api/npm-plugins/readme`、`GET /api/npm-plugins/installed` — NPM 插件市场查询与已装记录，源文件 `routes/npmPlugins.ts`
 - `POST /api/npm-plugins/install`、`POST /api/npm-plugins/update`、`POST /api/npm-plugins/uninstall` — NPM 插件安装 / 更新 / 卸载，源文件 `routes/npmPlugins.ts`
-- `GET /plugin-manifest.json`、`GET /plugin-catalog.json` — 前端插件清单 / 插件管理清单，源文件 `static.ts`
+- `GET /plugin-manifest.json`、`GET /plugin-catalog.json`、`GET /plugins/*` — 前端插件清单 / 插件管理清单 / 插件产物静态托管，源文件 `static.ts`、`plugins/catalog.ts`
 - `ALL /mcp` — MCP 接口（AI 客户端连这里），源文件 `routes/mcp.ts`（直挂，非插件）
-
 
 ## 每一步在干什么
 
 - **为什么内置接口也要收敛成插件**：不只是整齐。收敛后每组接口获得「可装卸、可回收」的能力 —— 卸载 kv 插件，`/api/kv/*` 这组路由就随注册场消失，不需要任何额外清理代码。行为一字不变（health 的注释原话），因为路由体复用的还是原来的工厂。
-- **注入顺序**：`server.ts` 先把服务实例 `ctx.inject` 上架，再 `ctx.plugin(内置插件)` 登记 —— 插件的 `inject` 才取得到东西。16 个内置插件在 `BUILTIN_PLUGINS` 数组里排好序：**顺序即路由优先级**（events 必须排在 kv 前，否则 `/api/kv/events` 会被 `/api/kv/:type` 吃掉）。
+- **注入顺序**：`server.ts` 先把服务实例 `ctx.inject` 上架，再 `ctx.plugin(内置插件)` 登记 —— 插件的 `inject` 才取得到东西。17 个内置插件在 `BUILTIN_PLUGINS` 数组里排好序：**顺序即路由优先级**（events 必须排在 kv 前，否则 `/api/kv/events` 会被 `/api/kv/:type` 吃掉）。`plugin-presence` 只在监听回环地址时装载。
 - **MCP 是唯一例外**：`/mcp` 没有收敛成插件 —— 它是 SDK transport，与「代理 handler」模型不兼容，由 `server.ts` 直接挂载。
 
 ## 源码出处
 
 | 这篇里的说法 | 真实文件 | 真实行为 |
 | --- | --- | --- |
-| 16 个内置插件 | `apps/server/src/plugins/builtin/routes.ts` 末尾 `BUILTIN_PLUGINS` | health / events / plugin-watch / projects / canvases / assets / actions / jobs / history / kv / canvas-ops / agent-routes / agent-sessions / plugin-routes / server-plugins / npm-plugins |
-| adopt 保持原顺序 | 同上文件内 `createRouteRegistrar` 的 adopt | 逐条登记子应用路由并严格保持原序（静态 / 动态同层冲突的实测原因写在注释里） |
+| 17 个内置插件 | `apps/server/src/plugins/builtin/routes.ts` 末尾 `BUILTIN_PLUGINS` | health / auth / events / plugin-presence / plugin-watch / projects / canvases / assets / actions / provider-admin / jobs / history / provider-calls / kv / canvas-ops / plugin-routes / npm-plugins |
+| adopt 保持原顺序 | 同上文件内 `ctx.routes.adopt` | 逐条登记子应用路由并严格保持原序（静态 / 动态同层冲突的实测原因写在注释里） |
 | 服务名常量表 S | 同上文件顶部 | `S.kvStore = 'kvStore'` 等，与 server.ts 的 inject 一一对应 |
 | need 取服务缺了就抛 | 同上 `need` 助手 | `tryGet` 得 undefined 时抛「缺少服务 xxx」，不静默 |
-| 宿主上架服务 | `apps/server/src/server.ts`（② 段） | `host.ctx.inject(...)` 12 个服务 + agent 相关 7 个（按开关） |
-| 插件私有数据 | `apps/server/src/serverFramework/store.ts` | `数据根/plugin-data/命名空间.json`，卸载即清 |
-| 数据根与打印 | `apps/server/src/cli.ts` + server.ts 的 paths | 默认 `.plume/`；启动日志逐行打印 kv / canvases / providers / server-plugins 落点 |
+| 宿主上架服务 | `apps/server/src/server.ts` | `host.ctx.inject(...)` 注入 kvStore / canvasStore / doc / providerRegistry / taskManager / pluginsDir / pluginRoots 等 |
+| 插件私有数据 | `apps/server/src/serverFramework/store.ts` | `<数据根>/plugin-data/<命名空间>.json`，卸载即清 |
+| 数据根默认位置 | `apps/server/src/server.ts` `DEFAULT_DATA_DIR` | `~/.plume/`；仓库 `pnpm dev:server` 显式传 `-d ../../.plume` |
+| 两层插件目录解析 | `apps/server/src/plugins/pluginRoots.ts` | 全局 `<数据根>/plugins` 优先；内置插件默认用随包 `assets/plugins`，NPM 副本优先 |
 | 路由优先级实例 | `apps/server/src/routes/jobs.ts` | `/api/jobs/active` 必须先于 `/api/jobs/:jobId` 注册（文件内注释） |
 
 ## 常见坑
@@ -161,3 +184,4 @@ Agent 打开时（默认开）还有 7 个：`agentConfig`（全局配置）、`
 2. **自己建能力层时忘了传 root**：`createServerCapabilityLayer` 的 store root 缺省用 `process.cwd()`，插件私有数据会落错地方。cloud-server 真实服务传的是数据根（`serverFramework/index.ts` 里 `root: dataDir`），别在测试里踩这个。
 3. **以为服务名随便起**：S 表是「一处改名、处处要改」的约定 —— `server.ts` 的 inject 与 `plugins/builtin/routes.ts` 的 inject 必须一致，你的自定义插件取服务也用同一套名字。取不到时 `need` 会抛出指路错误，别绕开它静默 undefined。
 4. **在插件里直接 fs 读画布文件**：路径拼接散在各处迟早出穿越事故。读画布数据走 `canvasStore` 或 `doc` 服务（它们内部做过 id 白名单校验），别自己拼画布路径。
+5. **把数据根写成 `.plume/` 当默认值**：CLI 默认在用户主目录的 `~/.plume/`，只有仓库开发脚本显式把数据放在仓库根 `.plume/`；部署和排查时别找错目录。

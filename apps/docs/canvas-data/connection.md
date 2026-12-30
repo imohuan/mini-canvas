@@ -27,7 +27,7 @@
 项目里已经踩过这类坑（都写在源码注释里，不是猜的）：
 
 - **同一个判定写过好几份。** 加边的容量决策以前散在渲染宿主一份、插件里各一份
-  （`image-compare` 甚至专门声明"上限 +1 缓冲位"来绕开内核）。判定分散的结果就是行为漂移 ——
+  （`image-compare` 曾用"上限 +1 缓冲位"绕开内核；现在容量就是真实上限 `INPUT_CAPACITY = MAX_COMPARE_IMAGES = 2`，满额由内核 `pickOverflowEvict` 挤掉最老一条）。判定分散的结果就是行为漂移 ——
   用户实测报的"同一条边拖过去能连、框选批量连却被拒"就是这个根因。现在唯一实现在
   `pickOverflowEvict`，别在别处再抄一份。
 - **不声明容量被当成 1 用。** 于是图片、文本这类本该接多个上游的节点接不了第二条，
@@ -214,24 +214,25 @@ export interface PortDef {
 // 格式：TypeScript 模块（ctx.nodes.register 的片段）
 // 位置：节点类型注册处 —— 连接规则就在这里声明
 
-// ① 图片节点：不写 capacity = 不限条数
+// ① 图片节点：不写 capacity = 不限条数（文本 / 图片 / 视频都能当上游）
 //    packages/plugins/plugin-node-image/src/nodeImagePlugin.ts
-inputs: [{ port: 'target', acceptsTypes: ['text', 'image'] }],
+inputs: [{ port: 'target', acceptsTypes: ['text', 'image', 'video'] }],
 outputs: [{ port: 'source', contentType: 'image' }],
 
 // ② 3D 预览：只接一张图，满了自动挤掉原先那张（缺省 evictOnFull = true）
 //    packages/plugins/plugin-node-3d-preview/src/node3dPreviewPlugin.ts
 inputs: [{ port: 'target', acceptsTypes: ['image'], capacity: 1 }],
 outputs: [],   // 空数组 = 没有输出口（别人连不上它的下游）
+resizable: 'aspect', resizeRatio: () => 16 / 9,   // 等比拖拽
 
-// ③ 图片对比：只收图片，容量 2
+// ③ 图片对比：只收图片，容量就是真实上限 2（INPUT_CAPACITY = MAX_COMPARE_IMAGES = 2）
 //    packages/plugins/plugin-node-image-compare/src/nodeImageComparePlugin.ts
 inputs: [{ port: 'target', acceptsTypes: ['image'], capacity: 2 }],
 outputs: [],
 
-// ④ 视频节点：图片 / 文本 / 视频都能当它的上游
+// ④ 视频节点：文本 / 音频 / 图片 / 视频都能当它的上游
 //    packages/plugins/plugin-node-video/src/nodeVideoPlugin.ts
-inputs: [{ port: 'target', acceptsTypes: ['image', 'text', 'video'] }],
+inputs: [{ port: 'target', acceptsTypes: ['text', 'audio', 'image', 'video'] }],
 outputs: [{ port: 'source', contentType: 'video' }],
 ~~~
 

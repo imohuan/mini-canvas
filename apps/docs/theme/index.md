@@ -66,7 +66,7 @@
 于是 `context-menu` / `node-find` / `shortcut-manager` / `mini-map` 这些插件只能各写一套硬编码浅色值。
 结果：**暗色主题下这些浮层永远是"白底黑字"**，而且每个插件都要自己发明一个 `theme` 配置项。
 
-现在这套表放在 `canvas-render` 里（24 个插件里绝大多数都依赖它），所有渲染插件自动获得同一套 token；
+现在这套表放在 `canvas-render` 里（渲染插件普遍依赖它），所有渲染插件自动获得同一套 token；
 宿主应用不再重复定义，直接消费。
 
 不这么做会怎样，有两个具体后果：
@@ -216,7 +216,7 @@ const disposeThemeMode = installThemeMode(interactionSettings)        // 落 <ht
    你在组件里写 `dark:` 变体能不能生效，取决于**你的应用入口**有没有这一行，而不是 canvas-render。
 
 2. **不要照抄别人组件里的具体色值。**
-   规范要求颜色一律来自 token 表（`packages/engine/vue-render/src/styles/ui-theme.css` 与主题组件 token）。
+   规范要求颜色一律来自 token 表（`packages/engine/canvas-render/src/styles/ui-theme.css` 与主题组件 token）。
    真实理由写在表里："翻转暗色主题时只需换底色，填充层级自动成立" —— 用黑色透明度而不是灰 hex，
    暗色就不用重调每一层灰。
 

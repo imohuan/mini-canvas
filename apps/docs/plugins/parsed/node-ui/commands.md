@@ -9,9 +9,9 @@
 
 | 命令 id | 标题 | payload | 返回 | 干什么 |
 | --- | --- | --- | --- | --- |
-| `ui.getContext` | 读取可视化节点的上下文 | `{ nodeId: string }` | `boolean` | 组装"该画什么"的全部上下文，**经事件 `ui/context` 回给调用方** |
-| `ui.setHtml` | 写入可视化 HTML | `{ nodeId: string, html: string, source?: string }` | `boolean` | 调 `uiNode.setHtml` 把 HTML 写进节点 |
-| `ui.clear` | 清空可视化节点 | `{ nodeId: string }` | `boolean` | 调 `uiNode.clear` |
+| `node-ui:get-context` | 读取可视化节点的上下文 | `{ nodeId: string }` | `boolean` | 组装"该画什么"的全部上下文，**经事件 `ui/context` 回给调用方** |
+| `node-ui:set-html` | 写入可视化 HTML | `{ nodeId: string, html: string, source?: string }` | `boolean` | 调 `uiNode.setHtml` 把 HTML 写进节点（`source` 缺省 `'command'`） |
+| `node-ui:clear` | 清空可视化节点 | `{ nodeId: string }` | `boolean` | 调 `uiNode.clear` |
 | `node-ui:fullscreen` | 可视化：全屏查看内容 | 无（只看当前选中） | `boolean` | 按 `k` 触发：节点内容原地铺满页面（不搬 DOM、非浏览器全屏），再按 `k` 或 `Esc` 退出 |
 
 ## 节点快捷键（G / K）
@@ -44,7 +44,7 @@
 `k` / `g` 与**任何情况下的** `Esc` 报给宿主：点着界面也能按 `k` 进出全屏、按 `Esc` 退出、按 `g` 聚焦。
 带 Ctrl / Cmd / Alt 的组合键（如生成页面自己的 Ctrl+K）不透传；输入框里打字时字母键仍归页面自己。
 
-## 为什么 `ui.getContext` 用事件回数据
+## 为什么 `node-ui:get-context` 用事件回数据
 
 命令的契约是**同步布尔**（只表示"成不成"），而 Agent 要的是**数据**（节点信息、连进来的素材、后台地址）。
 所以它把结果 `emit` 成事件 `ui/context`，调用方监听事件拿数据。详见 [事件](/plugins/parsed/node-ui/events)。
@@ -53,12 +53,12 @@
 
 ```ts
 // 位置：Agent 侧 —— 先拿上下文，再把生成的 HTML 写回去
-ctx.commands.execute('ui.getContext', { nodeId: 'node-1' })
-ctx.commands.execute('ui.setHtml', { nodeId: 'node-1', html: '<h1>你好</h1>', source: 'agent' })
+ctx.commands.execute('node-ui:get-context', { nodeId: 'node-1' })
+ctx.commands.execute('node-ui:set-html', { nodeId: 'node-1', html: '<h1>你好</h1>', source: 'agent' })
 ```
 
 ## 注意事项
 
 1. **缺 `nodeId` 一律返回 `false`**（不抛）。
-2. **`ui.setHtml` 与 `uiNode.setHtml` 是同一份实现**：命令只是"按 id 调"的通道，不必两条路各写一遍。
+2. **`node-ui:set-html` 与 `uiNode.setHtml` 是同一份实现**：命令只是"按 id 调"的通道，不必两条路各写一遍。
 

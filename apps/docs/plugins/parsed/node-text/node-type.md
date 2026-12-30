@@ -1,4 +1,4 @@
-# 节点类型 `text`
+# 节点类型
 
 > 插件：文本节点 text · [返回总览](/plugins/parsed/node-text/)
 

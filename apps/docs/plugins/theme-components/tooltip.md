@@ -14,8 +14,6 @@ const TooltipTrigger = useUiComponent('TooltipTrigger')
 
 源码在 `packages/libs/ui-kit/src/components/ui/tooltip/`。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

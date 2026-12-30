@@ -6,8 +6,6 @@
 
 源码：`packages/plugins/plugin-theme-canvas/src/components/edge/CustomEdge.vue`（红线组件）。
 
-## 功能说明
-
 ## 活演示
 
 `BaseNode` 是 VueFlow 渲染每个节点时套上的壳，**离开画布宿主渲染不出来** —— 所以下面嵌一块真画布（装了默认主题 + 示例节点），你在真环境里看它：
@@ -23,7 +21,7 @@ import PlumeStage from '../../.vitepress/theme/demos/PlumeStage.vue'
 - **路径**：`adaptive`（自适应贝塞尔，默认）/ `avoid`（正交避障）/
   `bezier` / `straight` / `step` / `smoothstep` 六种。
   `adaptive` 的控制点按实际缝宽收缩，短缝不会鼓成 S 弯；`avoid` 会把别的节点矩形外扩后
-  绕路，拐角半径、安全区边距与连线留白在「设置 → 边 → 连线」里调（`edgeAvoidMargin` /
+  绕路，拐角半径、安全区边距与连线留白在「设置 → 画布 → 边 → 连线」里调（`edgeAvoidMargin` /
   `edgeAvoidRadius` / `edgeAvoidClearance`）。卡片挨得近时（分镜网格一格只隔 10px），
   每张卡的安全区会按"离邻居还剩多少缝"自动收窄，端口不会被别人的安全区埋掉，路线也不会
   退回贝塞尔直线。分组、分镜组这类 `transparent` 容器不参与避障。

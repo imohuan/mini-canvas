@@ -6,8 +6,6 @@
 源码：`packages/plugins/plugin-theme-components/src/components/ui/MediaViewer.vue`。
 底栏插件的素材预览浮层与成品应用的生成历史/资产面板都用它。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

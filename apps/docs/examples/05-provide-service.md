@@ -230,7 +230,7 @@ addFiles(…) }>('file-drop')` 拿服务、断言"装上了且三类文件都能
 | `packages/plugins/plugin-file-drop/src/fileDropPlugin.ts:188` | 步骤 ④ | `private get doc(): DocService { return this.ctx.get('doc') }` —— getter 惰性取 |
 | `packages/plugins/plugin-node-text/src/nodeTextPlugin.ts:65` | 步骤 ③ 另一例 | `export class TextService extends Service implements TextNodeService` + `super(ctx, 'text')` |
 | `packages/engine/kernel/src/Context.ts:655` | 服务名唯一性 | 同名服务重复注入抛错：`throw new Error('[core] Service … is already injected')` |
-| `packages/plugins/plugin-mini-map/src/miniMapPlugin.ts:37` | 简单版上架 | `ctx.inject('mini-map', state)` —— 不用 Service 类，直接上架 reactive 对象 |
+| `packages/plugins/plugin-agent/src/plugin/agentPlugin.ts:53` | 简单版上架 | `ctx.inject('agent', reactive(service))` —— 不用 Service 类，直接注入对象；mini-map 的显隐状态则不走服务，只在 `miniMapState.ts` 里放模块级 `ref` |
 | `packages/engine/kernel/src/service.ts:26` | Service 基类 | `ctx.provide(name, this)` 随 scope 自动回收（构造函数里上架） |
 | `packages/engine/kernel/src/Context.ts:687` | `ctx.get` 语义 | 缺服务返回 `undefined`（Map.get），不抛错 |
 | `apps/web/src/__tests__/nodePluginsAssembly.test.ts:148` | 真实消费端 | `ctx.get<{ canHandle(…); addFiles(…) }>('file-drop')` —— 成品 UI 装配测试拿 file-drop 服务验证"装上了且能用" |
@@ -245,6 +245,6 @@ addFiles(…) }>('file-drop')` 拿服务、断言"装上了且三类文件都能
   doc 重装后你拿的还是旧对象。正确姿势：方法里现取（getter 或局部 const），用完即丢。
 - **服务名要全局唯一，且最好和插件名一致或相关**。服务表就是一张平坦的 Map；两个插件上架
   同名服务，后装的会响亮抛错（`[core] Service … is already injected`），装配失败。真实插件都用
-  插件名相关的名字：`file-drop`、`text`、`mini-map`。
+  插件名相关的名字：`file-drop`、`text`、`plugin-manager`。
 - **类型增强的模块名要对**。`declare module '@plume-canvas/canvas-data'` 增强的是 Context ——
   写成 `'@plume-canvas/kernel'` 或当前插件自己的包名，类型合并不生效（编译不报错，但消费者拿不到提示）。

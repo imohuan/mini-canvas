@@ -2,8 +2,8 @@
 
 > 插件解析 · `@plume-canvas/plugin-bottom-bar` · 自带件
 
-**一句话**：节点卡片下面那条状态栏就是它 —— 它同时提供**可替换的底栏皮**、**注册式动作**（谁都能往底栏塞按钮）、
-**任务进度覆盖层**（跑生成时的进度与取消），三件事合在一件里。
+**一句话**：节点卡片下面那条状态栏就是它 —— 它同时提供**可替换的底栏皮**、**注册式动作**（谁都能往底栏塞按钮），
+以及**任务执行服务**（`nodeTask`：提交 / 取消；加载与失败覆盖层已并入节点壳），几件事合在一件里。
 
 > 关键设计：**底栏动作 = 一条"拿上下文调一个能力、拿回产物"的东西**，与内核 `ctx.tools` 里的生成工具本来就是同一件事。
 > 所以"加一个模型 = 装一个工具插件"，底栏不用改一行。
@@ -13,10 +13,10 @@
 | 种类 | 键 / 名字 | 放的是什么 | 详情 |
 | --- | --- | --- | --- |
 | 服务 | `nodeBar` | `NodeBarService`：读动作 / 读写入器 / 读节点态；写走 `register` 等三个方法 | [服务](/plugins/parsed/bottom-bar/service) |
-| 服务 | `nodeTask` | `NodeTaskService`（插件内部）：跑任务 / 取消 / 刷新续查；外部走 `canvas.runBarAction` | 同上 |
+| 服务 | `nodeTask` | `NodeTaskService`（插件内部）：跑任务 / 取消 / 判断能否取消；外部走 `canvas.runBarAction` / `cancelBarAction`，刷新续查由 `plugin-cloud-client` 的 `jobsWatcher` 对账 | 同上 |
 | 服务方法 | `register` / `registerApplier` / `publishTools` | 别的插件的**作者入口**（契约在 canvas-data） | [注册糖](/plugins/parsed/bottom-bar/registry) |
 | 注册场 | `node/bar` | 动作表（`actions/*`）+ 写入器表（`appliers/*`） | 同上 |
-| UI 槽 | `overlay` × 3 | 底栏宿主 / 参考选择态 / 全屏媒体预览 | [UI 插槽](/plugins/parsed/bottom-bar/slots) |
+| UI 槽 | `overlay` × 2 | 参考选择态 / 全屏媒体预览（底栏本体走 `nodeToolbar` 默认模式） | [UI 插槽](/plugins/parsed/bottom-bar/slots) |
 | 节点区域 | — | 任务进度覆盖层已并入节点壳（`state:overlay`），底栏不再注册 | 同上 |
 | 主题槽 | `bottomBar` | 默认底栏皮 `NodeBottomBar` | [主题槽](/plugins/parsed/bottom-bar/slots) |
 
@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | 插件名（`name`） | `'bottom-bar'` | `src/nodeBarPlugin.ts` |
 | 包名 | `@plume-canvas/plugin-bottom-bar` | `package.json` |
-| 硬依赖（`inject`） | `['doc', 'nodeRegistry', 'themeRegistry']` | 同上 |
+| 硬依赖（`inject`） | `['doc']` | 同上 |
 | 自带件 | `plume.builtin: true` | `package.json` |
 | 产物出口 | `pluginBottomBar: PluginModule` | `src/index.ts` |
 
@@ -35,7 +35,7 @@
 
 ## 注意事项
 
-1. **底栏挂在画布 UI 槽，不挂在节点里**：节点带 `transform` 必然成层叠上下文，底栏住在节点里就压不过外壳底部工具栏（`.shell-dock` z-index:30），输入区点击会被截走（实测复现）。
+1. **底栏是 `nodeToolbar` 的默认模式，不是 overlay 浮层**：`registerMode({ id: 'default', ..., bottomBar: NodeBottomBar })` 接入，摆位由节点壳的 `out:bottom` 锚点负责；节点带 `transform` 时留在节点内部会压不过外壳底部工具栏，所以由锚点/渲染层协调层叠。
 2. **写一律传调用方 scope、条目归注册方**：服务是共享单实例（`this.ctx` 恒为 bottom-bar 的 scope），所以它的**写面**方法都要收一个"调用方的 scope"参数，别人的动作才挂在自己名下、卸载时摘得掉。
 3. **一个 kind 只能一个写入器**：`registerApplier` 对同 kind 重复注册会**抛错**。
 

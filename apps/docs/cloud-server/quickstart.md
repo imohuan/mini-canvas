@@ -60,6 +60,8 @@ npx plume-canvas serve                # ② npm 包形态，一样的效果
 npx plume-canvas serve -d D:/my-canvas-data --no-open
 ```
 
+默认不自动打开浏览器；想启动后自动打开加 `--open`，写脚本 / CI 时不用管。
+
 ### 第 3 步 · 发出第一个请求
 
 ```bash
@@ -81,11 +83,26 @@ curl http://127.0.0.1:8865/api/actions
 
 ### 第 4 步（可选）· 让第一个「插件路由」跑起来
 
-先写一个最小的后台插件，放进数据根下的 `server-plugins/` 目录即可（规则见 [后台插件系统](/cloud-server/server-plugins)）：
+先写一个最小的后台插件，放在数据根下的 `plugins/<插件目录>/` 里（规则见 [后台插件系统](/cloud-server/server-plugins)）。后台半由 `package.json` 的 `plume.server.entry` 声明：
+
+```json
+// 文件：<数据根>/plugins/demo/package.json
+// 插件目录清单：告诉加载器后台入口在哪
+{
+  "name": "plugin-demo",
+  "version": "0.0.0",
+  "type": "module",
+  "plume": {
+    "pluginName": "demo",
+    "web": { "entry": "dist/web.js" },
+    "server": { "entry": "dist/server.js" }
+  }
+}
+```
 
 ```js
-// 文件：<数据根>/server-plugins/demo.js
-// 自包含单文件（data: URL 加载，不能 import 别的文件）
+// 文件：<数据根>/plugins/demo/dist/server.js
+// 自包含单文件后台入口：导出 name 与 apply(ctx)
 export const name = 'demo'
 export function apply(ctx) {
   ctx.routes.get('/api/demo/hello', (c) => c.json({ ok: true }))
@@ -120,9 +137,9 @@ npx plume-canvas list-tools
 | `GET /api/history` | 生成历史（分页） |
 | `GET /api/assets` | 资产目录 |
 | `GET /api/agent/config` | Agent 全局配置 |
-| `GET /api/server-plugins` | 已装后台插件清单 |
+| `GET /api/npm-plugins/installed` | 已安装的 NPM 插件记录（装配过的后台插件也会在 `serverPluginsLoaded` 里） |
 | `GET /plugin-manifest.json` | 外部前端插件清单 |
-| `GET /plugin-catalog.json` | 插件管理清单（含后台半的 sha256） |
+| `GET /plugin-catalog.json` | 插件管理清单（含插件包与后台入口信息） |
 | `ALL /mcp` | MCP 接口（给 AI 客户端连） |
 
 ## 不想占着终端：后台起服务
@@ -157,12 +174,12 @@ npx plume-canvas logs      # 后台运行的输出（默认最后 40 行，-n �
 | `list-tools` 子命令 | `cli.ts` `parseArgs()` | 不启服务，直接 `listTools()` 打印 MCP 工具名与描述后退出 |
 | `GET /api/actions` | `apps/server/src/routes/actions.ts` | 返回 `{ ok, version, changed, actions }`，`actions` 来自 ProviderRegistry |
 | `GET /health` | `apps/server/src/plugins/builtin/health.ts` | 内置插件注册的最简路由，固定 `{ ok: true }` |
-| 插件的 `/api/demo/hello` | 你自己写的 `dist/server.js` | 插件在 `apply` 里 `ctx.routes.get(...)` 注册，见 [routes 接口](/api/server/routes) |
+| 插件的 `/api/demo/hello` | 你自己写的 `plugins/demo/dist/server.js` | 加载器读 `package.json` 的 `plume.server.entry`，插件在 `apply` 里 `ctx.routes.get(...)` 注册，见 [routes 接口](/api/server/routes) |
 
 ## 常见坑
 
-1. **端口 8865 被占用**：服务不会换端口，直接报错退出。报错最后写着三条出路：`npx plume-canvas status` 看是谁占着、`npx plume-canvas stop` 关掉自己之前起的服务、`npx plume-canvas stop --force` 强制结束占用端口的别的程序。想换端口就用 `-p 8866`。
+1. **端口 8865 被占用**：服务不会换端口，直接报错退出。报错最后写着三条出路：`npx plume-canvas status` 看是谁占着、`npx plume-canvas stop` 关掉自己之前起的服务、`npx plume-canvas stop --force` 强制结束占用端口的别的程序。想换端口就用 `-p <端口>` 显式指定。
 2. **页面打不开画布**：cloud-server 托管的是 `apps/web` 的**构建产物**。没构建过时页面会提示，先跑 `pnpm -C apps/web build`（或直接 `pnpm start`，它会连资源一起构建）再重启服务。
 3. **curl 打插件路由返回 404**：插件还没装（或只装了前端半）。它不是内置路由 —— 装上后台半后立刻能用（热装即时生效，不用重启）。
 4. **Windows 下 curl 报错**：PowerShell 里用 `curl.exe` 指真实 curl（PowerShell 的 `curl` 是 `Invoke-WebRequest` 的别名，参数不兼容）。
-5. **`--no-open` 加不加**：默认启动会自动开浏览器；写脚本 / CI 时加它，避免多开一个窗口。
+5. **`--open` / `--no-open`**：默认不自动打开浏览器；`--open` 才打开，`--no-open` 是保留给旧脚本的默认行为。

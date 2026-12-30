@@ -2,13 +2,13 @@
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 
-**一句话**：本插件发一个事件 `ui/context` —— 它是 `ui.getContext` 命令的"数据回程"。
+**一句话**：本插件发一个事件 `ui/context` —— 它是 `node-ui:get-context` 命令的"数据回程"。
 
 ## 发的事件
 
 | 事件名 | 载荷 | 何时发 |
 | --- | --- | --- |
-| `ui/context` | 见下方 `buildNodeContext` 返回值 | 执行 `ui.getContext` 命令时 |
+| `ui/context` | 见下方 `buildNodeContext` 返回值 | 执行 `node-ui:get-context` 命令时 |
 
 ## 载荷形状
 

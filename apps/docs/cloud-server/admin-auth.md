@@ -18,7 +18,7 @@ x-admin-token: <64 位 hex>
 2. `<数据目录>/admin-token`（第一次启动自动生成，64 位 hex）；
 3. 启动日志里会打印一份，并写明用的是哪一种来源。
 
-前端在「设置 → 插件 → 管理令牌」里填一次，存在本机浏览器；删掉令牌文件重启即轮换，
+前端在「设置 → 集成 → 插件 → 管理令牌」里填一次，存在本机浏览器；删掉令牌文件重启即轮换，
 所有前端都要重填。
 
 **本机浏览器直连时不用手填**：后台发托管页（index.html）时会把令牌写进页面
@@ -64,14 +64,18 @@ x-admin-token: <64 位 hex>
 只拦**写方法**（POST / PUT / PATCH / DELETE），并且只拦这些前缀：
 
 ```
-/api/server-plugins/   /api/npm-plugins/      /api/agent/mcp      /api/agent/skills
+/api/npm-plugins/   /api/providers/   /api/agent/mcp      /api/agent/skills
 /api/agent/system-prompt  /api/agent/template/  /api/agent/prompts  /api/agent/policy
 /api/agent/title-model  /api/agent/models  /api/agent/chat/completion
 /api/task/  /api/node-packages/  /api/node-ui/debug-
 /api/style-library/  /api/effect-library/
 /api/agent/canvases/
 /api/jobs
+/api/publish  /api/updates/
 ```
+
+新插件通过 `ctx.routes` 注册的路由默认也按「写方法要令牌、读方法放行」处理；
+只有显式声明 `auth: 'public'` 的路由才完全放行（见 [后台路由](/api/server/routes)）。
 
 另外这两条**只拦 POST**（`PUT /api/canvases/:id` 是整画布保存，靠下面的来源边界保护）：
 
@@ -158,7 +162,7 @@ await CanvasUI.api('/api/canvas/nodes', {
 - 写：`/api/canvases/:id`（含 `/nodes` `/edges` `/view` `/resources`）、`/api/canvas/(nodes|edges)`、
   `/api/jobs`、`/api/assets`、`/api/asset-folders`。
 
-`/api/task/*`、`/api/server-plugins/*`、`/api/npm-plugins/*`、`/api/agent/*`、
+`/api/task/*`、`/api/npm-plugins/*`、`/api/agent/*`、
 `/api/node-packages/*`、`/api/node-ui/debug-*`、`/api/style-library/*`、`/api/kv/*`、`/api/history/*`
 一律拒绝 —— 这个代理是给「界面画布操作」用的，不能变成沙箱页的万能开关。
 回包形状接近 `fetch`：`{ ok, status, headers.get(), text(), json(), arrayBuffer() }`。
@@ -288,4 +292,4 @@ PLUME_ALLOW_INSECURE=1 pnpm -C apps/server serve --no-admin-auth
 | 网络与子进程限制 | 任务脚本可随意出网、可 spawn |
 | 调试页 `CanvasUI.task` 的超时 | 15 分钟（脚本可能跑十分钟，但不能永远挂着）；`api` / `cancel` 仍是 30 秒 |
 
-完整分析与实测证据见 `docs/plan/2026-10-19-cloud-server-admin-security-plan.md`。
+完整实现见 `apps/server/src/adminAuth.ts`（前缀表与 `needsAuthFor` / `isAdminPath`），回归测试见 `apps/server/src/__tests__/adminAuth.test.ts`、`adminGuard.test.ts` 与 `resourceReadNoToken.test.ts`。

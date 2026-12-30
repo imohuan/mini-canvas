@@ -7,7 +7,7 @@
 ## 用法
 
 ```js
-// 文件：<数据根>/server-plugins/demo-jobs.js
+// 文件：<数据根>/plugins/demo-jobs/dist/server.js
 export const name = 'demo-jobs'
 
 export function apply(ctx) {
@@ -21,8 +21,8 @@ export function apply(ctx) {
 ## 完整代码
 
 ```js
-// 文件：<数据根>/server-plugins/demo-jobs.js
-// 格式：自包含单文件后台插件
+// 文件：<数据根>/plugins/demo-jobs/dist/server.js
+// 同目录 package.json 的 plume.server.entry 指向它；入口推荐自包含单文件
 // 作用：演示 every / once / soon / on 四个方法
 
 export const name = 'demo-jobs'

@@ -1,4 +1,4 @@
-# 服务 `uiNode`
+# 服务
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 
@@ -39,7 +39,7 @@ export interface UiNodeService {
 | 签名 | `addNode(position: { x: number; y: number }, extra?: unknown): string` |
 | 参数 | `position`：节点左上角位置；`extra`：**建节点时一起写进去的 data**（导入节点包会带 `uiHtml` / 声明） |
 | 返回 | 新节点短 id |
-| 干什么 | 在一次事务（`'add-ui-node'`）里建 `ui@@ 节点；先铺默认 `uiInputs: {}`，再让 `extra` 覆盖 |
+| 干什么 | 在一次事务（`'add-ui-node'`）里建 `ui` 节点；先铺默认 `uiInputs: {}`，再让 `extra` 覆盖 |
 | 何时用 | 要在画布上放一个可视化节点 |
 
 > **`extra` 必须合并进去**：不合并的话"带数据建节点"会静默丢字段（节点建出来是空的）—— 踩过。
@@ -56,7 +56,7 @@ const id = ctx.get('uiNode').addNode({ x: 200, y: 120 })
 | 签名 | `setHtml(id: string, html: string, source?: string): boolean` |
 | 参数 | `id`：节点 id；`html`：要渲染的 HTML；`source`：谁写的（`'agent'` / `'mcp'` / `'user'`，缺省 `'agent'`） |
 | 返回 | 写入是否成功（**节点不存在返回 `false`**） |
-| 干什么 | 经 `doc.updateNode@@ 写 `uiHtml` + `uiGeneratedAt` + `uiBy`（进历史、落盘，可撤销）；顺手 `extractHtml` 剥掉 markdown 代码块 |
+| 干什么 | 经 `doc.updateNode` 写 `uiHtml` + `uiGeneratedAt` + `uiBy`（进历史、落盘，可撤销）；顺手 `extractHtml` 剥掉 markdown 代码块 |
 | 何时用 | **Agent 写完 HTML 回写的主入口** |
 
 > 为什么顺手剥代码块：Agent 常把 HTML 包在 markdown 里交出来（``` ```html ... ``` ```）。

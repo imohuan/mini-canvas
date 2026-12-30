@@ -24,7 +24,7 @@
 ## 怎么跑起来
 
 ```bash
-# 仓库里开发态
+# 仓库里开发态（先构建 dist 再起服务；等价 npx plume-canvas serve）
 pnpm -C apps/server serve                 # 起服务（等价 npx plume-canvas serve）
 
 # 或装成 npm 包用
@@ -55,9 +55,12 @@ http://127.0.0.1:8865/mcp     MCP 接口（配置给 AI 客户端）
 | --- | --- | --- |
 | `-p, --port` | 8865 | 端口；被占用直接报错，并提示用 `stop` 关掉旧服务 |
 | `-d, --dir` | `~/.plume/` | 数据根目录（画布/资源/插件数据都落这）；默认固定在用户主目录，可用 `-d` 指定（仓库开发脚本 `pnpm dev:server` 用仓库根 `.plume/`） |
-| `--server-plugins <目录>` | `<数据根>/server-plugins` | **后台插件目录：丢 .js 进去即多一个后台插件** |
+| `--host` | `127.0.0.1` | 监听地址；默认只本机可访问 |
+| `--plugins <目录>` | `<数据根>/plugins` + 随包 `assets/plugins` | 显式指定插件目录（给定时只从这个目录解析插件） |
+| `--providers <目录>` | `<数据根>/providers` | 平台提供方目录（生成任务执行器投递箱） |
 | `--no-mcp` | （默认开 MCP） | 不提供 MCP 接口 |
-| `--no-open` | （默认不开浏览器） | 保留给旧脚本；默认行为就是不自动开浏览器 |
+| `--no-admin-auth` | （默认开鉴权） | 关闭管理令牌与来源边界；必须同时设 `PLUME_ALLOW_INSECURE=1`，只用于本机临时调试 |
+| `--open` / `--no-open` | （默认不开浏览器） | `--open` 启动后自动打开浏览器；`--no-open` 是默认行为，保留给旧脚本 |
 
 ## 本组文档怎么读
 

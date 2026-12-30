@@ -7,7 +7,7 @@
 ## 用法
 
 ```js
-// 文件：<数据根>/server-plugins/demo-store.js
+// 文件：<数据根>/plugins/demo-store/dist/server.js
 export const name = 'demo-store'
 
 export function apply(ctx) {
@@ -23,9 +23,8 @@ export function apply(ctx) {
 ## 完整代码
 
 ```js
-// 文件：<数据根>/server-plugins/demo-store.js
-// 格式：自包含单文件后台插件
-// 作用：演示 ctx.store.namespace 的 get / set / delete / keys / clear
+// 文件：<数据根>/plugins/demo-store/dist/server.js
+// 同目录 package.json 的 plume.server.entry 指向它；入口推荐自包含单文件
 
 export const name = 'demo-store'
 

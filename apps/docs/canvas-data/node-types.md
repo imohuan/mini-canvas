@@ -68,6 +68,9 @@ export interface NodeRegisterDef extends Omit<NodeTypeDef, 'defaultSize'> {
   /** 声明式连接约束（端口定义见 canvas/connection 那篇） */
   inputs?: PortDef[]
   outputs?: PortDef[]
+  /** 输出口 / 产出按节点自己的 data 现算（可随 data 改变） */
+  outputsFromData?: (data: Record<string, unknown>) => PortDef[] | undefined
+  producesFromData?: (data: Record<string, unknown>) => Record<string, DataPortDef> | undefined
 
   /** 数据契约：本节点对外产出的槽（详见「上游与执行顺序」） */
   produces?: Record<string, DataPortDef>
@@ -78,16 +81,24 @@ export interface NodeRegisterDef extends Omit<NodeTypeDef, 'defaultSize'> {
   icon?: unknown
   /** 标题右侧附加文本：字符串或 (data) => string；缺省 = 不显示（见下方说明） */
   titleExtra?: string | ((data: Record<string, unknown>) => string | undefined)
+  /** 标题右侧的组件插槽：运行态内容（如调试标签）由声明方自持状态，壳按 nodeId/data 挂载 */
+  titleExtraSlot?: import('vue').Component
   /** 一句话说明：菜单里"新建节点"项的 hover 小字 */
   description?: string
   /** 新节点默认名称模板：{{ID}} = 该类型递增序号，{{NAME}} = label */
   nameTemplate?: string
-  /** 类型级能力：支持拖拽改尺寸（缺省 false） */
-  resizable?: boolean
+  /** 类型级能力：支持拖拽改尺寸（缺省 false = 不可缩放） */
+  resizable?: boolean | 'width' | 'height' | 'aspect'
+  /** 等比拖拽时的内容比例（宽/高）；仅 resizable 含 'aspect' 时用到 */
+  resizeRatio?: (data: Record<string, unknown>) => number
   /** 类型级能力：不要外壳的默认卡片边框（缺省 false），内容铺满整张卡的类型用它 */
   frameless?: boolean
   /** 类型级能力：外壳不画卡片底/投影（缺省 false），容器型（分组）用它让连线透出 */
   transparent?: boolean
+  /** 类型级能力：加载态用类型默认尺寸（缺省 false），媒体型节点重新生成时不跟着比例变竖 */
+  loadingDefaultSize?: boolean
+  /** 类型级能力：尺寸由内容决定（缺省 false）；新建时不写 node.size，跟随设置里的默认宽高 */
+  sizeFromContent?: boolean
   /** 可选：提供"建一个该 type 节点"的实现（挂 nodeFactory，自动回收） */
   create?: NodeCreator
 }
@@ -114,9 +125,11 @@ export interface NodeCreator {
 - **`resizable` / `frameless` / `transparent` 是类型级能力**，由渲染层读。曾经因为"两条注册路径只透传了一条"，
   出现过"单测全绿、浏览器里边框照旧"的事故，所以现在两条路都透传。
 
-  `resizable: true` 会显示右下角拖柄。媒体节点（图片、视频）**不声明它**：这两类的卡片尺寸由内容比例 +
-  设置里的「最短边 / 最长边」算出来，拖柄会把配好的最大显示宽度顶掉。图片、视频上残留的
-  `data.resizable: true`（v1 老存档）也不再生效。
+  `resizable` 支持 `boolean | 'width' | 'height' | 'aspect'`：`true` 显示右下角拖柄并允许自由改宽高；
+  `'width'` / `'height'` 只允许单向拖拽；`'aspect'` 等比例拖拽，比例由 `resizeRatio(data)` 给出（如 3D 预览返回 `16 / 9`）。
+  图片、视频、音频节点显式声明 `resizable: false`：卡片尺寸由内容比例 + 设置里的「最短边 / 最长边」算出来，
+  拖柄会把配好的最大显示宽度顶掉；图片对比节点用 `'aspect'` + `resizeRatio(data)` 跟随第一张图的比例。
+  老存档里残留的 `data.resizable` 不再生效。
 
 ### 数据契约：`produces` / `consumes`
 
@@ -358,7 +371,7 @@ export default defineNode({
 | --- | --- | --- |
 | 文本节点 | `packages/plugins/plugin-node-text/src/nodeTextPlugin.ts` | `ctx.nodes.register` 声明 text 类型 + `inputs`/`outputs`/`create` |
 | 图片节点 | `packages/plugins/plugin-node-image/src/nodeImagePlugin.ts` | 同上；注释里写着"以前这里写 capacity:1 把它限成一条"的教训 |
-| 3D 预览节点 | `packages/plugins/plugin-node-3d-preview/src/node3dPreviewPlugin.ts` | `outputs: []` 声明终点型节点 + `resizable: true` |
+| 3D 预览节点 | `packages/plugins/plugin-node-3d-preview/src/node3dPreviewPlugin.ts` | `outputs: []` 声明终点型节点 + `resizable: 'aspect'` + `resizeRatio: () => 16 / 9` |
 | 图片格子勾选 | `packages/plugins/plugin-image-grid-split/src/index.ts` | `ctx.nodes.contribute('image', 'over:inset', GridSplitOverlay, ...)` 往编辑浮层上叠勾选层 |
 | 节点状态层 | `packages/plugins/plugin-theme-canvas/src/components/node/base-node/NodeCardShell.vue` | 壳自己渲染 `state:overlay`（加载中 / 失败 / 插件自定义状态） |
 | 多选群组框 | `packages/plugins/plugin-multi-select/src/multiSelectPlugin.ts` | `ctx.selectionRegion.attach({ region: 'out:top', needs: ['selection'], ... })` |

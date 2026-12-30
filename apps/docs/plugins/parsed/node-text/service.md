@@ -1,4 +1,4 @@
-# 服务 `text`
+# 服务
 
 > 插件：文本节点 text · [返回总览](/plugins/parsed/node-text/)
 
@@ -53,7 +53,7 @@ const id = ctx.get('text').addTextNode({ x: 120, y: 80 })
 | 签名 | `editText(id: string, text: string): void` |
 | 参数 | `id`：节点 id；`text`：新的文本内容 |
 | 返回 | 无 |
-| 干什么 | 经 `doc.updateNode@@ 改 `data.text`（进历史、自动落盘，可撤销） |
+| 干什么 | 经 `doc.updateNode` 改 `data.text`（进历史、自动落盘，可撤销） |
 | 何时用 | 内容组件编辑完写回；或程序化改文本 |
 
 > 内容组件 `TextContent.vue` 编辑完调的就是它。

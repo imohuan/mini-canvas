@@ -20,8 +20,9 @@ const view = ctx.tryGet('view')          // 显式可选：缺了返回 undefine
 
 | 档 | 谁提供的 | 有哪些 | 装了画布就有？ |
 | --- | --- | --- | --- |
-| **内核内置** | 框架自己 | `tools`、`slots`、`settings` | 是（纯 `new Context()` 也有） |
-| **画布基础** | `canvas-base` 基础插件 | `doc`、`save`、`selection`、`resources` | 装了基础插件才有 |
+| **内核自带** | `@plume-canvas/kernel` | `tools` | 是（纯 `new Context()` 也有） |
+| **能力层内置** | 画布能力层（`canvas-data`） | `slots`、`settings` | 装了画布能力层才有（纯内核 `new Context()` 没有） |
+| **画布基础** | `canvas-base` 基础插件 | `doc`、`save`、`selection`、`resources`、`nodeGeometry` | 装了基础插件才有 |
 | **渲染宿主** | `canvas-render` 宿主 | `view`、`canvas`、`canvasBoot`、`nodeToolbar` | 起了渲染宿主才有 |
 
 ## 全部服务（一句话 + 链接）
@@ -35,6 +36,7 @@ const view = ctx.tryGet('view')          // 显式可选：缺了返回 undefine
 | `slots` | 通用 UI 槽：往画布的固定位置叠 UI | [看](/api/services/slots) |
 | `settings` | 配置的单一数据源：所有可调项登记在这里 | [看](/api/services/settings) |
 | `resources` | 资源生命周期：object URL 的登记与回收 | [看](/api/services/resources) |
+| `nodeGeometry` | 节点尺寸 / 矩形的唯一读写口 | 见 [服务与场现状](/api/services/map) |
 | `upstream` / `media` | 能力包（不是服务名）：读上游、加媒体；用 `useCapability('upstream' / 'media')` 取 | [看](/canvas-data/upstream) |
 | `view` | 实测尺寸 / 绝对坐标 / 视口 / 唯一取景 `fitTo` | [看](/api/services/view) |
 | `canvasBoot` | 启动时序：读画布前换数据源、算构图前等异步初始化（两段合一） | [看](/api/services/view#异步插件-插件登记-画布统一决定时机) |

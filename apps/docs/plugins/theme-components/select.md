@@ -15,8 +15,6 @@ const SelectValue = useUiComponent('SelectValue')
 
 源码在 `packages/libs/ui-kit/src/components/ui/select/`。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

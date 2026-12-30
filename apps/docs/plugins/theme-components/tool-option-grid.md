@@ -6,8 +6,6 @@
 源码：`packages/plugins/plugin-theme-components/src/components/ui/ToolOptionGrid.vue`。
 版式照参考站实测：区块标题高 20、12px/600 弱化色；网格 gap 8；按钮高 32、圆角 8、1px 发丝边、透明底；选中 = `--ui-hover-strong` 底。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

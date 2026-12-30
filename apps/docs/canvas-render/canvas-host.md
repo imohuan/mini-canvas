@@ -287,7 +287,8 @@ asm.nodeShells['text']   // → 文本类型最终使用的壳组件（undefined
 | `apps/web/src/App.vue` | 成品应用用 `<CanvasProvider>` + `<CanvasHost>` 挂真画布，`#ui` 插槽里放 SettingsHost / AgentPanel / 小地图容器 |
 | packages/engine/canvas-render/src/host/CanvasHost.vue | 引用 nodesFromStore / edgesFromStore / assembleTheme / splitNodeWritePatch / DEFAULT_* |
 | packages/engine/canvas-render/src/host/__tests__/canvasHostCore.test.ts | 纯函数的单测（层级断言、写回拆分、悬挂边过滤都在这里） |
-| packages/engine/canvas-render/src/host/__tests__/canvasBaseHost.test.ts | 宿主装配行为测试（主题换壳、写回、数据同步） |
+| packages/engine/canvas-render/src/host/__tests__/canvasHostCleanup.test.ts | 宿主资源清理与卸载行为测试 |
+| packages/engine/canvas-render/src/host/__tests__/nodeVisualSync.test.ts | 节点外观状态下发与同步测试 |
 | packages/plugins/plugin-theme-canvas/src/components/node/BaseNode.vue | 壳组件：消费渲染上下文的 registry / nodeWrite / handleParams / connectionState / interaction |
 
 ## 完整例子

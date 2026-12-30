@@ -6,8 +6,6 @@
 源码：`packages/plugins/plugin-theme-components/src/components/ui/ToolParamSlider.vue`。
 内部复用 [PrecisionSlider](/plugins/theme-components/precision-slider)，只是把标题、值、单位排成一行。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

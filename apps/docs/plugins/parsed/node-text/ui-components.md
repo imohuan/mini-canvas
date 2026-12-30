@@ -1,4 +1,4 @@
-# `ui` 目录组件
+# ui 组件
 
 > 插件：文本节点 text · [返回总览](/plugins/parsed/node-text/)
 

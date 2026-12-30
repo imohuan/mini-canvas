@@ -1,8 +1,8 @@
-# 后台路由（界面调后台走的 HTTP 口）
+# 后台路由
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 
-**一句话**：界面里的 `CanvasUI` 助手与后台之间的 HTTP 接口 —— 一共 6 条任务路由、5 条节点包路由、1 条自身信息路由。
+**一句话**：界面里的 `CanvasUI` 助手与后台之间的 HTTP 接口 —— 一共 6 条任务路由、6 条节点包路由、1 条自身信息路由、6 条调试路由（合计 19 条）。
 
 > ⚠️ 2026-10-20 起，这些 HTTP 口**由宿主代发**：沙箱 iframe 不再自己 `fetch`
 > （后台请求边界会拒绝 `Origin: null`）。界面里用 `CanvasUI.task(...)` / `CanvasUI.api(path, init)`，
@@ -59,9 +59,10 @@ GET  {base}/api/assets  ·  POST {base}/api/assets                         // �
 | --- | --- | --- |
 | POST | `/build` | `{ canvasId, nodeId }` → `.plumenode` 字节 |
 | POST | `/save` | `{ canvasId, nodeId, name?, folderId? }` |
+| POST | `/export` | 导出节点包到本机下载目录（`canvas_ui_export` 的服务端落点） |
 | POST | `/inspect` | 体检（body = 包字节）：会不会升版本 |
 | POST | `/import` | 真落地（body = 包字节） |
-| GET | `/read?assetUrl=…` | 读包 |
+| GET | `/read?assetUrl=…` | 读包（把资产库里的包取回来） |
 
 ## 五、调模型（两条别混的轨道）
 
@@ -84,6 +85,19 @@ POST {base}/api/jobs  { canvasId, nodeId, actionId, prompts?, values?, resources
 | 方法 | 路径 | 干什么 |
 | --- | --- | --- |
 | GET | `/api/node-ui/info` | 报后台自身地址（`{ ok, origin }`） |
+
+## 七、调试路由
+
+| 方法 | 路径 | 干什么 |
+| --- | --- | --- |
+| POST | `/api/node-ui/debug-accept` | 前端回报「用户确认了哪个标签页」，登记调试会话连接 |
+| GET | `/api/node-ui/debug-events` | 调试连接的事件下行（SSE） |
+| POST | `/api/node-ui/debug-result` | 调试页回传 eval 结果 |
+| GET | `/api/node-ui/debug-poll` | SDK 每秒轮询取走待执行的 eval 队列 |
+| POST | `/api/canvases/:canvasId/debug-docs` | 画布内「调试」按钮：生成独立调试页并返回可打开 URL（要管理令牌） |
+| GET | `/api/canvases/:canvasId/resources/debug/:file` | 从独立调试源读取调试产物（html / context js / sdk js） |
+
+> 独立调试页跑在**另一个端口**（`debugOrigin`）上，读不到画布页的令牌；只有上面这条窄路径可读。详见[管理鉴权与请求边界](/cloud-server/admin-auth)。
 
 ## 注意事项
 

@@ -1,4 +1,4 @@
-# 节点类型 `ui`
+# 节点类型
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 

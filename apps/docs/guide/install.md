@@ -65,14 +65,13 @@ npx plume-canvas list-tools       # 列出 MCP 暴露的工具
 .plume/
 ├── canvases/         画布本体（节点 + 边 + 视口）与画布资源
 ├── assets/           上传与生成的资产
-├── kv/               小数据（设置、快捷键映射）
+├── settings.json     设置、快捷键映射等小数据（KV 落这里）
 ├── providers/        平台提供方（生成任务执行器）
-├── server-plugins/   后台插件目录（丢 .js 进去即生效）
+├── plugins/          插件目录（内置与 NPM 安装的插件都在这里，一个插件一个子目录）
 ├── plugin-data/      各后台插件的私有存储
 ├── skills/           Agent 共享技能库
 ├── auth.json         登录密码（加盐哈希）
-├── admin-token       管理令牌（可选，见下）
-└── settings.json     后台全局配置
+└── admin-token       管理令牌（首次启动自动生成，见下）
 ```
 
 ## 首次打开：登录密码

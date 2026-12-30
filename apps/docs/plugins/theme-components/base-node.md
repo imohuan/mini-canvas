@@ -4,9 +4,7 @@
 全在这一件里决定。注册在主题槽 `nodeShell`（单赢家，`order: 0`）。
 
 源码：`packages/plugins/plugin-theme-canvas/src/components/node/BaseNode.vue`。
-它属于 AGENTS.md 里的**红线组件**（改坏会破坏核心交互），动之前先读行为契约金标准。
-
-## 功能说明
+它属于 AGENTS.md 里的**红线组件**（改坏会破坏核心交互），动之前先读本页与对应组件测试。
 
 ## 活演示
 
@@ -171,7 +169,7 @@ hidden，结果画布内节点的连线凭空断掉 —— 这就是现在这套
 
 ```ts
 // 文件：packages/plugins/plugin-theme-canvas/src/components/node/culledRenderingPolicy.ts
-import { culledPolicy } from '../culledRenderingPolicy' // 路径按你的包调整
+import { culledPolicy } from './culledRenderingPolicy' // 同目录；路径按你的包调整
 
 // state = props.data?._cullState；rendering = 你壳的绘制档位（skeleton/full/ghost）
 const { reduced, visibleCard, ghost } = culledPolicy(props.data?._cullState, rendering)
@@ -185,6 +183,8 @@ const { reduced, visibleCard, ghost } = culledPolicy(props.data?._cullState, ren
 2. **culled-linked 的节点不要 hidden** —— 它有连线牵扯，hidden 会把线连坐消失（本机制的立项原因）。
 3. **内容用 v-if 摘，不要 visibility/opacity 藏** —— 藏着的话图片解码、文本布局照跑，等于白优化。
 
-> 另有一个画布级开关「屏外壳压缩」（`cullCompactShells`，常规/画布分组）：开后纯 `culled`
+> 另有一个画布级开关「屏外壳压缩」（`cullCompactShells`，默认 `true`）：开后纯 `culled`
 > 节点连壳都不渲染（零 DOM），`visible` 与 `culled-linked` 不受影响。宿主侧完整机制见
-> 仓库 `docs/代码开发/canvas-render/12-节点可见状态与剔除.md`。
+> `packages/engine/canvas-render/src/host/visibleCull.ts`、`packages/engine/canvas-render/src/host/canvas-host/useCanvasCulling.ts`，
+> 对应测试在 `packages/engine/canvas-render/src/host/__tests__/`（`visibleCull.test.ts`、`cullIdsStable.test.ts`）与
+> `packages/plugins/plugin-theme-canvas/src/components/node/__tests__/culledRenderingPolicy.test.ts`。

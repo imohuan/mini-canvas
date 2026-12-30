@@ -72,7 +72,7 @@ out.zIndex = LAYERS.tempNode
 
 ### ③ 节点内部 → 主题壳的 scoped 样式（一般不用动）
 
-节点**肚子里**的排版在 `packages/plugins/plugin-theme-canvas/src/components/node/BaseNode.vue` 与 `MovingHandle.vue` 的 `<style scoped>` 里（标题条、吸附带、编辑浮层、控制栏、端口锚点等小数字）。这些是**节点内部**的相对次序，跟「节点之间谁压谁」无关；`BaseNode` / `MovingHandle` 属于红线核心件，改之前先读归档的行为契约说明（`backup/docs-2026-11-03/`）并跑契约测试。
+节点**肚子里**的排版在 `packages/plugins/plugin-theme-canvas/src/components/node/BaseNode.vue` 与 `MovingHandle.vue` 的 `<style scoped>` 里（标题条、吸附带、编辑浮层、控制栏、端口锚点等小数字）。这些是**节点内部**的相对次序，跟「节点之间谁压谁」无关；`BaseNode` / `MovingHandle` 属于红线核心件，改之前先读对应组件说明（[BaseNode](/plugins/theme-components/base-node)、[MovingHandle](/plugins/theme-components/moving-handle)）并跑 `pnpm -C packages/plugins/plugin-theme-canvas test` 与 `pnpm -C packages/engine/canvas-render test`。
 
 `MovingHandle.vue` 里有一条**易踩的注释**：端口命中区的盒子是矩形，但看起来是「矩形 + 半圆耳朵」；它必须显式抬层（命中区高于锚点），否则会被后来的 VueFlow pane 盖住 → `elementFromPoint` 命中的是 pane、`mouseenter` 永远不触发。
 

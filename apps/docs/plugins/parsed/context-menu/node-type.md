@@ -1,4 +1,4 @@
-# 节点类型 `connection-menu`
+# 节点类型
 
 > 插件：右键菜单 context-menu · [返回总览](/plugins/parsed/context-menu/)
 
@@ -24,7 +24,7 @@ ctx.nodes.register({
 
 ## 为什么是"一个真节点"
 
-经 `nodeStore` → VueFlow 渲染，所以位置 / 尺寸 / 缩放**全部由画布负责**，本插件不用自己摆位。
+经画布渲染层交给 VueFlow 渲染，所以位置 / 尺寸 / 缩放**全部由画布负责**，本插件不用自己摆位。
 
 > 尺寸为什么要写成非零：VueFlow 用 `offsetWidth == 0` 判定"节点还没初始化"，会把它写死 `hidden` —— 所以 `addNodes` 时就把尺寸按菜单项数写上。
 
@@ -32,7 +32,8 @@ ctx.nodes.register({
 
 ```ts
 ctx.theme.register(nodeShellSlot(CONNECTION_MENU_TYPE), ConnectionMenuNode)
-`
+```
+
 落点是 `nodeShell:connection-menu`（渲染层按 `nodeShell:<type>` 解析）。
 
 **为什么自带外壳**：这张卡整体就是一张菜单（无标题条、自绘边框底色、单侧端口、反缩放），

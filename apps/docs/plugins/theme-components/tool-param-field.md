@@ -6,8 +6,6 @@
 源码：`packages/plugins/plugin-theme-components/src/components/ui/ToolParamField.vue`。
 判定表在 `components/ui/paramKind.ts`（纯函数，可单测）。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

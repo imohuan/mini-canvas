@@ -21,13 +21,13 @@
 | --- | --- | --- |
 | 插件名（`name`） | `'context-menu'` | `src/contextMenuPlugin.ts` |
 | 包名 | `@plume-canvas/plugin-context-menu` | `package.json` |
-| 硬依赖（`inject`） | `['doc', 'selection', 'nodeFactory']` | 同上 |
+| 硬依赖（`inject`） | `['doc', 'selection', 'canvas']` | 同上 |
 | 自带件 | `plume.builtin: true` | `package.json` |
 
 ## 注意事项
 
 1. **菜单项不是写死的**：它按命令的 `areas` 收命令（`'node'` / `'pane'` / `'edge'`），
    所以**别的插件注册一条带 areas 的命令，右键菜单就自动多一项** —— 这就是它作为"通用接缝"的价值。
-2. **菜单卡是一个真节点**：经 `nodeStore` → VueFlow 渲染，位置 / 尺寸 / 缩放全由画布负责。
+2. **菜单卡是一个真节点**：经画布渲染层交给 VueFlow 渲染，位置 / 尺寸 / 缩放全由画布负责。
 3. **`dragThreshold` 存在的理由**：从端口按下后没拖动就松手（等于点了一下端口）不该弹菜单。
 

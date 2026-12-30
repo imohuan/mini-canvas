@@ -5,8 +5,6 @@
 
 源码：`packages/plugins/plugin-theme-components/src/components/ui/ColorField.vue`。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>

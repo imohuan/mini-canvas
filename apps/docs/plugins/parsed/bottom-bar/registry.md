@@ -1,4 +1,4 @@
-# 注册糖（作者入口）
+# 注册糖
 
 > 插件：底部状态栏 bottom-bar · [返回总览](/plugins/parsed/bottom-bar/)
 

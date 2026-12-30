@@ -41,7 +41,7 @@ pnpm start                                    # 构建后台 + 界面/插件资�
     "title": "留言卡",
     "description": "能盖时间章的留言卡（前后端配合演示）",
     "pluginName": "stamp",
-    "builtin": true
+    "installable": true
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -119,7 +119,7 @@ export interface StampService {
 export class StampServiceImpl extends Service implements StampService {
   constructor(ctx: Context) { super(ctx, 'stamp') }   // ① 构造即上架，卸载自动回收
   stamp(id: string, text: string): void {
-    // ② 一律走 doc 服务写数据（进历史+落盘）；旧名字 nodeStore/graph/save 已并进 doc
+    // ② 一律走 doc 服务写数据（进历史+落盘）；旧名字 nodeStore/edgeStore/graph/history 已并进 doc（保存仍走 save 服务）
     this.ctx.get('doc').updateNode(id, { data: { stamp: text } })
   }
 }
@@ -193,15 +193,32 @@ export const DEV_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [
 
 ## 2 · 后台：盖章接口（8 分钟）
 
-后台插件**不需要进装配清单** —— 丢一个 .js 文件进后台插件目录就行。
-目录是数据根下的 `server-plugins/`（默认 `.plume/server-plugins/`，没有就建一个）。
+后台插件**不需要进装配清单** —— 在数据根下的 `plugins/<插件目录>/` 里放一个 `package.json` 和后台入口文件就行。
+目录布局是 `<数据根>/plugins/stamp-server/`（数据根缺省 `~/.plume/`，仓库开发脚本是 `.plume/`）。
 
-### 文件：stamp-server-plugin.js
+### 文件 1：package.json
+
+```json
+// 文件：<数据根>/plugins/stamp-server/package.json
+// 格式：JSON —— 声明后台入口；加载器只认 plume.server.entry（包内相对路径）
+{
+  "name": "plugin-stamp-server",
+  "version": "0.0.0",
+  "type": "module",
+  "plume": {
+    "pluginName": "stamp-server",
+    "web": { "entry": "dist/web.js" },
+    "server": { "entry": "dist/server.js" }
+  }
+}
+```
+
+### 文件 2：dist/server.js
 
 ```js
-// 文件：<数据根>/server-plugins/stamp-server-plugin.js
-// 格式：JavaScript（自包含单文件 —— data: URL 加载，没有依赖解析，import 不了别的包）
-// 位置：后台插件目录；服务启动时自动装载，运行期也可热装
+// 文件：<数据根>/plugins/stamp-server/dist/server.js
+// 格式：JavaScript（推荐自包含单文件 —— 退化到 data: URL 加载时没有依赖解析，import 不了别的包）
+// 位置：插件目录的 plume.server.entry；服务启动时自动装载，运行期也可走调试热装
 
 // ① 后台插件和前端同构：裸导出 name / apply。ctx 上多出 routes/store/jobs/mcp/agent 五个插座
 export const name = 'stamp-server'
@@ -230,12 +247,15 @@ export function apply(ctx) {
 }
 ```
 
-重启后台（或走热装接口），验证：
+重启后台（或在插件调试里热装）后验证：
 
 ```bash
 curl http://127.0.0.1:8865/api/stamp/time
 # → {"ok":true,"time":"2026/10/10 14:30:22"}
 ```
+
+> 读方法（GET）默认放行；写方法（如 `POST /api/stamp/log`）默认要管理令牌
+> （请求头 `x-admin-token` 或登录会话），见 [管理鉴权](/cloud-server/admin-auth)。
 
 ### 这一节用到的 API（点击直达）
 
@@ -251,7 +271,7 @@ curl http://127.0.0.1:8865/api/stamp/time
 Ctrl+Z 能撤掉，刷新还在（落盘了）。再验证私有存储：
 
 ```bash
-curl -X POST http://127.0.0.1:8865/api/stamp/log -H "content-type: application/json" -d '{"nodeId":"1","stamp":"盖于…"}'
+curl -X POST http://127.0.0.1:8865/api/stamp/log -H "content-type: application/json" -H "x-admin-token: <管理令牌>" -d '{"nodeId":"1","stamp":"盖于…"}'
 # → {"ok":true,"seq":1}
 ```
 

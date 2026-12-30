@@ -17,11 +17,16 @@
 
 ## 服务清单（`ctx.get` 能手到谁）
 
-### 内核内置（永远在）
+### 内核自带（纯内核 `new Context()` 也有）
 
 | 名字 | 类型 | 干什么 | 文档 |
 | --- | --- | --- | --- |
 | `tools` | `ToolRegistry` | 外部能力注册表（文生图 / 图生文…） | [看](/api/services/tools) |
+
+### 画布能力层内置（装上画布上下文就有）
+
+| 名字 | 类型 | 干什么 | 文档 |
+| --- | --- | --- | --- |
 | `slots` | `SlotRegistry` | 通用 UI 槽容器 | [看](/api/services/slots) |
 | `settings` | `SettingsStore` | 配置的单一数据源 | [看](/api/services/settings) |
 
@@ -33,6 +38,7 @@
 | `save` | 键值持久化（适配器可插拔：内存 / localStorage / 云端） | [看](/api/services/save) |
 | `selection` | 选中集（节点 + 边两桶） | [看](/api/services/selection) |
 | `resources` | 资源生命周期（object URL 的登记与回收） | [看](/api/services/resources) |
+| `nodeGeometry` | 节点尺寸 / 矩形的唯一读写口 | 见 [服务与注册场现状](/api/services/map) |
 
 ### 渲染宿主注入（要 DOM / 要后端才能做）
 
@@ -50,9 +56,9 @@
 
 ## 服务与注册场现状
 
-**基础服务只剩 7 个**：`ctx.injectedServices()` 只列宿主与基础插件放进服务表的名字。
-`tools` 是内核内置，不出现在这个数组里，但 `ctx.get('tools')` / `ctx.hasService('tools')` 仍然可用。
-另有渲染层辅助服务 `nodeToolbar`；默认主题额外提供 `notify`（右下角通知，可选 `ctx.tryGet('notify')`，与 `canvas.notify` 画布浮字不是一回事）。
+**基础服务共 8 个**（另有渲染层辅助服务 `nodeToolbar`）：`ctx.injectedServices()` 列出宿主与基础插件放进服务表的 8 个名字（`doc` / `save` / `selection` / `resources` / `nodeGeometry` / `view` / `canvas` / `canvasBoot`，加上 `nodeToolbar` 共 9 个）。
+`tools` 是内核内置，`slots` / `settings` 由画布能力层内置，它们不在 `injectedServices()` 数组里，但 `ctx.get('tools' | 'slots' | 'settings')` / `ctx.hasService(...)` 仍然可用。
+默认主题额外提供 `notify`（右下角通知，可选 `ctx.tryGet('notify')`，与 `canvas.notify` 画布浮字不是一回事）。
 每个旧名字（`nodeLayout` / `viewport` / `tip` / `nodeFactory` / `command` / `nodeRegistry` / `themeRegistry` / `settingsPersist` / `auto-save` / `pluginManager`）现在用什么替代，逐条列在 [服务与注册场现状](/api/services/map)。
 
 ### 注册场清单（`ctx.registryOf` 能放到哪）

@@ -222,8 +222,9 @@ settings store 读，不要复制一份存别处 —— 存了第二份，迟早
 | 真实文件 | 对应示例 | 行为 |
 | --- | --- | --- |
 | `packages/plugins/plugin-mini-map/src/miniMapConfig.ts:12` | 步骤 ①②③ | 5 个配置项（宽/高/灵敏度/显隐）`satisfies ConfigSchema`，`group: '常规/小地图'` 分到"常规"下的二级页；`miniMapConfigFrom(ctx)` 读当前值 |
-| `packages/plugins/plugin-mini-map/src/miniMapPlugin.ts:36` | 消费端 | `const initial = miniMapConfigFrom(ctx)` —— 插件启动时读配置决定初始状态 |
-| `packages/plugins/plugin-mini-map/src/MiniMapOverlay.vue:42` | 消费端 | 组件里 `cfg = ref(miniMapConfigFrom(ctx))` + `settings.onChange(...)` 重读 —— 面板改动实时到达浮层 |
+| `packages/plugins/plugin-mini-map/src/miniMapPlugin.ts:32` | 消费端 | `const initial = miniMapConfigFrom(ctx)` 后 `setMiniMapVisible(initial.miniMapVisible)` —— 插件启动时读配置决定初始显隐 |
+| `packages/plugins/plugin-mini-map/src/miniMapPlugin.ts:38` | 插件级订阅 | `settings.onChange((key, v) => …)` 收到 `miniMapVisible` 变化写回模块级状态，监听用 `ctx.effect` 回收 |
+| `packages/plugins/plugin-mini-map/src/MiniMapOverlay.vue:48` | 消费端 | 组件里 `cfg = ref(miniMapConfigFrom(ctx))` + `settings.onChange(...)` 重读 —— 面板改动实时到达浮层；显隐另由 `useMiniMapVisible()` 读模块级状态 |
 | `packages/plugins/plugin-node-text/src/nodeTextPlugin.ts:27` | Config 另一种用法 | `textDefaultWidth/Height` 两项注册到"布局/文本节点尺寸"分组 |
 | `packages/plugins/plugin-node-text/src/nodeTextPlugin.ts:186` | `bindTypeDefaultSize` | `bindTypeDefaultSize(ctx, 'text', { w: 300, h: 200 }, { widthKey: 'textDefaultWidth', heightKey: 'textDefaultHeight' })` —— 配置一改，内核把新默认尺寸写进节点类型表，没手动调过尺寸的文本节点立刻跟着变 |
 | `packages/libs/plugin-sdk/src/bindTypeDefaultSize.ts:35` | 内核辅助函数 | 内部就是 `settings.onChange` → `doc.updateTypeSize`：改配置 → 更新类型默认尺寸，全是现成 API |

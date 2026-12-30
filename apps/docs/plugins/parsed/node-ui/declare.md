@@ -1,4 +1,4 @@
-# 依赖声明与 403
+# 依赖声明
 
 > 插件：可视化节点 node-ui · [返回总览](/plugins/parsed/node-ui/)
 

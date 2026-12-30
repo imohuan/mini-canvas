@@ -6,8 +6,6 @@
 源码：`packages/plugins/plugin-theme-components/src/components/ui/ToolParamGroup.vue`。
 底栏一条参数一个下拉会把底行挤爆，所以有了这一件（版式参考 LibTV 的画布底行）。
 
-## 功能说明
-
 ## 活演示
 
 <script setup>
