@@ -112,3 +112,6 @@ ctx.get('doc') // 画布数据门面；边的 data 里可以带 visual 覆盖
    （拖出来的线和落成的线看起来必须一模一样）。
 4. **`sourcePosition` 不能写死**：从左侧端口拖出时写死 `Right` 会让贝塞尔控制点朝内、曲线弯反。
 5. **隐藏连线的定位**：`edgeVisible: false` 时线不可见但**点击热区仍在**，这样仍能选中与双击删除。
+6. **剪切按钮依赖 `ui` 目录**：按钮通过 `useUiComponent('Button')` 取件，不直接引组件库；
+   宿主需要默认主题（`plugin-theme-components`）登记 `Button`，否则双击后按钮不会渲染。
+   这条取件路径由 `customEdgeCutButton.test.ts` 锁住。

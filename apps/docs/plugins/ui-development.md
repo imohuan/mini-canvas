@@ -69,6 +69,11 @@ function save(): void {
 应用最外层是 `apps/web/src/Root.vue`，它在 `CanvasProvider` 外面，用
 `useUiComponentOutside('Toaster')`（`App.vue` 才是 Provider 的宿主）。普通组件不要用它。
 
+**唯一例外**：Agent 的 A2UI `<plume-*>` 外壳跑在沙箱 iframe 的独立 IIFE 里，没有宿主上下文，
+由 `packages/plugins/plugin-agent/src/ui/render/a2uiUi.ts` 自带 9 个 `ui-kit` 组件；
+其它插件仍必须走 `ui` 目录，不能直接 import `@plume-canvas/ui-kit`（守卫见
+`apps/web/src/__tests__/pluginUiKitImportGuard.test.ts`）。
+
 ## 补一个新组件
 
 1. 把 shadcn-vue 组件按原样放进 `packages/libs/ui-kit/src/components/ui/<家族>/`，

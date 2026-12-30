@@ -37,7 +37,7 @@ const ALLOWED_RUNTIME_IMPORTS = new Map<string, string>([
     'plugin-agent/src/ui/render/a2uiUi.ts',
     'A2UI 的 <plume-*> 外壳会打包进沙箱 iframe 独立 IIFE（见 vite.a2ui.ts / HtmlCardFrame.vue），' +
       'iframe 里没有宿主、没有 CanvasProvider，也没有默认主题登记的 ui 目录，必须自带这 9 个组件；' +
-      '有宿主上下文时该入口仍优先走 useUiComponent。',
+      '该入口只服务 iframe 运行时，不接宿主 ui 目录。',
   ],
 ])
 

@@ -59,6 +59,8 @@
 > 业务插件写 `const Button = useUiComponent('Button')` 或
 > `const { DropdownMenu, DropdownMenuContent } = useUiComponent()` 取件。
 > 只有默认主题插件可以直接 import `@plume-canvas/ui-kit`，其它地方都走注册表。
+> 唯一例外是 `plugin-agent/src/ui/render/a2uiUi.ts`：A2UI 沙箱 iframe 里没有宿主上下文，
+> 只能自带 9 个外壳组件（见 [UI 开发](/plugins/ui-development)）。
 >
 > 名字只是字符串，**不是封闭枚举**：主题可以登记自定名字，插件也可以往目录里加自己的件。
 > `UI_NAMES`（在 `@plume-canvas/canvas-render`）里列的是"约定俗成的常用名"，不必背。
