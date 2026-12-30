@@ -15,6 +15,8 @@ import { createCloudServer, type CloudServer } from '../server'
 import { rmTempDir } from './helpers/rmTempDir'
 import { AGENT_REWRITE_ACTION_ID } from '../tasks/agentChatProvider.js'
 import { ROUTER_MODEL_ID } from '@plume-canvas/plugin-agent/server/agent/testScenarios.js'
+import { eventsRoutes } from '../routes/events'
+import { SSE_MAX_QUEUE } from '../serverFramework/sseQueue'
 
 let dir: string
 let srv: CloudServer
@@ -29,7 +31,9 @@ afterEach(async () => {
 async function boot(): Promise<void> {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cloud-events-'))
   // 关掉 provider 目录的自动重载：单测不需要定时器
-  srv = await createCloudServer({ dir, watchProviders: false })
+  // port 0 + start()：真实端口起来后才会登记 test 模型地址（task-stream 用例依赖它）
+  srv = await createCloudServer({ dir, port: 0, watchProviders: false })
+  await srv.start()
 }
 
 /** 等到条件成立或超时（返回 false）。用于等「事件到达」这类异步结果。 */
@@ -215,6 +219,62 @@ describe('GET /api/kv/events（实时通道）', () => {
     )
     expect(configStream.events.every((e) => e.type === 'config')).toBe(true)
     expect(canvasStream.events.every((e) => e.type === 'canvas')).toBe(true)
+  })
+
+  it('★ 慢客户端队列有上限：只保留最新事件，不无限积压', async () => {
+    let listener: ((e: { type: string; key: string }) => void) | undefined
+    const fakeStore = {
+      onChange(cb: (e: { type: string; key: string }) => void) {
+        listener = cb
+        return () => {
+          listener = undefined
+        }
+      },
+    } as unknown as Parameters<typeof eventsRoutes>[0]
+    const app = eventsRoutes(fakeStore)
+    const res = await app.fetch(new Request('http://localhost/api/kv/events'))
+    expect(res.status).toBe(200)
+    const frames: Array<Record<string, unknown>> = []
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    const reading = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buf += decoder.decode(value, { stream: true })
+          for (;;) {
+            const cut = buf.indexOf('\n\n')
+            if (cut < 0) break
+            const frame = buf.slice(0, cut)
+            buf = buf.slice(cut + 2)
+            for (const line of frame.split('\n')) {
+              if (!line.startsWith('data:')) continue
+              const payload = line.slice('data:'.length).trim()
+              if (payload) frames.push(JSON.parse(payload) as Record<string, unknown>)
+            }
+          }
+        }
+      } catch {
+        /* 取消订阅 */
+      }
+    })()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(typeof listener).toBe('function')
+    const total = SSE_MAX_QUEUE + 50
+    // 同步连发：队列在事件循环恢复前就涨满 → 必须丢最旧
+    for (let i = 0; i < total; i++) listener!({ type: 'config', key: 'k' + i })
+    const deadline = Date.now() + 2000
+    while (frames.length < SSE_MAX_QUEUE && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    await new Promise((r) => setTimeout(r, 50))
+    await reader.cancel().catch(() => {})
+    await reading
+    expect(frames.length).toBe(SSE_MAX_QUEUE)
+    expect(frames[0]).toMatchObject({ key: 'k' + (total - SSE_MAX_QUEUE) })
+    expect(frames[frames.length - 1]).toMatchObject({ key: 'k' + (total - 1) })
   })
 
   it('AI 文本任务的临时预览走 task-stream 事件，不靠写节点', async () => {

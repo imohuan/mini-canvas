@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { getDefaultCapabilityLayerFactory } from '@plume-canvas/kernel'
 import { createServerFramework } from '../serverFramework/index.js'
 
 describe('多个 framework 实例互不干扰（能力层是全局工厂的坑）', () => {
@@ -16,5 +17,14 @@ describe('多个 framework 实例互不干扰（能力层是全局工厂的坑�
     expect((await h2.app.fetch(new Request('http://x/in-h1'))).status).toBe(404)
     h1.ctx.stop()
     h2.ctx.stop()
+  })
+
+  it('不修改进程级默认能力层工厂（显式注入，关闭/销毁后不留下最后一个 host）', async () => {
+    const before = getDefaultCapabilityLayerFactory()
+    const h = createServerFramework()
+    expect(getDefaultCapabilityLayerFactory()).toBe(before)
+    await h.start()
+    h.stop()
+    expect(getDefaultCapabilityLayerFactory()).toBe(before)
   })
 })

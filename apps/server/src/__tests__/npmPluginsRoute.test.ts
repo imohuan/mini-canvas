@@ -6,13 +6,10 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { createServerFramework } from '../serverFramework/index.js'
 import { createNpmPluginsRoutes } from '../routes/npmPlugins.js'
 import type { AuditAppendInput } from '../audit.js'
-
-const run = promisify(execFile)
+import { runTar } from './helpers/tar'
 
 let dir: string
 let pluginsDir: string
@@ -89,7 +86,7 @@ async function makePkg(
   await fs.rm(stage, { recursive: true, force: true })
   await fs.cp(path.join(workDir, 'payload'), path.join(stage, 'package'), { recursive: true })
   const tgz = path.join(workDir, 'pkg.tgz')
-  await run('tar', ['-czf', tgz, '-C', stage, 'package'])
+  await runTar(['-czf', tgz, '-C', stage, 'package'])
   return tgz
 }
 
@@ -365,7 +362,7 @@ describe('NPM 插件路由（假 registry 全流程）', () => {
     await fs.rm(stage, { recursive: true, force: true })
     await fs.cp(payload, path.join(stage, 'package'), { recursive: true })
     const tgz2 = path.join(dir, 'old.tgz')
-    await run('tar', ['-czf', tgz2, '-C', stage, 'package'])
+    await runTar(['-czf', tgz2, '-C', stage, 'package'])
 
     const packument = { name: '@plume-canvas/plugin-demo', 'dist-tags': { latest: '1.2.0' }, versions: {} }
     registry = await startFakeRegistry(packument, { '/old.tgz': tgz2 })
@@ -410,7 +407,7 @@ describe('NPM 插件路由（假 registry 全流程）', () => {
     await fs.rm(stage, { recursive: true, force: true })
     await fs.cp(payload, path.join(stage, 'package'), { recursive: true })
     const tgz2 = path.join(dir, 'noserver.tgz')
-    await run('tar', ['-czf', tgz2, '-C', stage, 'package'])
+    await runTar(['-czf', tgz2, '-C', stage, 'package'])
 
     const packument = { name: '@plume-canvas/plugin-demo', 'dist-tags': { latest: '0.1.4' }, versions: {} }
     registry = await startFakeRegistry(packument, { '/demo.tgz': tgz2 })

@@ -84,6 +84,11 @@ export const ADMIN_WRITE_PREFIXES = [
   '/api/effect-library/',
   '/api/agent/canvases/',
   '/api/jobs',
+  // 发布 / 更新检查的写接口（宿主直挂，不在插件注册场里，必须列入前缀表）：
+  //   POST /api/publish（打 tgz 并推 registry，等于发布产物）、
+  //   POST /api/updates/read（改写通知状态）、POST /api/updates/refresh（强制联网重算）。
+  '/api/publish',
+  '/api/updates/',
 ] as const
 
 /** 只保护 POST 的路径前缀：PUT 是整画布保存，首版不在范围。 */

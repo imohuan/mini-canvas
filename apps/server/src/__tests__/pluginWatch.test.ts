@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { pluginsDirSignature, watchPluginDirs } from '../plugins/pluginWatch'
+import { pluginsDirSignature, watchPluginDirs, pluginWatchRoutes } from '../plugins/pluginWatch'
 
 /** 造一个插件目录：<root>/<pkg>/dist/<file>.js */
 async function makePlugin(root: string, pkg: string, file: string, content: string, mtimeMs?: number): Promise<void> {
@@ -120,6 +120,92 @@ describe('watchPluginDirs', () => {
     } finally {
       w.stop()
     }
+  })
+})
+
+describe('pluginWatchRoutes SSE', () => {
+  let root: string
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'plume-plugin-sse-'))
+  })
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('保活帧是真实换行（: ping\\n\\n），不是字面反斜杠', async () => {
+    const app = pluginWatchRoutes(root, 10_000, { pingIntervalMs: 15 })
+    const res = await app.fetch(new Request('http://x/api/plugin-events'))
+    expect(res.status).toBe(200)
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    const deadline = Date.now() + 1000
+    while (!text.includes(': ping\n\n') && Date.now() < deadline) {
+      const read = reader.read()
+      const timeout = new Promise<{ value?: undefined; done: true }>((r) => setTimeout(() => r({ done: true }), 300))
+      const { value, done } = await Promise.race([read, timeout])
+      if (done || !value) break
+      text += decoder.decode(value, { stream: true })
+    }
+    await reader.cancel().catch(() => {})
+    expect(text).toContain(': ping\n\n')
+    expect(text).not.toContain('\\n')
+  })
+
+  it('慢客户端队列有上限：一次变更潮只保留最新事件', async () => {
+    for (let i = 0; i < 5; i++) {
+      await makePlugin(root, `plugin-${i}`, `plugin-${i}.js`, 'v1', 1_000_000)
+    }
+    const app = pluginWatchRoutes(root, 30, { maxQueue: 2, pingIntervalMs: 60_000 })
+    const res = await app.fetch(new Request('http://x/api/plugin-events'))
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    const events: Array<{ id?: string }> = []
+    const reading = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buf += decoder.decode(value, { stream: true })
+          for (;;) {
+            const cut = buf.indexOf('\n\n')
+            if (cut < 0) break
+            const frame = buf.slice(0, cut)
+            buf = buf.slice(cut + 2)
+            for (const line of frame.split('\n')) {
+              if (!line.startsWith('data:')) continue
+              const payload = line.slice('data:'.length).trim()
+              if (payload) events.push(JSON.parse(payload) as { id?: string })
+            }
+          }
+        }
+      } catch {
+        /* 取消订阅 */
+      }
+    })()
+    // 等 watcher 取完基准
+    await new Promise((r) => setTimeout(r, 150))
+    for (let i = 0; i < 5; i++) {
+      await makePlugin(root, `plugin-${i}`, `plugin-${i}.js`, 'v2-longer-' + i, 5_000_000 + i * 1000)
+    }
+    await new Promise((r) => setTimeout(r, 300))
+    await reader.cancel().catch(() => {})
+    await reading
+    // 队列上限是「待发队列」的不变量，不是「整个会话最多收到几条」：
+    // 客户端一边读、轮询一边再报，收到的总数可以超过 maxQueue。
+    // 这里只断言慢客户端没有把最新变更弄丢；上限本身的严格断言见 BoundedSseQueue 单测。
+    expect(events.length).toBeGreaterThan(0)
+    expect(events.some((e) => e.id === 'plugin-4')).toBe(true)
+  })
+
+  it('BoundedSseQueue：超过上限只保留最新的 N 条', async () => {
+    const { BoundedSseQueue } = await import('../serverFramework/sseQueue.js')
+    const q = new BoundedSseQueue<number>(3)
+    for (let i = 1; i <= 10; i++) q.push(i)
+    expect(q.length).toBe(3)
+    expect([q.shift(), q.shift(), q.shift()]).toEqual([8, 9, 10])
+    expect(q.shift()).toBeUndefined()
   })
 })
 

@@ -34,6 +34,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
+import { BoundedSseQueue, SSE_MAX_QUEUE } from '../serverFramework/sseQueue.js'
 
 /** 与 events.ts 同口径的保活间隔（低于常见 30 秒空闲超时） */
 const PING_INTERVAL_MS = 25_000
@@ -212,8 +213,20 @@ export function watchPluginDirs(
  *
  * @param pluginsDir 插件目录（可取不到：此时 SSE 照常应答，只是永远不会报变更）
  * @param intervalMs 轮询间隔（测试可传小值；缺省 2 秒）
+ * @param opts       测试可调：pingIntervalMs / maxQueue
  */
-export function pluginWatchRoutes(pluginsDir: string | undefined, intervalMs = POLL_INTERVAL_MS): Hono {
+export interface PluginWatchRouteOptions {
+  /** 保活间隔（测试可传小值；缺省 25 秒） */
+  pingIntervalMs?: number
+  /** 单订阅者待发事件队列上限（缺省 SSE_MAX_QUEUE） */
+  maxQueue?: number
+}
+
+export function pluginWatchRoutes(
+  pluginsDir: string | undefined,
+  intervalMs = POLL_INTERVAL_MS,
+  opts: PluginWatchRouteOptions = {},
+): Hono {
   const app = new Hono()
   /** 订阅者集合（每条 SSE 一个 emit） */
   const subscribers = new Set<(e: PluginChangeEvent) => void>()
@@ -238,7 +251,7 @@ export function pluginWatchRoutes(pluginsDir: string | undefined, intervalMs = P
   app.get('/api/plugin-events', (c) =>
     streamSSE(c, async (stream) => {
       let closed = false
-      const queue: PluginChangeEvent[] = []
+      const queue = new BoundedSseQueue<PluginChangeEvent>(opts.maxQueue ?? SSE_MAX_QUEUE)
       let wake: (() => void) | null = null
 
       const emit = (e: PluginChangeEvent): void => {
@@ -257,8 +270,8 @@ export function pluginWatchRoutes(pluginsDir: string | undefined, intervalMs = P
       })
 
       const ping = setInterval(() => {
-        if (!closed) void stream.write(': ping\\n\\n')
-      }, PING_INTERVAL_MS)
+        if (!closed) void stream.write(': ping\n\n')
+      }, opts.pingIntervalMs ?? PING_INTERVAL_MS)
 
       try {
         while (!closed) {

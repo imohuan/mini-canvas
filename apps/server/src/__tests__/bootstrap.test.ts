@@ -9,11 +9,8 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { runBootstrap } from '../updater/bootstrap.js'
-
-const run = promisify(execFile)
+import { runTar } from './helpers/tar'
 
 let dir: string
 beforeEach(async () => {
@@ -62,7 +59,7 @@ async function makePkg(workDir: string, name: string): Promise<string> {
   await fs.rm(stage, { recursive: true, force: true })
   await fs.cp(path.join(workDir, "payload"), path.join(stage, "package"), { recursive: true })
   const tgz = path.join(workDir, "pkg.tgz")
-  await run("tar", ["-czf", tgz, "-C", stage, "package"])
+  await runTar(['-czf', tgz, '-C', stage, 'package'])
   return tgz
 }
 
@@ -75,7 +72,7 @@ async function makeUiPkg(workDir: string, version: string): Promise<string> {
   await fs.rm(stage, { recursive: true, force: true })
   await fs.cp(path.join(workDir, "payload"), path.join(stage, "package"), { recursive: true })
   const tgz = path.join(workDir, "ui.tgz")
-  await run("tar", ["-czf", tgz, "-C", stage, "package"])
+  await runTar(['-czf', tgz, '-C', stage, 'package'])
   return tgz
 }
 
@@ -158,7 +155,7 @@ describe('runBootstrap', () => {
     const stage = path.join(sub, 'stage')
     await fs.cp(path.join(sub, 'payload'), path.join(stage, 'package'), { recursive: true })
     const tgz = path.join(sub, 'legacy.tgz')
-    await run('tar', ['-czf', tgz, '-C', stage, 'package'])
+    await runTar(['-czf', tgz, '-C', stage, 'package'])
     const pk = {
       name: '@plume-canvas/plugin-legacy',
       'dist-tags': { latest: '0.1.0' },

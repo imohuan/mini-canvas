@@ -11,6 +11,7 @@
  */
 
 import path from 'node:path'
+import { runTar } from './tar.js'
 
 /** registry 基址（默认 npmjs；测试注入本地假 registry） */
 export interface NpmClientOptions {
@@ -157,13 +158,10 @@ export class NpmNotFoundError extends Error {
  * npm tarball 的顶层目录是 package/ —— strip 后把内容摊平到 destDir。
  */
 export async function extractTarball(tgzFile: string, destDir: string): Promise<string> {
-  const { execFile } = await import('node:child_process')
-  const { promisify } = await import('node:util')
   const { mkdir } = await import('node:fs/promises')
-  const run = promisify(execFile)
   await mkdir(destDir, { recursive: true })
   // 先列目录再解包：拒绝绝对路径与 ../ 穿越（恶意 tarball 覆盖任意文件的经典路径）
-  const listing = await run('tar', ['-tzf', tgzFile])
+  const listing = await runTar(['-tzf', tgzFile])
   for (const entry of listing.stdout.split(/\r?\n/)) {
     const name = entry.trim()
     if (!name) continue
@@ -173,6 +171,6 @@ export async function extractTarball(tgzFile: string, destDir: string): Promise<
     }
   }
   // GNU tar 与 bsdtar（Windows 自带）都支持 -xzf 与 --strip-components
-  await run('tar', ['-xzf', tgzFile, '-C', destDir, '--strip-components=1'])
+  await runTar(['-xzf', tgzFile, '-C', destDir, '--strip-components=1'])
   return path.join(destDir, 'package.json')
 }

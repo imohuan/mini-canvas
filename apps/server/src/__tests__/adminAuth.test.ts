@@ -158,6 +158,14 @@ describe('isAdminPath', () => {
     expect(isAdminPath('PUT', '/api/kv/x')).toBe(false)
   })
 
+  it('★ 发布与更新检查写接口必须受管理令牌保护', () => {
+    expect(isAdminPath('POST', '/api/publish')).toBe(true)
+    expect(isAdminPath('POST', '/api/updates/read')).toBe(true)
+    expect(isAdminPath('POST', '/api/updates/refresh')).toBe(true)
+    // 读接口 /api/updates 仍然公开
+    expect(isAdminPath('GET', '/api/updates')).toBe(false)
+  })
+
   /**
    * ★ 每个前缀都要有一个**真实存在的路由形态**能命中。
    *
@@ -185,6 +193,8 @@ describe('isAdminPath', () => {
       '/api/agent/canvases/': '/api/agent/canvases/x/sessions',
       '/api/jobs': '/api/jobs',
       '/api/providers/': '/api/providers/web2api-image.js/config',
+      '/api/publish': '/api/publish',
+      '/api/updates/': '/api/updates/refresh',
     }
     for (const prefix of ADMIN_WRITE_PREFIXES) {
       const sample = samples[prefix]

@@ -21,11 +21,12 @@
  * （防止有人在装配未完成时 fetch，把路由表冻在半成品状态）。
  */
 import { Hono } from 'hono'
-import { Context, setDefaultCapabilityLayerFactory } from '@plume-canvas/kernel'
+import { Context } from '@plume-canvas/kernel'
 import { createServerCapabilityLayer } from './capabilityLayer.js'
 // 声明合并：让 `ctx.routes` 在类型上存在（纯类型，运行时无副作用）
 import './capabilityTypes.js'
 import { flushRoutes } from './routes.js'
+import { resetHotLoadState } from './hotLoad.js'
 
 export interface ServerFramework {
   /** 内核上下文（后台插件的 apply 收到它） */
@@ -71,8 +72,18 @@ export interface ServerFrameworkOptions {
 export function createServerFramework(opts: ServerFrameworkOptions = {}): ServerFramework {
   const raw = new Hono()
   let started = false
-  /** runtime 转发壳（见 setDefaultCapabilityLayerFactory 处的说明） */
-  const runtimeRef: { install?: (m: unknown) => void; uninstall?: (n: string) => boolean } = {}
+  /** runtime 转发壳：同时也是 hotLoad 按宿主隔离状态的身份键（见 hotLoad.ts） */
+  const runtimeRef: {
+    install: (m: unknown) => void
+    uninstall: (n: string) => boolean
+    pluginModule: (n: string) => unknown
+  } = {
+    install: () => {
+      throw new Error('[serverFramework] runtime 尚未就绪')
+    },
+    uninstall: () => false,
+    pluginModule: () => undefined,
+  }
 
   // `app` 用 Proxy 包住**请求入口**（fetch / request / fire 三个都会触发路由匹配）。
   //
@@ -115,29 +126,27 @@ export function createServerFramework(opts: ServerFrameworkOptions = {}): Server
     },
   }) as Hono
 
-  // 能力层经「全局默认工厂」装进 Context（与前端同一机制）。
+  // 能力层**显式**传给本实例的 Context（不写进程级全局默认工厂）。
   //
-  // ⚠️ 这个 setter 是**进程级全局**，但 `new Context()` 在**构造那一刻**就取快照并
-  // 立刻产出 layer，所以「先建 host A、再建 host B」不会让 A 拿到 B 的 app ——
-  // 有测试锁住这个隔离性（serverFrameworkIsolation.test.ts）。
-  setDefaultCapabilityLayerFactory(() =>
-    createServerCapabilityLayer({
-      app: raw,
-      root: opts.root ?? process.cwd(),
-      // runtime 晚绑定：layer 在 new Context() 那刻就建好，而 ctx 在下一行才有，
-      // 故先给一个转发壳，等 ctx 就绪再填真身（见下）。
-      runtime: {
-        install: (m) => runtimeRef.install?.(m),
-        uninstall: (n) => runtimeRef.uninstall?.(n) ?? false,
-      },
-    }),
-  )
-  const ctx = new Context()
+  // 早先经 setDefaultCapabilityLayerFactory 装全局默认：每个 serverFramework 都会把它改写成
+  // 自己的 app，最后创建的/stoped 的 host 会把全局状态留给下一个裸 new Context()，
+  // 且多实例共存/先后销毁时互相影响。Context 构造支持直接传 capabilityLayer，隔离更干净。
+  const capabilityLayer = createServerCapabilityLayer({
+    app: raw,
+    root: opts.root ?? process.cwd(),
+    // runtime 晚绑定：layer 在 new Context() 那刻就建好，而 ctx 在下一行才有，
+    // 故先给同一个可填写的对象，等 ctx 就绪再填真身（也是 hotLoad 状态的身份键）。
+    runtime: runtimeRef,
+  })
+  const ctx = new Context({ capabilityLayer })
   // 填 runtime 真身：把根 Context 的运行期装卸能力接到上面那个转发壳上
   runtimeRef.install = (m) => {
     ctx.installPlugin(m as never)
   }
   runtimeRef.uninstall = (n) => ctx.uninstallPlugin(n)
+  runtimeRef.pluginModule = (n) => ctx.pluginModule(n)
+  // 宿主停止时清掉本实例的热装记录（含 sink 里的热装插件名），下一次启动/别的实例不串
+  ctx.effect(() => () => resetHotLoadState(ctx))
 
   let afterRoutesCb: (() => void) | undefined
 

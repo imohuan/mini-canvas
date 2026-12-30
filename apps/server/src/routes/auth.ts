@@ -11,11 +11,13 @@
  * 安全问题必须说清楚：`setup` 只在**没有设置过令牌**时可用，并且只接受本机回环请求。
  * 否则远程任何人都能抢先把这台机器的令牌设成自己的。
  */
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
+import { getConnInfo } from '@hono/node-server/conninfo'
 import type { AuthAccount } from '../authAccount.js'
 import type { AuthSession } from '../authSession.js'
 import { AUTH_COOKIE_NAME, readCookie } from '../authSession.js'
 import { isLoopbackRequest } from '../static.js'
+import { LoginRateLimiter, type LoginLimitOptions } from './loginLimiter.js'
 
 export interface AuthRoutesOptions {
   account: AuthAccount
@@ -25,7 +27,14 @@ export interface AuthRoutesOptions {
   /** 本机回环时自动签发会话（用户口径 2026-11-12：本机打开不用输令牌） */
   autoLoginLocal?: boolean
   /** 登录失败限速：同一 IP 连续错 N 次后暂停。缺省 5 次 / 60 秒 */
-  loginLimit?: { max: number; windowMs: number }
+  loginLimit?: LoginLimitOptions
+  /**
+   * 是否信任客户端提供的 `x-forwarded-for`（缺省 false）。
+   *
+   * 只有部署在**自己控制的反向代理**后面时才该打开；默认直接用 TCP 对端地址（getConnInfo），
+   * 否则攻击者每次换一个伪造的 XFF 就能绕过登录限速。
+   */
+  trustProxy?: boolean
   /** 判断“是不是本机直连”。缺省用 TCP 对端 + Host + 无转发头的三重判定（见 static.ts） */
   isLocal?: (c: unknown) => boolean
 }
@@ -45,31 +54,25 @@ export function authRoutes(opts: AuthRoutesOptions): Hono {
     await next()
   })
   const limit = opts.loginLimit ?? { max: 5, windowMs: 60_000 }
-  /** ip → { count, until } */
-  const failures = new Map<string, { count: number; until: number }>()
+  const limiter = new LoginRateLimiter(limit)
 
-  function clientKey(c: { req: { header(name: string): string | undefined } }): string {
-    // 本机直连时用固定串即可；远程按 Host 区分（部署在反代后时由部署者自己配 trusted-host）
-    return (c.req.header('x-forwarded-for') ?? c.req.header('host') ?? 'local').split(',')[0]!.trim()
-  }
-
-  function tooMany(key: string): number | undefined {
-    const hit = failures.get(key)
-    if (!hit) return undefined
-    if (hit.count < limit.max) return undefined
-    const left = hit.until - Date.now()
-    return left > 0 ? left : undefined
-  }
-
-  function noteFailure(key: string): void {
-    const now = Date.now()
-    const hit = failures.get(key)
-    if (!hit || hit.until < now) {
-      failures.set(key, { count: 1, until: now + limit.windowMs })
-      return
+  function clientKey(c: Context): string {
+    // 只有显式配置信任代理时才看 X-Forwarded-For（它完全由客户端控制，可伪造）
+    if (opts.trustProxy) {
+      const forwarded = c.req.header('x-forwarded-for')
+      const first = forwarded?.split(',')[0]?.trim()
+      if (first) return first
     }
-    hit.count += 1
-    if (hit.count >= limit.max) hit.until = now + limit.windowMs
+    // 默认用 TCP 连接对端地址（Node 适配器提供）；拿不到（如测试里的裸 Request）回退 Host，
+    // 至少不会让每次请求落到不同的 key 上。
+    let remote: string | undefined
+    try {
+      remote = getConnInfo(c as never).remote.address
+    } catch {
+      remote = undefined
+    }
+    if (remote) return remote.toLowerCase().replace(/^::ffff:/, '')
+    return (c.req.header('host') ?? 'local').toLowerCase()
   }
 
   async function sessionValue(c: { req: { header(name: string): string | undefined } }): Promise<{
@@ -122,7 +125,7 @@ export function authRoutes(opts: AuthRoutesOptions): Hono {
 
   app.post('/api/auth/login', async (c) => {
     const key = clientKey(c)
-    const blockedMs = tooMany(key)
+    const blockedMs = limiter.blockedMs(key)
     if (blockedMs) {
       return c.json({ ok: false, error: '尝试次数太多，请稍后再试' }, 429, {
         'retry-after': String(Math.ceil(blockedMs / 1000)),
@@ -136,10 +139,10 @@ export function authRoutes(opts: AuthRoutesOptions): Hono {
     }
     const token = typeof body.token === 'string' ? body.token : ''
     if (!(await opts.account.verify(token))) {
-      noteFailure(key)
+      limiter.noteFailure(key)
       return c.json({ ok: false, error: '密码不对' }, 401)
     }
-    failures.delete(key)
+    limiter.clear(key)
     const fresh = await opts.session.issue()
     c.header('set-cookie', fresh.cookie)
     return c.json({ ok: true })

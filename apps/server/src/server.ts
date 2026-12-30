@@ -1281,7 +1281,7 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
   // 为什么不能只注入启动快照：热装的插件不在快照里，插件自省/诊断都看不到它
   // （实测：从 NPM 装完 hello.plugins 为空）。hotLoad 会往这个数组里增删。
   host.ctx.inject('serverPluginsLoaded', registeredServerPlugins)
-  bindHotLoadedTracking(registeredServerPlugins)
+  bindHotLoadedTracking(host.ctx, registeredServerPlugins)
 
   // ③.7 **cloud-server 自己也用插件那套能力**往 Agent 提示词里加内容（用户口径 2026-10-14：
   //      「我希望你的插件系统在配置 Agent 的功能时…在系统提示词中新增一些内容」）。

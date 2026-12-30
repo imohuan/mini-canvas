@@ -20,6 +20,7 @@ import { createNpmPluginsRoutes } from '../routes/npmPlugins.js'
 import { buildPluginCatalog } from '../plugins/catalog.js'
 import { createServerFramework } from '../serverFramework/index.js'
 import { loadServerPluginsFromPluginDirs } from '../serverFramework/pluginLoader.js'
+import { runTar } from './helpers/tar'
 
 const run = promisify(execFile)
 
@@ -80,7 +81,7 @@ async function npmPackReal(pkgDir: string): Promise<string> {
 /** npm tgz 的顶层是 package/，其内是 package.json + dist/ */
 async function readPackedPackageJson(tgz: string): Promise<Record<string, unknown>> {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'peek-'))
-  await run('tar', ['-xzf', tgz, '-C', tmp, '--strip-components=1', 'package/package.json'])
+  await runTar(['-xzf', tgz, '-C', tmp, '--strip-components=1', 'package/package.json'])
   return JSON.parse(await fs.readFile(path.join(tmp, 'package.json'), 'utf8'))
 }
 

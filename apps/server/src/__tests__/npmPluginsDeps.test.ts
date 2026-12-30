@@ -9,12 +9,9 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { createServerFramework } from '../serverFramework/index.js'
 import { createNpmPluginsRoutes } from '../routes/npmPlugins.js'
-
-const run = promisify(execFile)
+import { runTar } from './helpers/tar'
 
 let dir: string
 let pluginsDir: string
@@ -69,7 +66,7 @@ async function makePkg(
   await fs.rm(stage, { recursive: true, force: true })
   await fs.cp(path.join(workDir, "payload"), path.join(stage, "package"), { recursive: true })
   const tgz = path.join(workDir, "pkg.tgz")
-  await run("tar", ["-czf", tgz, "-C", stage, "package"])
+  await runTar(['-czf', tgz, '-C', stage, 'package'])
   return tgz
 }
 

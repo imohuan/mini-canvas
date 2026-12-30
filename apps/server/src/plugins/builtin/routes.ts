@@ -123,12 +123,38 @@ export const authPlugin: PluginModule = {
       session,
       enabled: ctx.tryGet<boolean>('authEnabled') !== false,
       autoLoginLocal: ctx.tryGet<boolean>('autoLoginLocal') !== false,
+      // 部署在自建反向代理后才打开：显式配置才信任 x-forwarded-for（缺省直接认连接对端地址）
+      trustProxy: process.env.PLUME_TRUST_PROXY === '1' || process.env.PLUME_TRUST_PROXY === 'true',
     })
     // 逐条显式标 public：登录接口自己不能被登录挡住
     for (const r of app.routes) {
       const handler = r.handler as never
-      if (r.method === 'GET') ctx.routes.get(r.path, handler, 'public')
-      else ctx.routes.post(r.path, handler, 'public')
+      switch (r.method) {
+        case 'GET':
+          ctx.routes.get(r.path, handler, 'public')
+          break
+        case 'POST':
+          ctx.routes.post(r.path, handler, 'public')
+          break
+        case 'PUT':
+          ctx.routes.put(r.path, handler, 'public')
+          break
+        case 'PATCH':
+          ctx.routes.patch(r.path, handler, 'public')
+          break
+        case 'DELETE':
+          ctx.routes.delete(r.path, handler, 'public')
+          break
+        case 'ALL':
+          // Hono 的 app.use 在 app.routes 里同样是 ALL；带通配路径的按中间件（use）注册，
+          // 否则全局 cache-control 头中间件会变成一条“只收 POST”的普通路由（GET 漏掉 no-store）。
+          if (r.path.endsWith('*')) ctx.routes.use(r.path, handler)
+          else ctx.routes.all(r.path, handler, 'public')
+          break
+        default:
+          ctx.routes.all(r.path, handler, 'public')
+          break
+      }
     }
   },
 }

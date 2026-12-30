@@ -9,23 +9,75 @@
  *
  * 插件从 ctx 拿到的是**作用域 ctx**（deriveScope 产物），上面没有 installPlugin/uninstallPlugin
  * ——那是根 Context 的方法。host 把它们经能力段的 ctx.runtime 暴露出来（见 capabilityLayer.ts）。
+ *
+ * ## 状态按宿主隔离
+ *
+ * 记录表（id → 插件名、sink 绑定）放在按 runtime 对象索引的 WeakMap 里：
+ * 每个 serverFramework/server 实例有自己的 runtime，不跨实例串状态；
+ * 宿主 stop/shutdown 时由框架调用 resetHotLoadState 清空。
  */
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { PluginScope } from '@plume-canvas/kernel'
-import { isValidServerPlugin } from './pluginLoader.js'
+import { importPluginModule, isValidServerPlugin } from './pluginLoader.js'
 
-/** id（文件名）→ 内核真实插件名。装的时候记下，卸的时候按它摘（两者可能不同名）。 */
-const installedNames = new Map<string, string>()
+interface HotRuntime {
+  install: (m: unknown) => void
+  uninstall: (n: string) => boolean
+  pluginModule?: (n: string) => unknown
+}
 
-/**
- * 运行期热装进来的 id → 插件名（loaded 现算用）。
- *
- * 为什么留 id：卸载时按 id 精确摘掉自己的那条，避免"卸了还在列表里"的幽灵项（用户实测）。
- */
-const hotLoaded = new Map<string, string>()
-/** 取"运行期热装且仍活着"的插件名（server-plugins 路由的 loaded 用） */
-export function hotLoadedNames(): string[] { return [...hotLoaded.values()] }
+interface HotState {
+  /** id（文件名）→ 内核真实插件名。装的时候记下，卸的时候按它摘（两者可能不同名）。 */
+  installedNames: Map<string, string>
+  /**
+   * 运行期热装进来的 id → 插件名（loaded 现算用）。
+   * 为什么留 id：卸载时按 id 精确摘掉自己的那条，避免"卸了还在列表里"的幽灵项（用户实测）。
+   */
+  hotLoaded: Map<string, string>
+  /** sink → 它绑定时的启动名单（这些永不摘除） */
+  sinks: Map<string[], Set<string>>
+}
+
+/** 每个宿主（以 runtime 对象为身份）一份热装状态；WeakMap 让宿主销毁后可回收 */
+const hotStates = new WeakMap<object, HotState>()
+
+function stateOfRuntime(runtime: object): HotState {
+  let state = hotStates.get(runtime)
+  if (!state) {
+    state = {
+      installedNames: new Map<string, string>(),
+      hotLoaded: new Map<string, string>(),
+      sinks: new Map<string[], Set<string>>(),
+    }
+    hotStates.set(runtime, state)
+  }
+  return state
+}
+
+/** 把 sink 对齐到当前 hotLoaded 集合：热装的补进去；已卸的摘掉（但不动启动登记的那批） */
+function syncSink(state: HotState, sink: string[]): void {
+  const bootNames = state.sinks.get(sink) ?? new Set<string>()
+  const live = new Set(state.hotLoaded.values())
+  for (let i = sink.length - 1; i >= 0; i--) {
+    const n = sink[i]!
+    if (!live.has(n) && !bootNames.has(n)) sink.splice(i, 1)
+  }
+  for (const n of live) if (!sink.includes(n)) sink.push(n)
+}
+
+function syncAllSinks(state: HotState): void {
+  for (const s of state.sinks.keys()) syncSink(state, s)
+}
+
+/** 取"运行期热装且仍活着"的插件名（限定在某个宿主 ctx 上） */
+export function hotLoadedNames(ctx: PluginScope): string[] {
+  const runtime = runtimeOf(ctx)
+  if (!runtime) return []
+  const state = hotStates.get(runtime)
+  if (!state) return []
+  return [...state.hotLoaded.values()]
+}
 
 /**
  * 把一个共享数组接到热装/热卸上：装载时把插件名推进去，卸载时摘掉。
@@ -34,26 +86,30 @@ export function hotLoadedNames(): string[] { return [...hotLoaded.values()] }
  * 插件自省（插件用 ctx.tryGet('serverPluginsLoaded') 读的那份）与诊断都看不到它（实测）。这里让那份快照
  * **活着**：热装推入、热卸移除，读它的人拿到的始终是最新集合。
  */
-export function bindHotLoadedTracking(sink: string[]): void {
-  // 绑定那一刻 sink 里的 = 启动登记的那批 —— **永不摘除**（它们不是热装的）。
-  hotLoadedSinks.set(sink, new Set(sink))
-  syncSink(sink)
+export function bindHotLoadedTracking(ctx: PluginScope, sink: string[]): void {
+  const runtime = runtimeOf(ctx)
+  if (!runtime) return
+  const state = stateOfRuntime(runtime)
+  state.sinks.set(sink, new Set(sink))
+  syncSink(state, sink)
 }
 
-/** sink → 它绑定时的启动名单（这些永不摘除） */
-const hotLoadedSinks = new Map<string[], Set<string>>()
-/** 把 sink 对齐到当前 hotLoaded 集合：热装的补进去；已卸的摘掉（但不动启动登记的那批） */
-function syncSink(sink: string[]): void {
-  const bootNames = hotLoadedSinks.get(sink) ?? new Set<string>()
-  const live = new Set(hotLoaded.values())
-  for (let i = sink.length - 1; i >= 0; i--) {
-    const n = sink[i]!
-    if (!live.has(n) && !bootNames.has(n)) sink.splice(i, 1)
-  }
-  for (const n of live) if (!sink.includes(n)) sink.push(n)
+/**
+ * 清空某个宿主的热装记录（stop/shutdown 时调用）。
+ *
+ * 不清会让同一个进程里先后启动的多个服务实例共享旧记录，也会让 sink 一直留着已卸插件名。
+ */
+export function resetHotLoadState(ctx: PluginScope): void {
+  const runtime = runtimeOf(ctx)
+  if (!runtime) return
+  const state = hotStates.get(runtime)
+  if (!state) return
+  state.hotLoaded.clear()
+  state.installedNames.clear()
+  for (const sink of state.sinks.keys()) syncSink(state, sink)
+  state.sinks.clear()
+  hotStates.delete(runtime)
 }
-function syncAllSinks(): void { for (const s of hotLoadedSinks.keys()) syncSink(s) }
-
 
 export interface HotLoadResult {
   ok: boolean
@@ -63,8 +119,12 @@ export interface HotLoadResult {
 }
 
 /** 从作用域 ctx 取 runtime 能力（可能不存在：老 host / 未开该能力段） */
-function runtimeOf(ctx: PluginScope): { install: (m: unknown) => void; uninstall: (n: string) => boolean } | undefined {
-  return (ctx as unknown as { runtime?: { install: (m: unknown) => void; uninstall: (n: string) => boolean } }).runtime
+function runtimeOf(ctx: PluginScope): HotRuntime | undefined {
+  const runtime = (ctx as unknown as { runtime?: Partial<HotRuntime> }).runtime
+  if (!runtime || typeof runtime.install !== 'function' || typeof runtime.uninstall !== 'function') {
+    return undefined
+  }
+  return runtime as HotRuntime
 }
 
 /**
@@ -150,21 +210,77 @@ export async function hotInstallServerPluginFromPath(
   }
 }
 
-/** 读文件 → import → 校验 → 装进内核；装成功后记下 id → 真名（卸载要用） */
+/**
+ * 读文件 → import → 校验 → 装进内核；装成功后记下 id → 真名（卸载要用）。
+ *
+ * 如果内核里已有**同名**运行中插件（更新场景），先卸旧再装新；新插件导入/校验/activate 失败时
+ * 把旧插件原样装回去（回滚）。从文件读取到 import 校验完成之前不动旧插件，语法错/非法插件不会打断线上服务。
+ */
 async function installServerPluginFile(
-  runtime: { install: (m: unknown) => void; uninstall: (n: string) => boolean },
+  runtime: HotRuntime,
   id: string,
   file: string,
 ): Promise<HotLoadResult> {
   const text = await fs.readFile(file, 'utf8')
-  const mod = (await import(/* @vite-ignore */ 'data:text/javascript,' + encodeURIComponent(text))) as Record<string, unknown>
+  const mod = (await importPluginModule(file, text)) as Record<string, unknown>
   const candidate = (mod.default ?? mod) as unknown
   if (!isValidServerPlugin(candidate)) return { ok: false, error: "不是合法后台插件（需导出 name 与 apply）" }
-  runtime.install(candidate)
-  installedNames.set(id, candidate.name)
-  hotLoaded.set(id, candidate.name)
-  syncAllSinks()
-  return { ok: true, name: candidate.name }
+
+  const state = stateOfRuntime(runtime)
+  const name = candidate.name
+  const oldTargets = new Set<string>()
+  if (runtime.pluginModule?.(name)) oldTargets.add(name)
+  for (const mapped of [state.hotLoaded.get(id), state.installedNames.get(id)]) {
+    if (mapped && mapped !== name && runtime.pluginModule?.(mapped)) oldTargets.add(mapped)
+  }
+
+  const backups = new Map<string, unknown>()
+  const removed: string[] = []
+  try {
+    for (const oldName of oldTargets) {
+      const backup = runtime.pluginModule?.(oldName)
+      if (!backup) continue
+      // 核心插件不能动态卸载：明确失败，旧插件保持原状
+      const ok = runtime.uninstall(oldName)
+      if (!ok) throw new Error('同名运行中插件无法卸载（可能是核心插件）：' + oldName)
+      backups.set(oldName, backup)
+      removed.push(oldName)
+    }
+    runtime.install(candidate)
+    state.installedNames.set(id, name)
+    state.hotLoaded.set(id, name)
+    syncAllSinks(state)
+    return { ok: true, name }
+  } catch (err) {
+    const original = err instanceof Error ? err.message : String(err)
+    // 新插件 activate 抛错会在内核留下 FAILED fiber；先清掉同名残留再回滚旧模块
+    if (removed.includes(name)) {
+      try {
+        runtime.uninstall(name)
+      } catch {
+        /* 清理失败不掩盖原始错误 */
+      }
+    }
+    const restoreErrors: string[] = []
+    for (const oldName of [...removed].reverse()) {
+      try {
+        runtime.install(backups.get(oldName))
+      } catch (restoreErr) {
+        restoreErrors.push(oldName + '：' + (restoreErr instanceof Error ? restoreErr.message : String(restoreErr)))
+      }
+    }
+    if (restoreErrors.length > 0) {
+      // 旧插件没恢复回来：清掉该 id 的记录，避免列表里留幽灵项
+      state.installedNames.delete(id)
+      state.hotLoaded.delete(id)
+      syncAllSinks(state)
+      return { ok: false, error: '热替换失败：' + original + '；回滚旧插件也失败：' + restoreErrors.join('；') }
+    }
+    return {
+      ok: false,
+      error: removed.length > 0 ? '热替换失败（已恢复旧插件）：' + original : original,
+    }
+  }
 }
 
 /**
@@ -176,6 +292,7 @@ async function installServerPluginFile(
 export function hotUninstallServerPlugin(ctx: PluginScope, id: string, knownName?: string): HotLoadResult {
   const runtime = runtimeOf(ctx)
   if (!runtime) return { ok: false, error: "宿主未提供运行期装卸能力（ctx.runtime）" }
+  const state = stateOfRuntime(runtime)
   // 候选名按"最可能→最不像"排列，逐个试（摘到就停）。
   //
   // 为什么需要从包名推导（而不只靠装时记下的真名）：**启动装载**的插件不走热装，
@@ -184,8 +301,8 @@ export function hotUninstallServerPlugin(ctx: PluginScope, id: string, knownName
   // 顺序很关键：先真名（准），再逐步剥离包前缀（-plugin- / 前缀-），最后才用 id 本身。
   const candidates = [
     knownName,
-    hotLoaded.get(id), // 热装时记下的真名（最准）
-    installedNames.get(id),
+    state.hotLoaded.get(id), // 热装时记下的真名（最准）
+    state.installedNames.get(id),
     // 从包名推真名：三种落盘形态都要认
     //   @plume-canvas/plugin-showcase → showcase（scope 包，/ 换成 __ 后是 plume-canvas__plugin-showcase）
     //   plume-canvas-plugin-showcase  → showcase（普通包）
@@ -199,16 +316,16 @@ export function hotUninstallServerPlugin(ctx: PluginScope, id: string, knownName
   try {
     for (const name of candidates) {
       if (runtime.uninstall(name)) {
-        installedNames.delete(id)
-        hotLoaded.delete(id)
-        syncAllSinks()
+        state.installedNames.delete(id)
+        state.hotLoaded.delete(id)
+        syncAllSinks(state)
         return { ok: true }
       }
     }
     // 内核里确实没有：仍要清掉加载记录，否则列表留幽灵项
-    installedNames.delete(id)
-    hotLoaded.delete(id)
-    syncAllSinks()
+    state.installedNames.delete(id)
+    state.hotLoaded.delete(id)
+    syncAllSinks(state)
     return { ok: false, error: "内核里没有该插件（可能从未装载）：" + id }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

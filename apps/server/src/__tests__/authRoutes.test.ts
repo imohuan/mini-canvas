@@ -14,6 +14,7 @@ import { createCloudServer } from '../server.js'
 import { createAuthAccount } from '../authAccount.js'
 import { createAuthSession } from '../authSession.js'
 import { authRoutes } from '../routes/auth.js'
+import { LoginRateLimiter } from '../routes/loginLimiter.js'
 
 let dir: string
 
@@ -24,7 +25,12 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })
 })
 
-async function routes(opts: { local?: boolean; auto?: boolean } = {}) {
+async function routes(opts: {
+  local?: boolean
+  auto?: boolean
+  trustProxy?: boolean
+  loginLimit?: { max: number; windowMs: number; maxKeys?: number }
+} = {}) {
   const account = await createAuthAccount({ dataDir: dir })
   const session = await createAuthSession(() => account.secret())
   const app = authRoutes({
@@ -33,12 +39,14 @@ async function routes(opts: { local?: boolean; auto?: boolean } = {}) {
     enabled: true,
     autoLoginLocal: opts.auto !== false,
     isLocal: () => opts.local === true,
+    ...(opts.trustProxy ? { trustProxy: true } : {}),
+    ...(opts.loginLimit ? { loginLimit: opts.loginLimit } : {}),
   })
-  const post = async (p: string, body: unknown): Promise<Response> =>
+  const post = async (p: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> =>
     await app.fetch(
       new Request('http://x' + p, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...headers },
         body: JSON.stringify(body),
       }),
     )
@@ -81,6 +89,37 @@ describe('authRoutes', () => {
     expect((await post('/api/auth/login', { token: 'abcde' })).status).toBe(429)
   })
 
+  it('★ 默认不信任 x-forwarded-for：每次换伪造 IP 也绕不过限速', async () => {
+    const { post } = await routes({ local: true })
+    await post('/api/auth/setup', { token: 'abcde' })
+    for (let i = 0; i < 5; i++) {
+      expect(
+        (await post('/api/auth/login', { token: 'wrong' }, { 'x-forwarded-for': `203.0.113.${i + 1}` })).status,
+      ).toBe(401)
+    }
+    // 再换一个伪造 IP 并带正确密码：仍然被拦（同一个连接来源）
+    expect(
+      (await post('/api/auth/login', { token: 'abcde' }, { 'x-forwarded-for': '198.51.100.9' })).status,
+    ).toBe(429)
+  })
+
+  it('显式 trustProxy 时才按 x-forwarded-for 分桶', async () => {
+    const { post } = await routes({ local: true, trustProxy: true })
+    await post('/api/auth/setup', { token: 'abcde' })
+    for (let i = 0; i < 5; i++) {
+      expect(
+        (await post('/api/auth/login', { token: 'wrong' }, { 'x-forwarded-for': '203.0.113.1, 10.0.0.1' })).status,
+      ).toBe(401)
+    }
+    expect(
+      (await post('/api/auth/login', { token: 'abcde' }, { 'x-forwarded-for': '203.0.113.1' })).status,
+    ).toBe(429)
+    // 另一个代理来源不受影响
+    expect(
+      (await post('/api/auth/login', { token: 'abcde' }, { 'x-forwarded-for': '203.0.113.2' })).status,
+    ).toBe(200)
+  })
+
   it('本机回环自动签发会话（已设置令牌时）', async () => {
     const { app, post } = await routes({ local: true })
     await post('/api/auth/setup', { token: 'abcde' })
@@ -97,6 +136,31 @@ describe('authRoutes', () => {
     const out = await post('/api/auth/logout', {})
     expect(out.status).toBe(200)
     expect(out.headers.get('set-cookie') ?? '').toContain('Max-Age=0')
+  })
+})
+
+describe('LoginRateLimiter 有界与过期清理', () => {
+  it('过期条目会被清理（不长期占内存）', () => {
+    const limiter = new LoginRateLimiter({ max: 2, windowMs: 1000, maxKeys: 10 })
+    limiter.noteFailure('a', 1000)
+    limiter.noteFailure('a', 1000)
+    expect(limiter.blockedMs('a', 1500)).toBeGreaterThan(0)
+    // 窗口过期后再次失败：旧条目被清掉，只留下新的 b
+    limiter.noteFailure('b', 5000)
+    expect(limiter.size).toBe(1)
+    expect(limiter.blockedMs('a', 5000)).toBeUndefined()
+  })
+
+  it('key 数量到上限后淘汰最旧条目（有界）', () => {
+    const limiter = new LoginRateLimiter({ max: 2, windowMs: 60_000, maxKeys: 2 })
+    limiter.noteFailure('a', 1000)
+    limiter.noteFailure('a', 1000)
+    expect(limiter.blockedMs('a', 1000)).toBeGreaterThan(0)
+    limiter.noteFailure('b', 1001)
+    limiter.noteFailure('c', 1002)
+    expect(limiter.size).toBeLessThanOrEqual(2)
+    // 最旧的 a 被淘汰（不再处于封禁态）
+    expect(limiter.blockedMs('a', 1002)).toBeUndefined()
   })
 })
 
@@ -180,5 +244,12 @@ describe('登录后能过真实服务的受保护写接口', () => {
     const server = await boot()
     const res = await server.app.fetch(new Request('http://x/api/agent/models'))
     expect(res.status).not.toBe(403)
+  }, 20_000)
+
+  it('★ GET /api/auth/status 也带 no-store（ALL 中间件按 use 注册，而不是被当成 POST 路由）', async () => {
+    const server = await boot()
+    const res = await server.app.fetch(new Request('http://x/api/auth/status'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control') ?? '').toContain('no-store')
   }, 20_000)
 })

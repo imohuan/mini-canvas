@@ -318,6 +318,48 @@ describe('写操作的审计成对：attempt → ok / rejected（M3）', () => {
   })
 })
 
+describe('发布 / 更新检查写接口受管理令牌保护（宿主直挂路由不绕过鉴权）', () => {
+  it('★ POST /api/publish 无令牌 403；带令牌才进入白名单校验', async () => {
+    const { port } = await boot()
+    const denied = await fetch('http://127.0.0.1:' + port + '/api/publish', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dir: 'plugin-clipboard', dryRun: true }),
+    })
+    expect(denied.status).toBe(403)
+    await denied.text()
+
+    const allowed = await fetch('http://127.0.0.1:' + port + '/api/publish', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-admin-token': TOKEN },
+      // 白名单外目录 → 400：证明令牌已通过，进入业务校验（不会真的打包/发布）
+      body: JSON.stringify({ dir: '../../etc', dryRun: true }),
+    })
+    expect(allowed.status).toBe(400)
+    await allowed.text()
+  })
+
+  it('★ POST /api/updates/read 与 /refresh 无令牌 403；read 带令牌可用', async () => {
+    const { port } = await boot()
+    for (const p of ['/api/updates/read', '/api/updates/refresh']) {
+      const denied = await fetch('http://127.0.0.1:' + port + p, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pkgs: [] }),
+      })
+      expect(denied.status, p).toBe(403)
+      await denied.text()
+    }
+    const allowed = await fetch('http://127.0.0.1:' + port + '/api/updates/read', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-admin-token': TOKEN },
+      body: JSON.stringify({ pkgs: [] }),
+    })
+    expect(allowed.status).toBe(200)
+    await allowed.text()
+  })
+})
+
 describe('任务令牌只能写本节点的产物字段（M1）', () => {
   /**
    * ★ 被来源边界拒掉的写请求也要留审计。

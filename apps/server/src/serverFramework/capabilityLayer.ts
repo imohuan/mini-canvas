@@ -32,6 +32,8 @@ export interface ServerCapabilityOptions {
   runtime?: {
     install: (mod: unknown) => void
     uninstall: (name: string) => boolean
+    /** 取已装载插件模块（热替换失败时要回滚旧插件；不提供则只能替换无法回滚） */
+    pluginModule?: (name: string) => unknown
   }
 }
 

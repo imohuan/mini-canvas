@@ -10,9 +10,9 @@
  * 后台半读 `package.json` 里**声明的** `plume.server.entry`，不是写死 `server.js`；
  * 作者写 `dist/my-server.js` 也照样能装、能加载。
  *
- * 加载方式沿用既有结论：读文本 → `import(data:text/javascript,…)`。
- * 不用 `import(路径)`（打包/测试运行器里会被改写），data: URL 在 Node 与浏览器两边都稳；
- * 代价是插件必须是**自包含单文件**（data: URL 没有基准目录解析相对 import）。
+ * 加载方式：读文本 → 优先 `import(fileUrl)`（`import.meta.url` 是 file 方案，
+ * 依赖它的 `createRequire` / `fileURLToPath` 才能工作）；路径 import 被运行器拦截时
+ * 退回 `import(data:text/javascript,…)`。代价是退化路径下插件必须是自包含单文件。
  *
  * 安全：扫目录等于「把 JS 当服务端代码执行」，边界是**谁能写数据根下的插件目录**。
  * 这里只读、只扫一层插件目录，不跟随软链、不递归、单个失败不影响其它。
@@ -107,16 +107,33 @@ export async function loadServerPluginsFromPluginDirs(
 }
 
 /**
+ * 破缓存时间戳：必须保持 **13 位纯数字**。
+ *
+ * 生产 Node 用它绕开 ESM 缓存（同路径换了内容重新 import）；Vitest/Vite 的 SSR 加载器
+ * 用 `/\bt=\d{13}\b/` 识别并剥掉该查询参数，从而复用已转换的模块。之前加了非数字后缀，
+ * Vite 不再识别、每个 server 实例都重新转换巨大的 plugin-agent，整套测试从 ~2.5 分钟拖到 10 分钟。
+ * 递增保证同一毫秒内连续导入也不撞 URL。
+ */
+let lastImportStamp = 0
+function nextImportStamp(): number {
+  const now = Date.now()
+  lastImportStamp = now > lastImportStamp ? now : lastImportStamp + 1
+  return lastImportStamp
+}
+
+/**
  * 把一个插件产物加载成模块。
  *
  * 用**真实文件路径**（`import(fileUrl)`）：这样 `import.meta.url` 是 file 方案，
- * 依赖树里的 `createRequire(import.meta.url)` 才能正常工作（Agent 的 SDK 就这么用）。
- * data: URL 留给退化路径：某些打包/测试运行器会拦路径 import。
+ * 依赖树里的 `createRequire(import.meta.url)` / `fileURLToPath(import.meta.url)` 才能正常工作
+ * （Agent 的 SDK 就这么用）。data: URL 留给退化路径：某些打包/测试运行器会拦路径 import。
+ *
+ * 导出给运行期热装（hotLoad.ts）复用，保证启动装载与热装载的模块语义一致。
  */
-async function importPluginModule(file: string, text: string): Promise<unknown> {
+export async function importPluginModule(file: string, text: string): Promise<unknown> {
   try {
     // 破缓存：同一路径换了内容时要重新加载（开发期常见）
-    return await import(/* @vite-ignore */ pathToFileURL(file).href + '?t=' + Date.now())
+    return await import(/* @vite-ignore */ pathToFileURL(file).href + '?t=' + nextImportStamp())
   } catch (err) {
     try {
       return await import(/* @vite-ignore */ 'data:text/javascript,' + encodeURIComponent(text))

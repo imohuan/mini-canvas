@@ -25,6 +25,7 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { isKvType, type KvChangeEvent, type KvStore } from '../store/kvStore.js'
 import type { CanvasStore } from '../store/canvasStore.js'
+import { BoundedSseQueue } from '../serverFramework/sseQueue.js'
 
 /** task-stream 的载荷：AI 改写按节点过滤，文本 + token 数给前端做临时预览 */
 export interface TaskStreamEvent {
@@ -97,7 +98,7 @@ export function eventsRoutes(
 
     return streamSSE(c, async (stream) => {
       let closed = false
-      const queue: StreamChangeEvent[] = []
+      const queue = new BoundedSseQueue<StreamChangeEvent>()
       let wake: (() => void) | null = null
 
       const off = collector((e) => {
