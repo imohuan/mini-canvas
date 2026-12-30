@@ -11,6 +11,8 @@ export interface PanoramaSizeOptions {
   activeHost: () => HTMLElement | null
   /** three 对象（renderer / camera 用于同步尺寸） */
   three: () => PanoramaThreeState
+  /** 尺寸变了请求重绘一帧（按需渲染时相机矩阵变了要出帧） */
+  onSync?: () => void
 }
 
 export interface PanoramaSizeApi {
@@ -45,6 +47,7 @@ export function usePanoramaSize(options: PanoramaSizeOptions): PanoramaSizeApi {
     rnd.setSize(w, h, false)
     cam.aspect = w / h
     cam.updateProjectionMatrix()
+    options.onSync?.()
   }
 
   /**

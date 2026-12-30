@@ -31,6 +31,16 @@ describe('typeMeta', () => {
   it('未知类型回退自定义', () => {
     expect(typeMeta('whatever').label).toBe('自定义')
   })
+  it('预设 key 对齐实际注册的节点类型（3d-preview / audio / storyboard / temp-target）', () => {
+    for (const type of ['image', '3d-preview', 'video', 'audio', 'image-compare', 'group', 'storyboard', 'text', 'temp', 'temp-target']) {
+      expect(typeMeta(type).label, type).not.toBe('自定义')
+    }
+    expect(typeMeta('3d-preview').label).toBe('全景')
+    expect(typeMeta('audio').label).toBe('音频')
+    expect(typeMeta('storyboard').label).toBe('分镜组')
+    expect(typeMeta('temp-target').label).toBe('临时')
+    expect(typeMeta('panorama').label).toBe('自定义')
+  })
 })
 
 describe('filterNodes', () => {

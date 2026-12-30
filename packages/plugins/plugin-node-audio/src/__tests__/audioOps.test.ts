@@ -6,7 +6,7 @@
  *
  * 用注入的假 transform 跑，所以这里验的是"算得对不对、写回得对不对"，不需要 Web Audio。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { WAVEFORM_BUCKETS, fallbackWaveform, isValidWaveform } from '../waveform'
 import {
   createAudioOps,
@@ -311,9 +311,83 @@ describe('audioOps · 上传与重分析', () => {
     const { ops } = fakeOps({ n1: { url: 'https://x/a.mp3', audioName: 'a.mp3' }, n2: {} })
     const seen: string[] = []
     const { transform } = fakeTransform({ download: (url, name) => { seen.push(`${url}|${name}`); return true } })
-    expect(downloadAudioNode(ops, 'n1', transform)).toBe(true)
+    expect(await downloadAudioNode(ops, 'n1', transform)).toBe(true)
     expect(seen[0]).toBe('https://x/a.mp3|a.mp3')
-    expect(downloadAudioNode(ops, 'n2', transform)).toBe(false)
+    expect(await downloadAudioNode(ops, 'n2', transform)).toBe(false)
+  })
+})
+
+describe('audioOps · resourceId 节点与本地 objectURL', () => {
+  it('只有 resourceId 的节点：ensureAudioMeta 通过 resolveSrc 解析后分析并写回时长/波形', async () => {
+    const { ops, table } = fakeOps({ n1: { resourceId: 'res-9' } })
+    ops.resolveSrc = async (data) => (data.resourceId === 'res-9' ? 'blob:resolved-9' : '')
+    const seen: string[] = []
+    const { transform } = fakeTransform({
+      analyze: async (url) => {
+        seen.push(url)
+        return { peaks: fallbackWaveform(url), duration: 7.5 }
+      },
+    })
+    expect(await ensureAudioMeta(ops, 'n1', transform)).toBe(true)
+    expect(seen).toEqual(['blob:resolved-9'])
+    expect(table.n1.audioDuration).toBe(7.5)
+    expect(table.n1.audioWaveform).toEqual(fallbackWaveform('blob:resolved-9'))
+  })
+
+  it('只有 resourceId 的节点：reanalyzeAudio 与 downloadAudioNode 都走 resolveSrc', async () => {
+    const { ops, table } = fakeOps({ n1: { resourceId: 'res-9', audioName: 'a.mp3' } })
+    ops.resolveSrc = async () => 'blob:resolved-9'
+    const seenAnalyze: string[] = []
+    const seenDownload: string[] = []
+    const { transform } = fakeTransform({
+      analyze: async (url) => { seenAnalyze.push(url); return { peaks: fallbackWaveform(url), duration: 3 } },
+      download: (url, name) => { seenDownload.push(`${url}|${name}`); return true },
+    })
+    expect(await reanalyzeAudio(ops, 'n1', transform)).toBe(true)
+    expect(seenAnalyze).toEqual(['blob:resolved-9'])
+    expect(table.n1.audioDuration).toBe(3)
+    expect(await downloadAudioNode(ops, 'n1', transform)).toBe(true)
+    expect(seenDownload).toEqual(['blob:resolved-9|a.mp3'])
+  })
+
+  it('上传成功换回资源库地址后释放本地 objectURL', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      const { ops, table } = fakeOps(
+        { n1: {} },
+        { persistAudio: async () => ({ resourceId: 'res-1', url: 'blob:resolved-res-1' }) },
+      )
+      const { transform } = fakeTransform({ objectUrl: () => 'blob:local-mp3' })
+      await uploadAudio(ops, 'n1', { name: 'voice.mp3', size: 1024 } as unknown as Blob, transform)
+      expect(table.n1.url).toBe('blob:resolved-res-1')
+      expect(revoke).toHaveBeenCalledWith('blob:local-mp3')
+    } finally {
+      revoke.mockRestore()
+    }
+  })
+
+  it('无资源库回落时复用同一个 localUrl（不重复创建 objectURL）', async () => {
+    let created = 0
+    const { ops, table } = fakeOps({ n1: {} })
+    const { transform } = fakeTransform({ objectUrl: () => { created += 1; return 'blob:local-only' } })
+    await uploadAudio(ops, 'n1', { name: 'voice.mp3', size: 1024 } as unknown as Blob, transform)
+    expect(created).toBe(1)
+    expect(table.n1.url).toBe('blob:local-only')
+  })
+
+  it('上传报错时释放本地 objectURL 并写失败态', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      const { ops, table } = fakeOps({ n1: {} })
+      ops.persistAudio = async () => { throw new Error('boom') }
+      const { transform } = fakeTransform({ objectUrl: () => 'blob:local-mp3' })
+      const ok = await uploadAudio(ops, 'n1', { name: 'voice.mp3', size: 1024 } as unknown as Blob, transform)
+      expect(ok).toBe(false)
+      expect(revoke).toHaveBeenCalledWith('blob:local-mp3')
+      expect((table.n1.runState as { status?: string }).status).toBe('error')
+    } finally {
+      revoke.mockRestore()
+    }
   })
 })
 

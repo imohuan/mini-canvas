@@ -5,9 +5,14 @@
  * refreshTextureSource / updateTexture 原样迁移；上游优先、能力其次、按边扫描兜底
  * 的判断顺序不变；「上游/自身图片变化」的 watch 也在本模块建立，入口按原顺序调用。
  */
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { createUpstreamCapability, type CanvasRenderContext, type UpstreamCapability } from '@plume-canvas/canvas-render'
-import { findUpstreamImageRef, resolveUpstreamImageFields, upstreamSourceFields } from '../textureSource'
+import {
+  findUpstreamImageRef,
+  resolveUpstreamImageFields,
+  textureSourceSignature,
+  upstreamSourceFields,
+} from '../textureSource'
 import { resolveImageSrc } from '../imageRefs'
 import { buildUpstreamApiUrl, readUpstreamMediaPayload } from '../upstreamApi'
 import { SRGBColorSpace } from 'three'
@@ -50,6 +55,11 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
 
   const ownImageUrl = ref('')
   let textureSourceToken = 0
+  /** 监听签名的防抖定时器（拖拽等连续变化合并成一次刷新） */
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null
+  /** 当前上游接口请求的中止控制器：新一次刷新开始时取消旧请求 */
+  let upstreamAbort: AbortController | null = null
+  const REFRESH_DEBOUNCE_MS = 120
 
   /** 上游是否连了图（空态文案要用；异步解析回来前先保守显示空态） */
   const hasUpstream = ref(false)
@@ -75,7 +85,7 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
    * 请求失败 / 返回认不出都返回 null，由调用方回落节点字段 —— 接口只是"更准的来源"，
    * 不是唯一真相（它没配、挂了、或还在灰度时不至于让已有画布变空白）。
    */
-  async function fetchUpstreamFromApi(): Promise<Record<string, unknown> | null> {
+  async function fetchUpstreamFromApi(signal?: AbortSignal): Promise<Record<string, unknown> | null> {
     // ctx 在极简宿主里可能只有 get（没有 tryGet）：两种都试，不能因为缺一个方法整段跳过。
     const ctxAny = ctx as unknown as {
       tryGet?: (name: string) => unknown
@@ -90,7 +100,10 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
     const url = buildUpstreamApiUrl(template, { canvasId, nodeId: id })
     if (!url) return null
     try {
-      const res = await fetch(url, { headers: { accept: 'application/json' } })
+      const res = await fetch(url, {
+        headers: { accept: 'application/json' },
+        ...(signal ? { signal } : {}),
+      })
       if (!res.ok) return null
       const media = readUpstreamMediaPayload(await res.json())
       return media ? upstreamSourceFields(media) : null
@@ -130,6 +143,10 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
 
   async function refreshTextureSource(): Promise<void> {
     const token = ++textureSourceToken
+    // 新一次刷新开始：取消仍在飞的旧上游请求，避免慢响应回来干扰当前状态
+    upstreamAbort?.abort()
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    upstreamAbort = controller
     const d = data() ?? {}
     const ownData: Record<string, unknown> = {}
     // 空串不收：`{resourceId: ''}` 会让下游按"有引用"走解析分支，反而丢掉 `data.url`。
@@ -137,7 +154,8 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
     if (typeof d.url === 'string' && d.url.trim()) ownData.url = d.url.trim()
     // 1) 新接口优先（用户配置了才请求）；2) 宿主 upstream 能力；3) 极简宿主按边扫描。
     //    三层都只交"引用/地址"，真正解析仍统一走 resolveImageSrc。
-    let sourceData: Record<string, unknown> | undefined = (await fetchUpstreamFromApi()) ?? undefined
+    let sourceData: Record<string, unknown> | undefined =
+      (await fetchUpstreamFromApi(controller?.signal ?? undefined)) ?? undefined
     if (token !== textureSourceToken) return
     if (!sourceData) {
       let media: { resourceId?: unknown; url?: unknown } | null = null
@@ -218,7 +236,39 @@ export function useTextureSource(options: TextureSourceOptions): TextureSourceAp
   }
 
   function watchTextureSource(): void {
-    watch(() => [data(), renderEdges.value, renderNodes.value], refreshTextureSource, { immediate: true })
+    const signature = (): string =>
+      textureSourceSignature({
+        own: data(),
+        targetId: id,
+        edges: renderEdges.value,
+        nodes: renderNodes.value,
+      })
+    watch(
+      signature,
+      (_next, prev) => {
+        // 首次立即解析（与旧行为一致）；后续把连续变化防抖合并，避免拖拽期间反复请求
+        if (prev === undefined) {
+          void refreshTextureSource()
+          return
+        }
+        if (refreshTimer) clearTimeout(refreshTimer)
+        refreshTimer = setTimeout(() => {
+          refreshTimer = null
+          void refreshTextureSource()
+        }, REFRESH_DEBOUNCE_MS)
+      },
+      { immediate: true },
+    )
+    if (getCurrentScope()) {
+      onScopeDispose(() => {
+        if (refreshTimer) clearTimeout(refreshTimer)
+        refreshTimer = null
+        upstreamAbort?.abort()
+        upstreamAbort = null
+        textureSourceToken += 1
+        textureToken += 1
+      })
+    }
   }
 
   return {

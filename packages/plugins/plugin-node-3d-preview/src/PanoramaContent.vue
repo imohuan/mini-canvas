@@ -100,6 +100,7 @@ const FALLBACK = { surface: '#f3f4f6', border: '#e5e7eb' } // 主题色白名单
 const size = usePanoramaSize({
   activeHost,
   three: () => three,
+  onSync: () => three.requestRender(),
 })
 
 const events = usePanoramaEvents({
@@ -107,6 +108,7 @@ const events = usePanoramaEvents({
   spec: () => spec.value,
   three: () => three,
   dragging,
+  requestRender: () => three.requestRender(),
 })
 
 const fullscreenSurface = usePanoramaFullscreen({
@@ -131,6 +133,7 @@ const three = createPanoramaScene({
   renderError,
   themeColor,
   fallback: FALLBACK,
+  isActive: () => interacting.value || fullscreen.value,
 })
 
 const textureSource = useTextureSource({
@@ -167,6 +170,11 @@ watch(fullscreen, async () => {
   fullscreenSurface.relocateSurface()
 })
 
+// 进入/退出交互或全屏：按需渲染的循环要跟着启停（进入时开帧，退出时补最后一帧）
+watch([interacting, fullscreen], () => {
+  three.requestRender()
+})
+
 // 「重置视角」命令信号（r 命令 → token +1 → 这里把相机拉回初始朝向）。
 // 用 watch 而不是让命令直接调组件：命令与组件互不认识对方，靠会话计数器通信。
 watch(
@@ -183,7 +191,11 @@ watch(ownImageUrl, (url) => {
   textureUrl.value = url
   // 地址被撤掉时主动清掉旧纹理（这是"上游断开但画面还留着图"的直接修法）。
   if (shouldClearTexture(previous, url)) textureLoaded.value = false
-  if (three.renderer.value) textureSource.updateTexture(url)
+  if (three.renderer.value) {
+    textureSource.updateTexture(url)
+    // 按需渲染：换图先把旧画面清掉（新贴图加载完由 loadedTexture watch 再出一帧）
+    three.requestRender()
+  }
 })
 
 

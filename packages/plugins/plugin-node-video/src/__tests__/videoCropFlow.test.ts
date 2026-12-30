@@ -173,6 +173,19 @@ describe('videoCropFlow：真裁剪', () => {
     expect([...(env.ctx.get<{ ids: ReadonlySet<string> }>('selection').ids)]).toEqual([pending!.id])
   })
 
+  it('源视频超过 200MB → 不发探测/裁剪请求，按取景式回落（返回 null）', async () => {
+    const env = boot()
+    const id = addVideo(env.nodeStore, { videoSize: 200 * 1024 * 1024 + 1 })
+    const notices: string[] = []
+    env.ctx.inject('notify', { info: (message: string) => { notices.push(message); return 'n1' } })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await cropNodeWithBackend(env.ctx, createVideoOps(env.ctx), id, { x: 0, y: 0, width: 10, height: 10 })).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(env.nodeStore.getNodes()).toHaveLength(1)
+    expect(notices[0]).toContain('200MB')
+  })
+
   it('「处理中」会话态可置位/复位（顶栏据此禁用按钮）', () => {
     expect(isCropPending('n')).toBe(false)
     setCropPending('n', true)

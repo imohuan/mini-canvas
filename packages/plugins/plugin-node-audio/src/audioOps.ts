@@ -20,7 +20,18 @@
  */
 import { isValidWaveform, fallbackWaveform, WAVEFORM_BUCKETS } from './waveform'
 import { analyzeAudio, audioObjectUrl, downloadAudio, pickAudioFile, type AudioInspection } from './audioTransform'
+import { resolveAudioSrc } from './audioRefs'
 import { uploadRunState, failedRunState } from '@plume-canvas/canvas-data'
+
+/** 释放本函数创建的临时 objectURL（只处理 blob:，环境不支持时忽略） */
+function revokeObjectUrl(url: string | undefined): void {
+  if (!url || !url.startsWith('blob:')) return
+  try {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url)
+  } catch {
+    /* 环境不支持 → 忽略 */
+  }
+}
 
 /** 音频加工端口（解码取波形与时长 / 选文件 / 下载 / 生成 objectURL）。
  *
@@ -64,6 +75,11 @@ export interface AudioOpsContext {
    * 未注入 / 存取失败 → undefined（调用方回落 objectURL 兜底）。
    */
   persistAudio?(blob: Blob, name?: string): Promise<{ resourceId: string; url: string } | undefined>
+  /**
+   * 节点 data → 现在能解码的地址（resourceId 经资源服务解析，取不到回退 data.url）。
+   * 未注入时调用方退回 data.url（极简宿主 / 单测桩）。
+   */
+  resolveSrc?(data: Record<string, unknown>): Promise<string>
 }
 
 /**
@@ -96,6 +112,8 @@ export function createAudioOps(svc: ServiceGetter): AudioOpsContext {
     read: (nodeId) => doc()?.getNode(nodeId)?.data,
     write: (nodeId, data) => doc()?.updateNode(nodeId, { data }),
     writeRuntime: (nodeId, data) => doc()?.updateNodeRuntime(nodeId, { data }),
+    // 与 AudioContent 同一条解析：resourceId → 资源服务 → 回退 data.url
+    resolveSrc: (data) => resolveAudioSrc(svc as never, data),
     // 上传音频的字节存进资源库：节点写 resolve 出来的地址（不写临时 objectURL）
     persistAudio: async (blob, name) => {
       const store = svc.tryGet<{
@@ -245,12 +263,15 @@ export async function uploadAudio(
     // 字节先进资源库、拿回可用地址（createAudioOps.persistAudio 装配）；拿不到才回落 objectURL
     persisted = await ops.persistAudio?.(picked, fileName)
   } catch (err) {
+    revokeObjectUrl(localUrl)
     ops.writeRuntime(nodeId, {
       runState: failedRunState('上传失败：' + (err instanceof Error ? err.message : String(err)), '可以重新选择文件再试'),
     })
     return false
   }
-  const url = persisted?.url || transform.objectUrl(picked)
+  // 资源库地址替换本地预览地址后，释放本地 objectURL；回落路径复用同一个 localUrl，不重复创建
+  if (persisted?.url && localUrl && persisted.url !== localUrl) revokeObjectUrl(localUrl)
+  const url = persisted?.url || localUrl || transform.objectUrl(picked)
   if (!url) return false
   ops.writeRuntime(nodeId, {
     runState: uploadRunState('loading', fileName),
@@ -278,15 +299,17 @@ export async function ensureAudioMeta(
   nodeId: string,
   transform: AudioTransform = defaultTransform,
 ): Promise<boolean> {
-  const data = asAudioData(ops.read(nodeId))
-  if (!data.url) return false
-  // 波形与时长都在 → 真正的零开销路径（不解码、不写库）
+  const raw = ops.read(nodeId)
+  const data = asAudioData(raw)
+  // 波形与时长都在 → 真正的零开销路径（不解码、不写库、也不必解析地址）
   if (data.audioWaveform && data.audioDuration) return false
-  const inspected = await transform.analyze(data.url, WAVEFORM_BUCKETS)
+  const url = (await ops.resolveSrc?.(raw ?? {})) || data.url || ''
+  if (!url) return false
+  const inspected = await transform.analyze(url, WAVEFORM_BUCKETS)
   const peaks = usablePeaks(inspected)
   const duration = usableDuration(inspected)
   // 已有真波形而这次分析失败 → 保留原波形（回落波形只用于"本来就没波形"的场合）
-  if (peaks || !data.audioWaveform) ops.writeRuntime(nodeId, { audioWaveform: peaks ?? fallbackWaveform(data.url) })
+  if (peaks || !data.audioWaveform) ops.writeRuntime(nodeId, { audioWaveform: peaks ?? fallbackWaveform(url) })
   // 时长是**作品属性**（进历史），但这里只是"补一个之前没记下来的数"；已有就别动，
   // 免得一次缓存补写把用户的撤销栈顶掉。
   if (duration !== null && !data.audioDuration) ops.write(nodeId, { audioDuration: duration })
@@ -302,9 +325,11 @@ export async function reanalyzeAudio(
   nodeId: string,
   transform: AudioTransform = defaultTransform,
 ): Promise<boolean> {
-  const data = asAudioData(ops.read(nodeId))
-  if (!data.url) return false
-  const { peaks, duration } = await resolveWaveform(data.url, transform)
+  const raw = ops.read(nodeId)
+  const data = asAudioData(raw)
+  const url = (await ops.resolveSrc?.(raw ?? {})) || data.url || ''
+  if (!url) return false
+  const { peaks, duration } = await resolveWaveform(url, transform)
   ops.writeRuntime(nodeId, { audioWaveform: peaks })
   // 拿不到时长就**不写**（不把节点上已有的好数据抹成 0）
   if (duration > 0) ops.write(nodeId, { audioDuration: duration })
@@ -312,14 +337,16 @@ export async function reanalyzeAudio(
 }
 
 /** 下载音频（文件名按节点上的 audioName 清洗）；非浏览器环境返回 false */
-export function downloadAudioNode(
+export async function downloadAudioNode(
   ops: AudioOpsContext,
   nodeId: string,
   transform: AudioTransform = defaultTransform,
-): boolean {
-  const data = asAudioData(ops.read(nodeId))
-  if (!data.url) return false
-  return transform.download(data.url, data.audioName || 'audio')
+): Promise<boolean> {
+  const raw = ops.read(nodeId)
+  const data = asAudioData(raw)
+  const url = (await ops.resolveSrc?.(raw ?? {})) || data.url || ''
+  if (!url) return false
+  return transform.download(url, data.audioName || 'audio')
 }
 
 /** 状态栏/无障碍用的摘要文案（名字 / 时长）——组件直接用，避免文案散在模板里 */

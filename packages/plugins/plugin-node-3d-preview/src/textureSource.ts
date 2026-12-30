@@ -115,3 +115,32 @@ export function resolveUpstreamImageFields(input: {
 }): Record<string, unknown> | null {
   return upstreamSourceFields(input.media ?? null) ?? upstreamSourceFields(input.legacy ?? null)
 }
+
+/** 只取参与贴图解析的字段（resourceId / url），trim 后作为签名的一部分 */
+function sourceFieldKey(data: Record<string, unknown> | undefined): [string, string] {
+  const resourceId = typeof data?.resourceId === 'string' ? data.resourceId.trim() : ''
+  const url = typeof data?.url === 'string' ? data.url.trim() : ''
+  return [resourceId, url]
+}
+
+/**
+ * 贴图监听用的稳定字符串签名。
+ *
+ * 只包含真正影响贴图的字段：自身 resourceId/url + 连到本节点的上游边对应的上游节点
+ * resourceId/url。拖拽时 renderNodes/renderEdges 每帧都是新引用，但节点坐标等无关字段
+ * 不进签名 → 签名不变，watch 不触发，不会每帧重请求上游接口。
+ */
+export function textureSourceSignature(input: {
+  own?: Record<string, unknown>
+  targetId: string
+  edges: ReadonlyArray<{ source: string; target: string }>
+  nodes: ReadonlyArray<{ id: string; data?: Record<string, unknown> }>
+}): string {
+  const byId = new Map(input.nodes.map((n) => [n.id, n]))
+  const parts: string[] = [JSON.stringify(sourceFieldKey(input.own))]
+  for (const e of input.edges) {
+    if (e.target !== input.targetId) continue
+    parts.push(JSON.stringify([e.source, ...sourceFieldKey(byId.get(e.source)?.data)]))
+  }
+  return parts.join('|')
+}

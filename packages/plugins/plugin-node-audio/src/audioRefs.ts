@@ -4,6 +4,7 @@
  * 目标形态：节点数据只保存持久资源引用 `resourceId`；播放地址现取、不写回 data。
  * 读 `data.url` / `resourceId`（用户 2026-12-02 统一字段）。
  */
+import { isDisplayUrl } from '@plume-canvas/canvas-data'
 
 /** 只认“按名字取服务”这一件事（插件 ctx 与渲染上下文都满足；用 unknown 兼容泛型 tryGet） */
 export interface ResourceResolverLike {
@@ -54,6 +55,8 @@ export async function resolveAudioSrc(
 ): Promise<string> {
   const { resourceId, url: directUrl } = readAudioSourceFields(data)
   if (!resourceId) return directUrl
+  // 旧写入方可能把已解析好的地址塞进 resourceId：它本身就是地址，不必再问资源服务。
+  if (isDisplayUrl(resourceId)) return resourceId
   const port = audioResourcePort(ctx)
   if (port) {
     try {

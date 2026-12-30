@@ -5,7 +5,7 @@
  * （一次操作 = 一条撤销记录）、必须真的落进 nodeStore。用假 store 就验不到这些。
  * 视频解码/截图是浏览器专属，故经 VideoTransform 端口注入假实现。
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   Context,
   createDocService,
@@ -288,6 +288,48 @@ describe('uploadVideo：文件 → 资源库地址 → 载入', () => {
     expect(ok).toBe(false)
     expect(bare.nodeStore.getNode('v1')!.data.url).toBeUndefined()
   })
+
+  it('上传成功换回资源库地址后释放本地 objectURL', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      const id = makeNode(env.nodeStore)
+      const ops = createVideoOps(env.ctx)
+      const ok = await uploadVideo(ops, id, new File(['x'], 'clip.mp4'), fakeTransform({ objectUrl: () => 'blob:local-video' }))
+      expect(ok).toBe(true)
+      expect(env.nodeStore.getNode(id)!.data.url).toBe('blob:resolved-res-1')
+      expect(revoke).toHaveBeenCalledWith('blob:local-video')
+    } finally {
+      revoke.mockRestore()
+    }
+  })
+
+  it('无资源库回落时复用同一个 localUrl（不重复创建 objectURL）', async () => {
+    const bare = makeCtx({ withResources: false })
+    bare.nodeStore.addNodes([{ id: 'v1', type: 'video', position: { x: 0, y: 0 }, data: {} }])
+    let created = 0
+    const ops = createVideoOps(bare.ctx)
+    const ok = await uploadVideo(ops, 'v1', new File(['x'], 'a.mp4'), fakeTransform({
+      objectUrl: () => { created += 1; return 'blob:local-only' },
+    }))
+    expect(ok).toBe(true)
+    expect(created).toBe(1)
+    expect(bare.nodeStore.getNode('v1')!.data.url).toBe('blob:local-only')
+  })
+
+  it('上传报错时释放本地 objectURL 并写失败态', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      const id = makeNode(env.nodeStore)
+      const ops = createVideoOps(env.ctx)
+      ops.persistVideo = async () => { throw new Error('boom') }
+      const ok = await uploadVideo(ops, id, new File(['x'], 'a.mp4'), fakeTransform({ objectUrl: () => 'blob:local-video' }))
+      expect(ok).toBe(false)
+      expect(revoke).toHaveBeenCalledWith('blob:local-video')
+      expect((env.nodeStore.getNode(id)!.data.runState as { status?: string }).status).toBe('error')
+    } finally {
+      revoke.mockRestore()
+    }
+  })
 })
 
 describe('cropVideo / resetCrop：取景式裁剪', () => {
@@ -349,26 +391,43 @@ describe('cropVideo / resetCrop：取景式裁剪', () => {
 })
 
 describe('clipVideo / resetClip：剪辑范围', () => {
-  it('写进 clipStart/clipEnd（经 clamp 收敛）', () => {
+  it('写进 clipStart/clipEnd（经 clamp 收敛）', async () => {
     const id = makeNode(env.nodeStore, { url: 'blob:v', videoDuration: 12 })
     const ops = createVideoOps(env.ctx)
-    expect(clipVideo(ops, id, 3, 8)).toBe(true)
+    expect(await clipVideo(ops, id, 3, 8)).toBe(true)
     expect(env.nodeStore.getNode(id)!.data.clipStart).toBe(3)
     expect(env.nodeStore.getNode(id)!.data.clipEnd).toBe(8)
   })
 
-  it('越界范围被夹住（播放器不会拿到越界的 currentTime）', () => {
+  it('越界范围被夹住（播放器不会拿到越界的 currentTime）', async () => {
     const id = makeNode(env.nodeStore, { url: 'blob:v', videoDuration: 10 })
     const ops = createVideoOps(env.ctx)
-    clipVideo(ops, id, -5, 99)
+    await clipVideo(ops, id, -5, 99)
     expect(env.nodeStore.getNode(id)!.data.clipStart).toBe(0)
     expect(env.nodeStore.getNode(id)!.data.clipEnd).toBe(10)
   })
 
-  it('没有视频 → false', () => {
+  it('没有视频 → false', async () => {
     const id = makeNode(env.nodeStore)
     const ops = createVideoOps(env.ctx)
-    expect(clipVideo(ops, id, 1, 2)).toBe(false)
+    expect(await clipVideo(ops, id, 1, 2)).toBe(false)
+  })
+
+  it('时长未知 → 拒绝写入（不落 0–0.1 秒的坏范围）', async () => {
+    const id = makeNode(env.nodeStore, { url: 'blob:v' })
+    const ops = createVideoOps(env.ctx)
+    expect(await clipVideo(ops, id, 1, 2)).toBe(false)
+    expect(env.nodeStore.getNode(id)!.data.clipStart).toBeUndefined()
+    expect(env.nodeStore.getNode(id)!.data.clipEnd).toBeUndefined()
+  })
+
+  it('只有 resourceId（没有 data.url）的节点经 resolveSrc 解析后也能剪辑', async () => {
+    const ref = await env.ctx.get<{ put(b: Blob): Promise<string> }>('resources').put(new Blob(['x']))
+    const id = makeNode(env.nodeStore, { resourceId: ref, videoDuration: 10 })
+    const ops = createVideoOps(env.ctx)
+    expect(await clipVideo(ops, id, 2, 5)).toBe(true)
+    expect(env.nodeStore.getNode(id)!.data.clipStart).toBe(2)
+    expect(env.nodeStore.getNode(id)!.data.clipEnd).toBe(5)
   })
 
   it('resetClip 清掉范围（回到整段）', async () => {
@@ -515,7 +574,7 @@ describe('服务缺失时的安全降级（极简宿主 / 单测桩）', () => {
     expect(() => bare.write('x', {})).not.toThrow()
     expect(await loadVideo(bare, 'x', 'blob:v')).toBe(false)
     expect(cropVideo(bare, 'x', { x: 0, y: 0, width: 1, height: 1 })).toBe(false)
-    expect(clipVideo(bare, 'x', 0, 1)).toBe(false)
+    expect(await clipVideo(bare, 'x', 0, 1)).toBe(false)
     expect(await downloadVideoNode(bare, 'x')).toBe(false)
   })
 

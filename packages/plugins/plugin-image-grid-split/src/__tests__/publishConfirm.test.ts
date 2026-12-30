@@ -6,6 +6,7 @@
  * 2. 文案里给出会新增多少内容，用户能判断这次动作的规模。
  */
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { publishConfirmText } from '../publishConfirm'
 
 describe('publishConfirmText', () => {
@@ -24,5 +25,19 @@ describe('publishConfirmText', () => {
     expect(opts.confirmText).toBe('创建')
     expect(opts.description).toContain('4 个内容')
     expect(opts.description).toContain('拖拽排序')
+  })
+})
+
+describe('GridSplitPanel：服务缺失时不能静默吞掉点击', () => {
+  const src = readFileSync(new URL('../GridSplitPanel.vue', import.meta.url), 'utf-8')
+
+  it('没有 feedback 服务时直接继续（不再用 feedback?.confirm 返回 undefined 卡死）', () => {
+    expect(src).not.toContain('feedback?.confirm')
+    expect(src).toContain('if (feedback)')
+  })
+
+  it('publishDepsOf 为 null 时有用户可见提示', () => {
+    const block = src.slice(src.indexOf('const deps = publishDepsOf(ctx)'), src.indexOf('const ids ='))
+    expect(block).toMatch(/notify\(/)
   })
 })

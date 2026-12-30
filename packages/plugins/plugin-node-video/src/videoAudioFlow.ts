@@ -11,7 +11,7 @@
  * 视频插件不替它写 —— 两者只通过 media 能力（kind = 'audio'）协作，互不 import。
  */
 import type { Context } from '@plume-canvas/plugin-sdk'
-import { canCropOnBackend, extractAudioOnBackend } from './videoCropService'
+import { canCropOnBackend, extractAudioOnBackend, isSourceTooLarge } from './videoCropService'
 import { resolveVideoSrc } from './videoRefs'
 import { placeAdjacent } from '@plume-canvas/canvas-render'
 
@@ -151,6 +151,13 @@ function failAudioNode(ctx: Context, nodeId: string, message: string): void {
 export async function videoToAudio(ctx: Context, nodeId: string): Promise<boolean | null> {
   const data = ctx.get('doc').getNode(nodeId)?.data
   if (!data) return false
+  const sourceBytes = typeof data.videoSize === 'number' ? data.videoSize : undefined
+  if (isSourceTooLarge(sourceBytes)) {
+    ctx.tryGet<{ info?(message: string): void }>('notify')?.info?.(
+      '源视频超过 200MB，不走上后台转码（请改用较小的视频）。',
+    )
+    return null
+  }
   const srcUrl = await resolveVideoSrc(ctx, data)
   if (!srcUrl) return null
   // 先问后台有没有 ffmpeg：转音频没有浏览器端回落方案，没有后台就别在画布上留一个注定失败的节点
@@ -167,6 +174,7 @@ export async function videoToAudio(ctx: Context, nodeId: string): Promise<boolea
   const result = await extractAudioOnBackend({
     nodeId,
     srcUrl,
+    ...(sourceBytes !== undefined ? { sourceBytes } : {}),
     onFailure: (failure) => { backendReason = failure.message },
   })
   if (!result) {

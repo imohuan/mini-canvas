@@ -18,4 +18,13 @@ describe('3D 预览释放', () => {
     const block = src.slice(at, src.indexOf('onMounted(', at))
     expect(block, '没有 forceContextLoss（上下文要等 GC 才释放）').toMatch(/forceContextLoss/)
   })
+
+  it('按需渲染：tick 不在开头无条件排下一帧；dispose 取消帧并断开离屏观察', () => {
+    const at = src.indexOf('function tick(')
+    const block = src.slice(at, src.indexOf('\n  }', at))
+    expect(block).not.toMatch(/frameId = requestAnimationFrame\(tick\)\s*\n\s*const cam/)
+    expect(src).toContain('requestRender')
+    expect(src).toMatch(/cancelAnimationFrame\(frameId\)/)
+    expect(src).toMatch(/observer\?\.disconnect\(\)/)
+  })
 })

@@ -38,6 +38,13 @@ interface DocPort {
   getNodes(): NodeLike[]
   updateNode(id: string, patch: Record<string, unknown>): unknown
   updateNodes?(entries: Array<{ id: string; patch: Record<string, unknown> }>): unknown
+  transaction?<T>(reason: string, fn: () => T): T
+}
+
+/** 多次节点写入包成一条事务（撤销一步退回）；极简桩没有 transaction 时退回直写 */
+function withTransaction<T>(doc: DocPort, reason: string, fn: () => T): T {
+  if (typeof doc.transaction === 'function') return doc.transaction(reason, () => fn())
+  return fn()
 }
 
 /** view 服务里本插件用到的几何读口 */
@@ -408,55 +415,8 @@ function dropInto(
     normalizeSlots(decision.slots, (id) => Boolean(doc.getNode(id))),
     node.id,
   )
-
-  /**
-   * 组内每个槽位只允许一个节点（用户口径 2026-10-31：外部拖进来仍会两张叠一格）。
-   *
-   * slots 是"谁占哪格"的唯一真相，但**光看它不够**：外部拖进来时宿主可能已经给节点
-   * 写了 parentId，而 slots 里还没有它 —— 于是两张图挂在同一格，用户看到的就是重叠。
-   * 这里以 slots 为准逐个清点组内子节点：不在 slots 里的一律解父成自由节点。
-   * 它们本来就不是这个组的成员，留在组里只会继续叠着别人。
-   */
-  const evict = new Set<string>()
-  for (const child of doc.getNodes()) {
-    if (child.id === node.id || child.parentId !== board.id) continue
-    if (child.type !== 'image') continue
-    if (!slots.includes(child.id)) evict.add(child.id)
-  }
-  for (const id of evict) {
-    const other = doc.getNode(id)
-    if (!other) continue
-    detachLayout = layout
-    /**
-     * 这次被顶掉的那张图走"原地错开"，不参与"找组外空位"。
-     * 顺序上这里先跑（slots 已经不含它），如果在这里按旧逻辑甩到组外，
-     * 后面 displaced 分支就找不到父级、判断不成立，用户看到的就是"跳到右上角"。
-     */
-    if (id === decision.displacedNodeId) {
-      const abs = layout?.absolutePosition?.(other.id)
-        ?? { x: board.x + (other.position?.x ?? 0), y: board.y + (other.position?.y ?? 0) }
-      detachFromBoard(doc, other, board.id, {
-        x: Math.round(abs.x + DISPLACED_OFFSET),
-        y: Math.round(abs.y + DISPLACED_OFFSET),
-      })
-      onDisplaced(other.id)
-      continue
-    }
-    // 挪到分镜组外面：只解父、位置不动的话它会继续趴在某个槽位上，
-    // 和新拖进来的图叠在一起（用户实测 2026-10-31「一槽两图」）。
-    const prevOther = other.data?._storyboardSize as { w: number; h: number } | undefined
-    const otherSize = prevOther && prevOther.w > 0 && prevOther.h > 0
-      ? prevOther
-      : { w: other.size?.w ?? 320, h: other.size?.h ?? 240 }
-    const outside = placeDetachedFromBoard({
-      ctx,
-      board,
-      size: otherSize,
-      nodeId: other.id,
-      excludeIds: [node.id],
-    })
-    detachFromBoard(doc, other, board.id, outside)
-  }
+  const boardNode = doc.getNode(board.id)
+  if (!boardNode) return false
 
   const fitted = fitInsideSlot({ w: slot.w, h: slot.h }, aspectOf(node), fitImageLimits(ctx))
   const inside = centerInsideSlot({ w: slot.w, h: slot.h }, fitted)
@@ -478,51 +438,100 @@ function dropInto(
     data: { _storyboardSize: restore, _storyboardSlot: decision.slotIndex },
   }
 
-  // 分镜组的 slots 与被顶下来的节点要一起写：一次事务里全写完，撤销才是一步
-  const boardNode = doc.getNode(board.id)
-  if (!boardNode) return false
-  doc.updateNode(board.id, { data: { slots } })
-  doc.updateNode(node.id, patch)
-
-  // 被顶换位的节点：挪到移动节点原来的格（decideSnap 已把 slots 排好），位置也跟过去
-  const displaced = decision.displacedNodeId
-  if (displaced && displaced !== node.id) {
-    const other = doc.getNode(displaced)
-    const newIndex = slots.indexOf(displaced)
-    const target = newIndex >= 0 ? rects[newIndex] : undefined
+  // 分镜组的 slots、挪进来的节点、被顶掉的节点要一起写：一次事务里全写完，撤销才是一步
+  withTransaction(doc, 'storyboard-drop', () => {
     /**
-     * 被“顶掉”的节点必须真的是本分镜组的成员。
+     * 组内每个槽位只允许一个节点（用户口径 2026-10-31：外部拖进来仍会两张叠一格）。
      *
-     * 用户实测 2026-10-31：槽位表里混进过普通分组的图片，它被判成“原住户”后，
-     * 这里直接解父/挪位，把别人分组里的节点拆了出来。归属不成立的，一律不碰。
+     * slots 是"谁占哪格"的唯一真相，但**光看它不够**：外部拖进来时宿主可能已经给节点
+     * 写了 parentId，而 slots 里还没有它 —— 于是两张图挂在同一格，用户看到的就是重叠。
+     * 这里以 slots 为准逐个清点组内子节点：不在 slots 里的一律解父成自由节点。
+     * 它们本来就不是这个组的成员，留在组里只会继续叠着别人。
      */
-    const belongs = Boolean(other && other.parentId === board.id)
-    if (other && belongs && target) {
-      // 常规换位：被顶的节点挪到移动节点原来的格
-      const f2 = fitInsideSlot({ w: target.w, h: target.h }, aspectOf(other), fitImageLimits(ctx))
-      const c2 = centerInsideSlot({ w: target.w, h: target.h }, f2)
-      doc.updateNode(displaced, {
-        parentId: board.id,
-        position: { x: target.x + c2.dx, y: target.y + c2.dy },
-        size: { w: f2.w, h: f2.h },
-        data: { _storyboardSlot: newIndex },
-      })
-    } else if (other && belongs && decision.displaceDetach) {
-      /**
-       * 兜底：正常情况下被顶掉的节点在上面的 evict 循环里就已经"原地错开"处理完，
-       * 走到这里说明它没有出现在组内子节点清单里（数据边界）。
-       * 仍按同一规则放下，保证任何路径都不会甩到组外远处。
-       */
-      detachLayout = layout
-      const otherAbs = layout?.absolutePosition?.(other.id)
-        ?? { x: board.x + (other.position?.x ?? 0), y: board.y + (other.position?.y ?? 0) }
-      detachFromBoard(doc, other, board.id, {
-        x: Math.round(otherAbs.x + DISPLACED_OFFSET),
-        y: Math.round(otherAbs.y + DISPLACED_OFFSET),
-      })
-      onDisplaced(other.id)
+    const evict = new Set<string>()
+    for (const child of doc.getNodes()) {
+      if (child.id === node.id || child.parentId !== board.id) continue
+      if (child.type !== 'image') continue
+      if (!slots.includes(child.id)) evict.add(child.id)
     }
-  }
+    for (const id of evict) {
+      const other = doc.getNode(id)
+      if (!other) continue
+      detachLayout = layout
+      /**
+       * 这次被顶掉的那张图走"原地错开"，不参与"找组外空位"。
+       * 顺序上这里先跑（slots 已经不含它），如果在这里按旧逻辑甩到组外，
+       * 后面 displaced 分支就找不到父级、判断不成立，用户看到的就是"跳到右上角"。
+       */
+      if (id === decision.displacedNodeId) {
+        const abs = layout?.absolutePosition?.(other.id)
+          ?? { x: board.x + (other.position?.x ?? 0), y: board.y + (other.position?.y ?? 0) }
+        detachFromBoard(doc, other, board.id, {
+          x: Math.round(abs.x + DISPLACED_OFFSET),
+          y: Math.round(abs.y + DISPLACED_OFFSET),
+        })
+        onDisplaced(other.id)
+        continue
+      }
+      // 挪到分镜组外面：只解父、位置不动的话它会继续趴在某个槽位上，
+      // 和新拖进来的图叠在一起（用户实测 2026-10-31「一槽两图」）。
+      const prevOther = other.data?._storyboardSize as { w: number; h: number } | undefined
+      const otherSize = prevOther && prevOther.w > 0 && prevOther.h > 0
+        ? prevOther
+        : { w: other.size?.w ?? 320, h: other.size?.h ?? 240 }
+      const outside = placeDetachedFromBoard({
+        ctx,
+        board,
+        size: otherSize,
+        nodeId: other.id,
+        excludeIds: [node.id],
+      })
+      detachFromBoard(doc, other, board.id, outside)
+    }
+
+    doc.updateNode(board.id, { data: { slots } })
+    doc.updateNode(node.id, patch)
+
+    // 被顶换位的节点：挪到移动节点原来的格（decideSnap 已把 slots 排好），位置也跟过去
+    const displaced = decision.displacedNodeId
+    if (displaced && displaced !== node.id) {
+      const other = doc.getNode(displaced)
+      const newIndex = slots.indexOf(displaced)
+      const target = newIndex >= 0 ? rects[newIndex] : undefined
+      /**
+       * 被“顶掉”的节点必须真的是本分镜组的成员。
+       *
+       * 用户实测 2026-10-31：槽位表里混进过普通分组的图片，它被判成“原住户”后，
+       * 这里直接解父/挪位，把别人分组里的节点拆了出来。归属不成立的，一律不碰。
+       */
+      const belongs = Boolean(other && other.parentId === board.id)
+      if (other && belongs && target) {
+        // 常规换位：被顶的节点挪到移动节点原来的格
+        const f2 = fitInsideSlot({ w: target.w, h: target.h }, aspectOf(other), fitImageLimits(ctx))
+        const c2 = centerInsideSlot({ w: target.w, h: target.h }, f2)
+        doc.updateNode(displaced, {
+          parentId: board.id,
+          position: { x: target.x + c2.dx, y: target.y + c2.dy },
+          size: { w: f2.w, h: f2.h },
+          data: { _storyboardSlot: newIndex },
+        })
+      } else if (other && belongs && decision.displaceDetach) {
+        /**
+         * 兜底：正常情况下被顶掉的节点在上面的 evict 循环里就已经"原地错开"处理完，
+         * 走到这里说明它没有出现在组内子节点清单里（数据边界）。
+         * 仍按同一规则放下，保证任何路径都不会甩到组外远处。
+         */
+        detachLayout = layout
+        const otherAbs = layout?.absolutePosition?.(other.id)
+          ?? { x: board.x + (other.position?.x ?? 0), y: board.y + (other.position?.y ?? 0) }
+        detachFromBoard(doc, other, board.id, {
+          x: Math.round(otherAbs.x + DISPLACED_OFFSET),
+          y: Math.round(otherAbs.y + DISPLACED_OFFSET),
+        })
+        onDisplaced(other.id)
+      }
+    }
+  })
   return true
 }
 
@@ -700,17 +709,20 @@ function detachFromBoard(
   const layout = detachLayout
   const boardNode = doc.getNode(boardId)
   const board = readStoryboard(boardNode?.data)
-  if (boardNode && board) {
-    doc.updateNode(boardId, { data: { slots: removeFromSlots(board.slots, node.id) } })
-  }
   const prev = node.data?._storyboardSize as { w: number; h: number } | undefined
   // 绝对位置：父链完整累加（分组同款）。view 缺席时退回当前值（不猜）
   const detachAbs = targetAbs ?? layout?.absolutePosition?.(node.id)
-  doc.updateNode(node.id, {
-    parentId: undefined,
-    position: detachAbs ?? node.position ?? { x: 0, y: 0 },
-    size: prev && prev.w > 0 && prev.h > 0 ? prev : node.size,
-    data: { _storyboardSlot: undefined, _storyboardSize: undefined },
+  // 槽位表与节点本身必须一起写：否则 Ctrl+Z 会留下「节点已出组、槽位仍占着」的半更新状态
+  withTransaction(doc, 'storyboard-detach', () => {
+    if (boardNode && board) {
+      doc.updateNode(boardId, { data: { slots: removeFromSlots(board.slots, node.id) } })
+    }
+    doc.updateNode(node.id, {
+      parentId: undefined,
+      position: detachAbs ?? node.position ?? { x: 0, y: 0 },
+      size: prev && prev.w > 0 && prev.h > 0 ? prev : node.size,
+      data: { _storyboardSlot: undefined, _storyboardSize: undefined },
+    })
   })
 }
 

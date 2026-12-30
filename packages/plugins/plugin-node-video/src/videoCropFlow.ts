@@ -7,7 +7,7 @@
 import type { Context } from '@plume-canvas/plugin-sdk'
 import type { Rect } from './videoCrop'
 import { resolveVideoSrc } from './videoRefs'
-import { canCropOnBackend, cropVideoOnBackend } from './videoCropService'
+import { BACKEND_CROP_MAX_SOURCE_BYTES, canCropOnBackend, cropVideoOnBackend, isSourceTooLarge } from './videoCropService'
 import { createPendingVideoNode, failVideoNode, writeVideoResult, type VideoOpsContext } from './videoOps'
 
 /**
@@ -23,6 +23,13 @@ export async function cropNodeWithBackend(
 ): Promise<boolean | null> {
   const data = ctx.get('doc').getNode(nodeId)?.data
   if (!data) return false
+  const sourceBytes = typeof data.videoSize === 'number' ? data.videoSize : undefined
+  if (isSourceTooLarge(sourceBytes)) {
+    ctx.tryGet<{ info?(message: string): void }>('notify')?.info?.(
+      '源视频超过 ' + Math.round(BACKEND_CROP_MAX_SOURCE_BYTES / 1024 / 1024) + 'MB，本次按取景式裁剪（只改画面范围，不重编码）。',
+    )
+    return null
+  }
   const srcUrl = await resolveVideoSrc(ctx, data)
   if (!srcUrl) return null
   const sourceDuration = Number(data.videoDuration) || 0
@@ -64,6 +71,7 @@ export async function cropNodeWithBackend(
     nodeId,
     srcUrl,
     rect,
+    ...(sourceBytes !== undefined ? { sourceBytes } : {}),
     onFailure: (failure) => { backendReason = failure.message },
   })
   if (!result) return failed('后台裁剪失败（源视频可能不是画布资源，或 ffmpeg 转码出错）')

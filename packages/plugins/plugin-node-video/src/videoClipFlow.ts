@@ -6,7 +6,7 @@
  */
 import type { Context } from '@plume-canvas/plugin-sdk'
 import { resolveVideoSrc } from './videoRefs'
-import { canCropOnBackend, cutVideoOnBackend } from './videoCropService'
+import { canCropOnBackend, cutVideoOnBackend, isSourceTooLarge } from './videoCropService'
 import { createPendingVideoNode, failVideoNode, writeVideoResult, type VideoOpsContext } from './videoOps'
 
 /**
@@ -23,6 +23,13 @@ export async function clipNodeWithBackend(
 ): Promise<boolean | null> {
   const data = ctx.get('doc').getNode(nodeId)?.data
   if (!data) return false
+  const sourceBytes = typeof data.videoSize === 'number' ? data.videoSize : undefined
+  if (isSourceTooLarge(sourceBytes)) {
+    ctx.tryGet<{ info?(message: string): void }>('notify')?.info?.(
+      '源视频超过 200MB，本次按播放区间剪辑（不重新编码）。',
+    )
+    return null
+  }
   const srcUrl = await resolveVideoSrc(ctx, data)
   if (!srcUrl) return null
   // 先问后台有没有 ffmpeg：没有就走老的元数据式，不留下一个注定失败的占位节点。
@@ -51,6 +58,7 @@ export async function clipNodeWithBackend(
     srcUrl,
     start,
     end,
+    ...(sourceBytes !== undefined ? { sourceBytes } : {}),
     onFailure: (failure) => { backendReason = failure.message },
   })
   if (!result) return failed('后台剪辑失败（源视频可能不是画布资源，或 ffmpeg 转码出错）')

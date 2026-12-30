@@ -20,6 +20,7 @@
  * 本文件锁住这两态：平时铺满（无空隙）、裁剪时完整可见（几何一致）。
  */
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { createSSRApp, h, type Component } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { RENDER_CONTEXT_KEY, type CanvasRenderContext } from '@plume-canvas/canvas-render'
@@ -102,6 +103,16 @@ describe('裁剪中：图片切回完整可见（与裁剪框几何一致）', (
     endCrop('n1')
     const html = await render('n1', { url: IMG, imageWidth: 1600, imageHeight: 900 })
     expect(imgTag(html)).toContain('is-fill-cover')
+  })
+})
+
+describe('换图：旧变体地址立即作废', () => {
+  it('imageUrl 的 watch 清掉 loadedVariant，避免一直显示上一张图的变体', () => {
+    const src = readFileSync(new URL('../ImageContent.vue', import.meta.url), 'utf-8')
+    const start = src.indexOf('watch(imageUrl, (prev)')
+    expect(start, '找不到换图 watch').toBeGreaterThan(-1)
+    const block = src.slice(start, src.indexOf('})', start))
+    expect(block).toMatch(/loadedVariant\.value = ''/)
   })
 })
 

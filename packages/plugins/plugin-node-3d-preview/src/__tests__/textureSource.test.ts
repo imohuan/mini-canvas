@@ -5,6 +5,7 @@ import {
   findUpstreamImageRef,
   upstreamSourceFields,
   resolveUpstreamImageFields,
+  textureSourceSignature,
 } from '../textureSource'
 
 describe('pickTextureUrl', () => {
@@ -143,5 +144,64 @@ describe('resolveUpstreamImageFields：能力优先、扫边兜底（新节点�
 
   it('两边都没有 → null（显示空态，不拼假地址）', () => {
     expect(resolveUpstreamImageFields({ media: null, legacy: null })).toBeNull()
+  })
+})
+
+describe('textureSourceSignature：拖拽刷新不触发重取上游接口', () => {
+  const base = {
+    own: { resourceId: 'own-ref', url: '' },
+    targetId: 'me',
+    edges: [{ source: 'up', target: 'me' }],
+    nodes: [
+      { id: 'me', data: { resourceId: 'own-ref' } },
+      { id: 'up', data: { resourceId: 'up-ref', url: '' } },
+    ],
+  }
+
+  it('节点/边数组换新引用但有效字段不变 → 签名不变', () => {
+    const a = textureSourceSignature(base)
+    const b = textureSourceSignature({
+      own: { ...base.own },
+      targetId: 'me',
+      edges: base.edges.map((e) => ({ ...e })),
+      nodes: [
+        { id: 'me', data: { resourceId: 'own-ref', position: { x: 1, y: 2 } } },
+        { id: 'up', data: { resourceId: 'up-ref', position: { x: 9, y: 9 } } },
+        { id: 'other', data: { url: 'unrelated.png' } },
+      ],
+    })
+    expect(b).toBe(a)
+  })
+
+  it('自身或上游的 resourceId/url 变化 → 签名变化', () => {
+    const a = textureSourceSignature(base)
+    expect(textureSourceSignature({ ...base, own: { resourceId: 'own-ref-2' } })).not.toBe(a)
+    expect(textureSourceSignature({ ...base, own: { url: '/own.png' } })).not.toBe(a)
+    expect(
+      textureSourceSignature({
+        ...base,
+        nodes: [
+          { id: 'me', data: { resourceId: 'own-ref' } },
+          { id: 'up', data: { resourceId: 'up-ref', url: '/up.png' } },
+        ],
+      }),
+    ).not.toBe(a)
+  })
+
+  it('连到别人的边或无关节点变化不影响签名；连到自己的上游变化才影响', () => {
+    const a = textureSourceSignature(base)
+    expect(
+      textureSourceSignature({
+        ...base,
+        edges: [...base.edges, { source: 'other', target: 'someone-else' }],
+        nodes: [...base.nodes, { id: 'unrelated', data: { url: '/x.png' } }],
+      }),
+    ).toBe(a)
+    expect(
+      textureSourceSignature({
+        ...base,
+        edges: [{ source: 'up', target: 'me' }, { source: 'up2', target: 'me' }],
+      }),
+    ).not.toBe(a)
   })
 })

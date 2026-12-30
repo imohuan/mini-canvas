@@ -182,6 +182,28 @@ export class ThumbCache {
   private store = new Map<string, Map<string, TierImage>>()
   /** 进行中的生成：同一（源 + 名字）并发只跑一次 */
   private pending = new Map<string, Promise<TierImage | null>>()
+  /**
+   * 本缓存**自己创建**的 objectURL。
+   *
+   * 只释放自己造的：resources.resolve(ref) 返回的地址由资源服务（如本地 IndexedDB 适配器）
+   * 共享缓存，多个节点可能指向同一个 URL；谁卸载谁 revoke 会把别的节点正在显示的图一起弄坏。
+   */
+  private readonly owned = new Set<string>()
+
+  /** 记下 objectURL 所有权（只有 blob: 才需要回收） */
+  private own(url: string): void {
+    if (url.startsWith('blob:')) this.owned.add(url)
+  }
+
+  /** 归还本缓存拥有的地址；不是自己造的一律不碰 */
+  private release(url: string): void {
+    if (!this.owned.delete(url)) return
+    try {
+      URL.revokeObjectURL(url)
+    } catch {
+      /* 环境不支持 → 忽略 */
+    }
+  }
 
   /**
    * 内存缓存的键 = **源 + 名字**。
@@ -249,6 +271,7 @@ export class ThumbCache {
       const blob = await doRender(src, box, quality)
       if (!blob) return null
       let url = URL.createObjectURL(blob)
+      this.own(url)
       // ③ 存回资源库（固定名 + derived）：下次就命中①了
       if (ref && resources) {
         try {
@@ -260,7 +283,7 @@ export class ThumbCache {
           })
           const resolved = await resources.resolve(stored)
           if (resolved) {
-            URL.revokeObjectURL(url)
+            this.release(url)
             url = resolved
           }
         } catch {
@@ -272,7 +295,7 @@ export class ThumbCache {
       const existing = perTier.get(variant)
       if (existing) {
         // 竞态：别人先写好了 → 用他那一份（自己这份的 objectURL 归还，避免泄漏）
-        if (url !== existing.url) URL.revokeObjectURL(url)
+        if (url !== existing.url) this.release(url)
         return existing
       }
       perTier.set(variant, made)
@@ -288,7 +311,7 @@ export class ThumbCache {
   /** 清掉某个源的全部档位（换图时调）：释放 objectURL，避免泄漏 */
   clearSource(src?: string): void {
     const drop = (source: string, map: Map<string, TierImage>): void => {
-      for (const img of map.values()) URL.revokeObjectURL(img.url)
+      for (const img of map.values()) this.release(img.url)
       this.store.delete(source)
     }
     if (src === undefined) {

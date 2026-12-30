@@ -16,8 +16,9 @@
  * 用户实测「视频能播，一点裁剪就说不是画布资源」正是这条。
  */
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 // @ts-expect-error 后台插件是纯 JS（外挂形态，不参与本包 TS 编译）
-import { isSafeResourceName, parseResourceName, parseResourceRef, apply } from '../../server/plugin-video-crop.js'
+import { isSafeResourceName, parseResourceName, parseResourceRef, apply, MAX_SOURCE_BYTES } from '../../server/plugin-video-crop.js'
 
 const CANVAS = '824e779f34314f86'
 
@@ -193,5 +194,48 @@ describe('路由层：槽位名不再被"不是画布资源"挡掉', () => {
     // 文件读不到 → 404「源视频不存在」；重点是没有在「不是画布资源」那一步被拒
     expect(res.status).toBe(404)
     expect(res.payload.error).toBe('源视频不存在')
+  })
+})
+
+describe('后台任务锁与源大小闸门', () => {
+  function boot(store: { read(canvasId: string, name: string): Promise<Uint8Array | undefined> }) {
+    const routes = new Map<string, (c: unknown) => unknown>()
+    const ctx = {
+      routes: {
+        post: (path: string, fn: (c: unknown) => unknown) => void routes.set(path, fn),
+        get: (path: string, fn: (c: unknown) => unknown) => void routes.set(path, fn),
+      },
+      get: (name: string) => (name === 'canvasResources' ? store : undefined),
+    }
+    apply(ctx)
+    return routes
+  }
+
+  function call(fn: (c: unknown) => unknown, body: Record<string, unknown>) {
+    const c = {
+      req: { json: async () => body },
+      json: (payload: unknown, status?: number) => ({ status: status ?? 200, payload }),
+    }
+    return fn(c) as Promise<{ status: number; payload: { ok: boolean; error?: string } }>
+  }
+
+  it('源视频超过 200MB → 413，不进入 ffmpeg', async () => {
+    const routes = boot({
+      read: async () => ({ byteLength: MAX_SOURCE_BYTES + 1 }) as unknown as Uint8Array,
+    })
+    const res = await call(routes.get('/api/video-crop')!, {
+      canvasId: CANVAS,
+      nodeId: 'n-big',
+      srcUrl: '/api/canvases/' + CANVAS + '/resources/0123456789abcdef.mp4',
+      rect: { x: 0, y: 0, width: 100, height: 100 },
+    })
+    expect(res.status).toBe(413)
+    expect(res.payload.error).toContain('200MB')
+  })
+
+  it('任务锁以 canvasId:nodeId 为键（不同画布同节点 id 不互相挡）', () => {
+    const src = readFileSync(new URL('../../server/plugin-video-crop.js', import.meta.url), 'utf-8')
+    expect(src).toContain("const taskKey = canvasId + ':' + nodeId")
+    expect(src).not.toMatch(/running\.(has|set|delete)\(nodeId\)/)
   })
 })

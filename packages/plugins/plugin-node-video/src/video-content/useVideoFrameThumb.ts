@@ -39,6 +39,8 @@ export function useVideoFrameThumb(options: VideoFrameThumbOptions) {
 
   const unifiedThumb = ref<string>('')
   const thumbLoading = ref(true)
+  /** 异步任务序号：每次依赖变化 +1；旧任务回来后发现序号变了就丢弃结果 */
+  let thumbToken = 0
   watch(
     [
       videoUrl,
@@ -52,6 +54,7 @@ export function useVideoFrameThumb(options: VideoFrameThumbOptions) {
       () => tierCfg.value.quality,
     ],
     async () => {
+      const token = ++thumbToken
       const src = videoUrl.value
       if (!src) { unifiedThumb.value = ''; thumbLoading.value = false; return }
       thumbLoading.value = true
@@ -68,7 +71,9 @@ export function useVideoFrameThumb(options: VideoFrameThumbOptions) {
          */
         let url: string | null = null
         for (let attempt = 0; attempt < 3 && !url; attempt++) {
+          if (token !== thumbToken || videoUrl.value !== src) return
           if (attempt > 0) await new Promise((r) => setTimeout(r, 400))
+          if (token !== thumbToken || videoUrl.value !== src) return
           url = await unifiedThumbOf(src, frameResources(), {
             tier: wantTier,
             width: box.width,
@@ -78,11 +83,14 @@ export function useVideoFrameThumb(options: VideoFrameThumbOptions) {
             frameHeight: videoHeight.value,
           })
         }
+        // 旧视频的帧图不能盖掉新视频的（快速换源 / 缩放档位变化时丢弃过期结果）
+        if (token !== thumbToken || videoUrl.value !== src) return
         unifiedThumb.value = url ?? ''
       } catch {
+        if (token !== thumbToken || videoUrl.value !== src) return
         unifiedThumb.value = ''
       } finally {
-        thumbLoading.value = false
+        if (token === thumbToken) thumbLoading.value = false
       }
     },
     { immediate: true },
@@ -106,6 +114,7 @@ export function useVideoFrameThumb(options: VideoFrameThumbOptions) {
   }
 
   function dispose(): void {
+    thumbToken += 1
     tierSettingOff?.dispose()
   }
 

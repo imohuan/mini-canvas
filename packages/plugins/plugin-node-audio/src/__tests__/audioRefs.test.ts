@@ -46,5 +46,15 @@ describe('resolveAudioSrc', () => {
     })
     expect(await resolveAudioSrc(throwing, { resourceId: 'res-1', url: 'blob:y' })).toBe('blob:y')
   })
+
+  it('历史数据把已解析地址塞进 resourceId → 直接当地址用，不再问资源服务', async () => {
+    let called = false
+    const ctx = ctxWith(async () => { called = true; return 'blob:wrong' })
+    expect(await resolveAudioSrc(ctx, { resourceId: 'blob:already-a-url' })).toBe('blob:already-a-url')
+    expect(await resolveAudioSrc(ctx, { resourceId: '/api/canvases/c1/resources/a.mp3' })).toBe(
+      '/api/canvases/c1/resources/a.mp3',
+    )
+    expect(called).toBe(false)
+  })
 })
 

@@ -20,6 +20,7 @@ interface Harness {
     getNode(id: string): { id: string; type?: string; parentId?: string; position: { x: number; y: number }; size?: { w: number; h: number }; data?: Record<string, unknown> } | undefined
     getNodes(): Array<{ id: string; type?: string; parentId?: string; position: { x: number; y: number }; size?: { w: number; h: number }; data?: Record<string, unknown> }>
     updateNode(id: string, patch: Record<string, unknown>): unknown
+    undo(): void
   }
   stop(): void
 }
@@ -90,6 +91,15 @@ describe('applyStoryboardDrop：拖出分镜组解父', () => {
     expect(img.position).toEqual({ x: 1008, y: 1042 })
     expect(img.size).toEqual({ w: 320, h: 240 })
     expect(h.doc.getNode('board')!.data?.slots).toEqual([null, null, null, null])
+  })
+
+  it('拖出分镜组是一次事务：一次撤销同时恢复槽位表与节点', () => {
+    applyStoryboardDrop(h.ctx, { nodeId: 'img', position: { x: 200, y: 200 } })
+    h.doc.undo()
+    expect(h.doc.getNode('board')!.data?.slots).toEqual(['img', null, null, null])
+    const img = h.doc.getNode('img')!
+    expect(img.parentId).toBe('board')
+    expect(img.position).toEqual({ x: 8, y: 42 })
   })
 
   it('拖到卡片外（宿主已先写相对坐标）：仍必须解父，且落在正确绝对位置', () => {
@@ -188,6 +198,18 @@ describe('applyStoryboardDrop：一槽一图（外部拖入）', () => {
     ])
     applyStoryboardDrop(h.ctx, { nodeId: 'vid2', position: { x: 1300, y: 1300 } })
     expect(h.doc.getNode('extra')!.parentId).toBeUndefined()
+  })
+
+  it('拖入 + 挤出是一次事务：一次撤销把槽位表、新节点和被挤出的节点一起恢复', () => {
+    applyStoryboardDrop(h.ctx, { nodeId: 'vid2', position: { x: 1010, y: 1010 } })
+    expect(h.doc.getNode('board')!.data?.slots).toEqual(['vid2', null, null, null])
+    expect(h.doc.getNode('img')!.parentId).toBeUndefined()
+    expect(h.doc.getNode('vid2')!.parentId).toBe('board')
+    h.doc.undo()
+    expect(h.doc.getNode('board')!.data?.slots).toEqual(['img', null, null, null])
+    expect(h.doc.getNode('img')!.parentId).toBe('board')
+    expect(h.doc.getNode('vid2')!.parentId).toBeUndefined()
+    expect(h.doc.getNode('vid2')!.position).toEqual({ x: 200, y: 200 })
   })
 
   /**

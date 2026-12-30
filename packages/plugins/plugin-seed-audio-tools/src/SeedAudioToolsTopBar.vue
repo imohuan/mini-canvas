@@ -10,12 +10,13 @@
  * - 音频节点：音频分轨 → 勾选人声 / 背景音乐 / 音效 → 开始分轨；
  * - 视频节点：视频翻译 → 目标语言 / 人声增强 / 输出视频 / 输出字幕 / 源字幕 → 开始翻译。
  *
- * 会话态（运行中）放在本组件内：菜单关掉后请求继续跑，跑完弹通知。
+ * 会话态（运行中）提到模块级 jobControl：菜单关掉后请求继续跑，组件卸载会取消在飞请求。
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useCanvasRender, useSoleNodeSelected, useUiComponent, ToolbarIcon } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/canvas-data'
 import { ARK_DEFAULT_BASE, ARK_DEFAULT_MODEL } from './config'
+import { abortJob, endJob, isJobRunning, startJob } from './jobControl'
 import {
   DUBBING_LANGUAGES,
   STEM_LABELS,
@@ -80,7 +81,16 @@ const enhancement = ref<DialogueEnhancement>('off')
 const includeVideo = ref(false)
 const includeSubtitles = ref(true)
 const includeSourceSubtitles = ref(false)
-const running = ref(false)
+// 运行态放模块级（跨卸载存活）：组件重挂后仍能知道该节点正在跑，避免重复提交
+const running = computed(() => isJobRunning(nodeId.value))
+
+// 组件卸载或切到别的节点：取消在飞请求，不留下后台继续跑的孤儿任务
+onBeforeUnmount(() => {
+  if (nodeId.value) abortJob(nodeId.value)
+})
+watch(nodeId, (next, prev) => {
+  if (prev && prev !== next) abortJob(prev)
+})
 
 function toggleStem(kind: StemKind, on: boolean): void {
   const next = new Set(stems.value)
@@ -133,8 +143,10 @@ function readConfig(): { apiKey: string; baseUrl: string; model: string; uploadU
 /** 统一的运行外壳：loading 通知原地替换成成功 / 失败；进度同时写到节点状态层 */
 async function runWithProgress(
   title: string,
-  fn: (onProgress: (p: Progress) => void) => Promise<string>,
+  fn: (onProgress: (p: Progress) => void, signal: AbortSignal) => Promise<string>,
 ): Promise<void> {
+  const controller = startJob(nodeId.value)
+  if (!controller) return
   const ops = ctx as unknown as OpsCtx
   const notify = ctx.tryGet<Record<string, (msg: string, opts?: unknown) => void>>('notify')
   const id = notify?.loading?.(title, { duration: Infinity })
@@ -143,6 +155,7 @@ async function runWithProgress(
     updateNodeRuntime?(id: string, patch: { data: Record<string, unknown> }): void
   }>('doc')
   const onProgress = (p: Progress): void => {
+    if (controller.signal.aborted) return
     const node = docs?.getNode(nodeId.value)
     if (!node) return
     docs?.updateNodeRuntime?.(nodeId.value, {
@@ -156,19 +169,23 @@ async function runWithProgress(
       },
     })
   }
-  running.value = true
   try {
-    const summary = await fn(onProgress)
+    const summary = await fn(onProgress, controller.signal)
     notifyUser(ops, 'success', summary, id ? { id } : undefined)
     docs?.updateNodeRuntime?.(nodeId.value, { data: { runState: { status: 'done', progress: 100 } } })
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    notifyUser(ops, 'error', '处理失败：' + message, id ? { id } : undefined)
-    docs?.updateNodeRuntime?.(nodeId.value, {
-      data: { runState: { status: 'error', label: '处理失败', message, reason: message } },
-    })
+    if (controller.signal.aborted) {
+      notifyUser(ops, 'warning', '已取消', id ? { id } : undefined)
+      docs?.updateNodeRuntime?.(nodeId.value, { data: { runState: { status: 'done', progress: 0 } } })
+    } else {
+      const message = err instanceof Error ? err.message : String(err)
+      notifyUser(ops, 'error', '处理失败：' + message, id ? { id } : undefined)
+      docs?.updateNodeRuntime?.(nodeId.value, {
+        data: { runState: { status: 'error', label: '处理失败', message, reason: message } },
+      })
+    }
   } finally {
-    running.value = false
+    endJob(nodeId.value, controller)
   }
 }
 
@@ -180,11 +197,12 @@ async function runSeparate(): Promise<void> {
     return
   }
   const picked = [...stems.value]
-  await runWithProgress('正在分轨…', async (onProgress) => {
+  await runWithProgress('正在分轨…', async (onProgress, signal) => {
     const res = await separateAudio(ctx as unknown as OpsCtx, cfg, {
       nodeId: nodeId.value,
       stems: picked,
       onProgress,
+      signal,
     })
     return res.nodeIds.length > 0 ? '分轨完成：' + res.nodeIds.length + ' 条音轨' : '分轨完成（已写回原节点）'
   })
@@ -198,7 +216,7 @@ async function runDubbing(): Promise<void> {
   const wantVideo = includeVideo.value
   const wantSubs = includeSubtitles.value
   const wantSourceSubs = includeSourceSubtitles.value
-  await runWithProgress('正在翻译视频…', async (onProgress) => {
+  await runWithProgress('正在翻译视频…', async (onProgress, signal) => {
     const res = await dubVideo(ctx as unknown as OpsCtx, cfg, {
       nodeId: nodeId.value,
       targetLanguage: lang,
@@ -208,6 +226,7 @@ async function runDubbing(): Promise<void> {
       includeSourceSubtitles: wantSourceSubs,
       upload: { url: cfg.uploadUrl, token: cfg.uploadToken },
       onProgress,
+      signal,
     })
     const parts: string[] = []
     if (res.videoNodeId) parts.push('视频')

@@ -224,7 +224,7 @@ export function apply(ctx: Context) {
   ctx.commands.register({
     id: 'audio:download',
     title: '下载音频',
-    run: (_c, payload) => {
+    run: async (_c, payload) => {
       const { nodeId } = (payload ?? {}) as { nodeId?: string }
       if (!nodeId) return false
       return downloadAudioNode(ops, nodeId)

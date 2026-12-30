@@ -41,6 +41,13 @@ const CROP_TIMEOUT_MS = 120_000
 const PING_TIMEOUT_MS = 5_000
 /** 源视频超过这个大小就不走后台（几十兆以上的转码要很久，阻塞体验） */
 const MAX_SOURCE_BYTES = 200 * 1024 * 1024
+/** 「不可用」结果的重试间隔：一次网络抖动不能把后台能力永久判死 */
+export const BACKEND_PROBE_RETRY_MS = 30_000
+
+/** 源视频字节数是否超过后台转码上限（未知大小不算超限，由后台读文件后再兜底） */
+export function isSourceTooLarge(bytes: unknown): boolean {
+  return typeof bytes === 'number' && Number.isFinite(bytes) && bytes > MAX_SOURCE_BYTES
+}
 
 export interface BackendCropResult {
   /** 新视频的同源地址（写进节点 `url` 用） */
@@ -113,22 +120,25 @@ export function currentCanvasId(): string {
 /**
  * 后台是否具备真裁剪能力（装了这个插件、接口活着）。
  *
- * 结果缓存在模块里：一次页面生命周期问一次就够（接口不会中途消失；
- * 真失败了调用点还有回落，不会因为缓存了 true 就卡死）。
+ * 成功结果在页面生命周期内缓存；失败只缓存一段时间（BACKEND_PROBE_RETRY_MS），
+ * 否则一次瞬时网络抖动会把后台能力永久判成不可用，用户之后所有操作都只能回落。
  */
 let backendAvailable: boolean | null = null
+let backendCheckedAt = 0
 
 export async function canCropOnBackend(): Promise<boolean> {
-  if (backendAvailable !== null) return backendAvailable
+  if (backendAvailable === true) return true
+  if (backendAvailable === false && Date.now() - backendCheckedAt < BACKEND_PROBE_RETRY_MS) return false
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timer = controller ? setTimeout(() => controller.abort(), PING_TIMEOUT_MS) : null
   try {
     const res = await fetch(PING_ENDPOINT, { method: 'GET', ...(controller ? { signal: controller.signal } : {}) })
     backendAvailable = res.ok
   } catch {
-    // 超时 / 连不上 / 404 都算"没有"：调用点各自有回落（取景式裁剪等），不会卡住用户
+    // 超时 / 连不上 / 404 都算"暂时没有"：调用点各自有回落，过一会儿重新探测
     backendAvailable = false
   } finally {
+    backendCheckedAt = Date.now()
     if (timer) clearTimeout(timer)
   }
   return backendAvailable
@@ -137,6 +147,7 @@ export async function canCropOnBackend(): Promise<boolean> {
 /** 仅测试用：清掉探针缓存 */
 export function resetCropBackendProbe(): void {
   backendAvailable = null
+  backendCheckedAt = 0
 }
 
 /**
@@ -150,10 +161,16 @@ export async function cropVideoOnBackend(input: {
   nodeId: string
   srcUrl: string
   rect: Rect
+  /** 源视频字节数（调用方从节点 data.videoSize 提供；超限不发送请求） */
+  sourceBytes?: number
   /** 后台给了明确失败原因时回调（调用方据此把原因写到占位节点上） */
   onFailure?: (failure: BackendFailure) => void
 }): Promise<BackendCropResult | undefined> {
   if (!input.nodeId || !input.srcUrl) return undefined
+  if (isSourceTooLarge(input.sourceBytes)) {
+    input.onFailure?.({ message: '源视频超过 200MB，不走上后台转码（请改用较小的视频）', status: 413 })
+    return undefined
+  }
   if (!(await canCropOnBackend())) return undefined
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -217,11 +234,17 @@ export async function cutVideoOnBackend(input: {
   srcUrl: string
   start: number
   end: number
+  /** 源视频字节数（调用方从节点 data.videoSize 提供；超限不发送请求） */
+  sourceBytes?: number
   /** 后台给了明确失败原因时回调（调用方据此把原因写到占位节点上） */
   onFailure?: (failure: BackendFailure) => void
 }): Promise<BackendCutResult | undefined> {
   if (!input.nodeId || !input.srcUrl) return undefined
   if (!(input.end > input.start)) return undefined
+  if (isSourceTooLarge(input.sourceBytes)) {
+    input.onFailure?.({ message: '源视频超过 200MB，不走上后台转码（请改用较小的视频）', status: 413 })
+    return undefined
+  }
   if (!(await canCropOnBackend())) return undefined
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -274,10 +297,16 @@ export async function cutVideoOnBackend(input: {
 export async function extractAudioOnBackend(input: {
   nodeId: string
   srcUrl: string
+  /** 源视频字节数（调用方从节点 data.videoSize 提供；超限不发送请求） */
+  sourceBytes?: number
   /** 后台给了明确失败原因时回调（调用方据此把原因写到占位节点上） */
   onFailure?: (failure: BackendFailure) => void
 }): Promise<BackendAudioResult | undefined> {
   if (!input.nodeId || !input.srcUrl) return undefined
+  if (isSourceTooLarge(input.sourceBytes)) {
+    input.onFailure?.({ message: '源视频超过 200MB，不走上后台转码（请改用较小的视频）', status: 413 })
+    return undefined
+  }
   if (!(await canCropOnBackend())) return undefined
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null

@@ -30,6 +30,35 @@ export const STEM_LABELS: Record<StemKind, string> = {
   sfx: '音效',
 }
 
+/** 分轨输入的客户端限制（与文档 / 方舟报错口径一致：2 秒～6 分钟、≤ 90 MB） */
+export const MAX_SEPARATE_BYTES = 90 * 1024 * 1024
+export const MIN_SEPARATE_SECONDS = 2
+export const MAX_SEPARATE_SECONDS = 6 * 60
+
+/**
+ * 在把音频转 base64 上传前做本地限制检查，超限直接给一句能照做的中文。
+ * 字节数或时长未知时跳过对应项（后台仍会校验）。
+ */
+export function assertSeparateAudioLimits(input: { bytes?: number; duration?: number }): void {
+  if (typeof input.bytes === 'number' && Number.isFinite(input.bytes) && input.bytes > MAX_SEPARATE_BYTES) {
+    const mb = (input.bytes / 1024 / 1024).toFixed(1)
+    throw new Error('音频文件太大（' + mb + ' MB），分轨最多支持 ' + (MAX_SEPARATE_BYTES / 1024 / 1024) + ' MB')
+  }
+  if (typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration > 0) {
+    if (input.duration < MIN_SEPARATE_SECONDS) {
+      throw new Error('音频太短（' + input.duration.toFixed(1) + ' 秒），分轨至少需要 ' + MIN_SEPARATE_SECONDS + ' 秒')
+    }
+    if (input.duration > MAX_SEPARATE_SECONDS) {
+      throw new Error('音频太长（' + Math.round(input.duration) + ' 秒），分轨最长支持 6 分钟')
+    }
+  }
+}
+
+/** 协作式取消检查：每个耗时步骤之间调用，卸载取消后尽快停手 */
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error('已取消')
+}
+
 /** 画布服务最小面 */
 export interface OpsCtx {
   tryGet<T = unknown>(name: string): T | undefined
@@ -112,11 +141,16 @@ export async function separateAudio(
   const node = doc?.getNode(input.nodeId)
   if (!doc || !node) throw new Error('找不到这个音频节点')
   input.onProgress?.({ label: '正在分轨', message: '读取音频…' })
+  const knownDuration = typeof node.data.audioDuration === 'number' ? node.data.audioDuration : undefined
+  assertSeparateAudioLimits({ duration: knownDuration })
   const src = await nodeMediaUrl(ctx, node)
   if (!src) throw new Error('这个音频节点还没有音频')
   const blob = await fetchBlob(src, input.signal)
+  assertSeparateAudioLimits({ bytes: blob.size, duration: knownDuration })
+  throwIfAborted(input.signal)
   const name = mediaNameOf(node, 'audio')
   const dataUrl = await blobToDataUrl(blob, mimeOfAudioName(name))
+  throwIfAborted(input.signal)
 
   input.onProgress?.({ label: '正在分轨', message: '方舟处理中，最长 6 分钟…' })
   const generation = await callArk(
@@ -144,11 +178,13 @@ export async function separateAudio(
   const baseName = name.replace(/\.[^.]+$/, '') || '音频'
   const nodeIds: string[] = []
   for (let i = 0; i < generation.audios.length; i++) {
+    throwIfAborted(input.signal)
     const track = generation.audios[i]
     const label = trackLabel(track, i)
     const blobTrack = await fetchBlob(track.url, input.signal)
     const fileName = audioFileName(label, track.url)
     const saved = await saveMedia(ctx, blobTrack, 'audio', fileName)
+    throwIfAborted(input.signal)
     const created = createDownstream(ctx, input.nodeId, 'audio', {
       ...(saved.resourceId ? { resourceId: saved.resourceId } : {}),
       url: saved.url,
@@ -270,10 +306,12 @@ export async function dubVideo(
   const node = doc?.getNode(input.nodeId)
   if (!doc || !node) throw new Error('找不到这个视频节点')
   input.onProgress?.({ label: '正在翻译', message: '读取视频…' })
+  throwIfAborted(input.signal)
   const src = await nodeMediaUrl(ctx, node)
   if (!src) throw new Error('这个视频节点还没有视频')
   const name = mediaNameOf(node, 'video')
   const blob = await fetchBlob(src, input.signal)
+  throwIfAborted(input.signal)
   input.onProgress?.({ label: '正在翻译', message: '准备公网地址…' })
   const publicUrl = await preparePublicVideo(src, blob, name, {
     url: input.upload.url,
@@ -311,6 +349,7 @@ export async function dubVideo(
   )
 
   input.onProgress?.({ label: '正在翻译', message: '保存结果…' })
+  throwIfAborted(input.signal)
   const baseName = name.replace(/\.[^.]+$/, '') || '视频'
   const langLabel = DUBBING_LANGUAGES.find((l) => l.value === input.targetLanguage)?.label ?? input.targetLanguage
   let videoNodeId: string | undefined
@@ -318,7 +357,9 @@ export async function dubVideo(
   const subtitleNodeIds: string[] = []
 
   if (generation.videoUrl) {
+    throwIfAborted(input.signal)
     const videoBlob = await fetchBlob(generation.videoUrl, input.signal)
+    throwIfAborted(input.signal)
     const saved = await saveMedia(ctx, videoBlob, 'video', baseName + ' · ' + langLabel + '.mp4')
     videoNodeId = createDownstream(ctx, input.nodeId, 'video', {
       ...(saved.resourceId ? { resourceId: saved.resourceId } : {}),
@@ -327,8 +368,10 @@ export async function dubVideo(
     })
   }
   for (let i = 0; i < generation.audios.length; i++) {
+    throwIfAborted(input.signal)
     const track = generation.audios[i]
     const blobAudio = await fetchBlob(track.url, input.signal)
+    throwIfAborted(input.signal)
     const fileName = audioFileName(baseName + ' · ' + langLabel, track.url)
     const saved = await saveMedia(ctx, blobAudio, 'audio', fileName)
     const id = createDownstream(ctx, videoNodeId ?? input.nodeId, 'audio', {
@@ -345,8 +388,10 @@ export async function dubVideo(
     ...generation.subtitlesSource.map((sub) => ({ sub, tag: '原文' })),
   ]
   for (let i = 0; i < subs.length; i++) {
+    throwIfAborted(input.signal)
     const { sub, tag } = subs[i]
     const text = await fetchText(sub.url, input.signal)
+    throwIfAborted(input.signal)
     if (!text.trim()) continue
     const id = createDownstream(ctx, input.nodeId, 'text', {
       text: '【' + baseName + ' · ' + tag + '字幕 · ' + sub.format.toUpperCase() + '】\n' + text,

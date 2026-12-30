@@ -14,12 +14,15 @@ import type { CanvasNode } from '@plume-canvas/canvas-data'
  */
 export const TYPE_PRESETS: Record<string, { label: string; bg: string; fg: string }> = {
   image: { label: '图片', bg: '#ede9fe', fg: '#6d28d9' }, // violet · 主题色白名单: 节点类型徽章标识色
-  panorama: { label: '全景', bg: '#cffafe', fg: '#0e7490' }, // cyan · 主题色白名单: 节点类型徽章标识色
+  '3d-preview': { label: '全景', bg: '#cffafe', fg: '#0e7490' }, // cyan · 主题色白名单: 节点类型徽章标识色
   video: { label: '视频', bg: '#fce7f3', fg: '#be185d' }, // pink · 主题色白名单: 节点类型徽章标识色
+  audio: { label: '音频', bg: '#ffedd5', fg: '#c2410c' }, // orange · 主题色白名单: 节点类型徽章标识色
   'image-compare': { label: '对比图', bg: '#fef3c7', fg: '#b45309' }, // amber · 主题色白名单: 节点类型徽章标识色
   group: { label: '分组', bg: '#dbeafe', fg: '#1d4ed8' }, // blue · 主题色白名单: 节点类型徽章标识色
+  storyboard: { label: '分镜组', bg: '#e0f2fe', fg: '#0369a1' }, // sky · 主题色白名单: 节点类型徽章标识色
   text: { label: '文本', bg: '#dcfce7', fg: '#15803d' }, // green · 主题色白名单: 节点类型徽章标识色
   temp: { label: '临时', bg: '#e5e7eb', fg: '#4b5563' }, // gray · 主题色白名单: 节点类型徽章标识色
+  'temp-target': { label: '临时', bg: '#e5e7eb', fg: '#4b5563' }, // gray · 主题色白名单: 节点类型徽章标识色
 }
 export const TYPE_FALLBACK = { label: '自定义', bg: '#f3f4f6', fg: '#6b7280' } // 主题色白名单: 节点类型徽章标识色（兜底）
 

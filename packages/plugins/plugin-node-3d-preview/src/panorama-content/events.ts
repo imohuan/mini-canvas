@@ -17,6 +17,8 @@ export interface PanoramaEventsOptions {
   three: () => PanoramaThreeState
   /** 退出交互时同步重置拖拽标记 */
   dragging: Ref<boolean>
+  /** 视角变化后请求重绘一帧（按需渲染） */
+  requestRender?: () => void
 }
 
 export interface PanoramaEventsApi {
@@ -62,6 +64,7 @@ export function usePanoramaEvents(options: PanoramaEventsOptions): PanoramaEvent
         e.clientY - dragStart.y,
       )
       options.three().view.target = { ...options.three().view.target, lon: next.lon, lat: next.lat }
+      options.requestRender?.()
     }
     const onPointerUp = (e: PointerEvent): void => {
       if (!dragging.value) return
@@ -75,6 +78,7 @@ export function usePanoramaEvents(options: PanoramaEventsOptions): PanoramaEvent
       e.preventDefault()
       e.stopPropagation()
       options.three().view.target = applyZoom(options.three().view.target, e.deltaY)
+      options.requestRender?.()
     }
 
     el.addEventListener('pointerdown', onPointerDown)
@@ -96,6 +100,7 @@ export function usePanoramaEvents(options: PanoramaEventsOptions): PanoramaEvent
   /** 重置视角（回到初始朝向与视野角） */
   function onReset(): void {
     options.three().view.target = resetView()
+    options.requestRender?.()
   }
 
   /** 双击进入交互模式（预览态才有意义；失败态不进） */

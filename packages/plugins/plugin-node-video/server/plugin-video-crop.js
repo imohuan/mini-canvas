@@ -115,8 +115,15 @@ function round3(v) {
   return Math.round(Number(v) * 1000) / 1000
 }
 
-/** 正在跑的任务：nodeId → Promise（同节点判重） */
+/** 正在跑的任务：`canvasId:nodeId` → Promise（同画布同节点判重，跨画布不互相挡） */
 const running = new Map()
+/** 后台转码的源视频大小上限（与前端 videoCropService 同一口径：200MB） */
+export const MAX_SOURCE_BYTES = 200 * 1024 * 1024
+
+/** 源文件是否超过上限（Buffer / Uint8Array 都有 byteLength） */
+function sourceTooLarge(src) {
+  return Number(src?.byteLength ?? src?.length ?? 0) > MAX_SOURCE_BYTES
+}
 
 export function apply(ctx) {
   const resources = ctx.get('canvasResources')
@@ -127,7 +134,8 @@ export function apply(ctx) {
     const { canvasId, nodeId, srcUrl, rect } = body
     if (typeof canvasId !== 'string' || !CANVAS_ID_RE.test(canvasId)) return c.json({ ok: false, error: '非法画布 id' }, 400)
     if (typeof nodeId !== 'string' || !NODE_ID_RE.test(nodeId)) return c.json({ ok: false, error: '非法节点 id' }, 400)
-    if (running.has(nodeId)) return c.json({ ok: false, error: 'busy', message: '该节点已有裁剪任务在跑' }, 409)
+    const taskKey = canvasId + ':' + nodeId
+    if (running.has(taskKey)) return c.json({ ok: false, error: 'busy', message: '该节点已有裁剪任务在跑' }, 409)
     const ref = parseResourceRef(srcUrl, canvasId)
     if (!ref) return c.json({ ok: false, error: '源视频不是画布资源（本地/外链地址暂不支持真裁剪）' }, 400)
     const name = ref.name
@@ -141,14 +149,15 @@ export function apply(ctx) {
     // 源可以在**别的画布**里（跨画布粘贴的引用）；产物一律写回当前画布。
     const src = await resources.read(ref.canvasId, name)
     if (!src) return c.json({ ok: false, error: '源视频不存在' }, 404)
+    if (sourceTooLarge(src)) return c.json({ ok: false, error: '源视频超过 200MB，不支持后台裁剪' }, 413)
 
     const promise = runFfmpegCrop(Buffer.from(src), { x, y, width, height })
       .then(async (out) => {
         const saved = await resources.save(canvasId, out, '.mp4')
         return { ok: true, url: saved.url, resourceId: canvasId + '/' + saved.hashName, width, height, fileName: 'crop-' + name }
       })
-      .finally(() => running.delete(nodeId))
-    running.set(nodeId, promise)
+      .finally(() => running.delete(taskKey))
+    running.set(taskKey, promise)
     try {
       const result = await promise
       return c.json(result, result.ok ? 200 : 500)
@@ -177,7 +186,8 @@ export function apply(ctx) {
     const { canvasId, nodeId, srcUrl } = body
     if (typeof canvasId !== 'string' || !CANVAS_ID_RE.test(canvasId)) return c.json({ ok: false, error: '非法画布 id' }, 400)
     if (typeof nodeId !== 'string' || !NODE_ID_RE.test(nodeId)) return c.json({ ok: false, error: '非法节点 id' }, 400)
-    if (running.has(nodeId)) return c.json({ ok: false, error: 'busy', message: '该节点已有视频任务在跑' }, 409)
+    const taskKey = canvasId + ':' + nodeId
+    if (running.has(taskKey)) return c.json({ ok: false, error: 'busy', message: '该节点已有视频任务在跑' }, 409)
     const ref = parseResourceRef(srcUrl, canvasId)
     if (!ref) return c.json({ ok: false, error: '源视频不是画布资源（本地/外链地址暂不支持转音频）' }, 400)
     const name = ref.name
@@ -185,6 +195,7 @@ export function apply(ctx) {
     // 源可以在别的画布（跨画布粘贴的引用）；产物写回当前画布
     const src = await resources.read(ref.canvasId, name)
     if (!src) return c.json({ ok: false, error: '源视频不存在' }, 404)
+    if (sourceTooLarge(src)) return c.json({ ok: false, error: '源视频超过 200MB，不支持后台转音频' }, 413)
 
     const promise = runFfmpegAudio(Buffer.from(src))
       .then(async (out) => {
@@ -199,8 +210,8 @@ export function apply(ctx) {
           fileName: 'audio-' + name,
         }
       })
-      .finally(() => running.delete(nodeId))
-    running.set(nodeId, promise)
+      .finally(() => running.delete(taskKey))
+    running.set(taskKey, promise)
     try {
       const result = await promise
       return c.json(result, result.ok ? 200 : 500)
@@ -228,7 +239,8 @@ export function apply(ctx) {
     const length = end - start
     // 至少 0.1 秒（与前端 MIN_CLIP_DURATION 同一口径）：再短 ffmpeg 出不了可用视频
     if (length < 0.1) return c.json({ ok: false, error: '剪辑范围太短（至少 0.1 秒）' }, 400)
-    if (running.has(nodeId)) return c.json({ ok: false, error: 'busy', message: '该节点已有视频任务在跑' }, 409)
+    const taskKey = canvasId + ':' + nodeId
+    if (running.has(taskKey)) return c.json({ ok: false, error: 'busy', message: '该节点已有视频任务在跑' }, 409)
     const ref = parseResourceRef(srcUrl, canvasId)
     if (!ref) return c.json({ ok: false, error: '源视频不是画布资源（本地/外链地址暂不支持真剪辑）' }, 400)
     const name = ref.name
@@ -236,6 +248,7 @@ export function apply(ctx) {
     // 源可以在别的画布（跨画布粘贴的引用）；产物写回当前画布
     const src = await resources.read(ref.canvasId, name)
     if (!src) return c.json({ ok: false, error: '源视频不存在' }, 404)
+    if (sourceTooLarge(src)) return c.json({ ok: false, error: '源视频超过 200MB，不支持后台剪辑' }, 413)
 
     const promise = runFfmpegCut(Buffer.from(src), start, length)
       .then(async (out) => {
@@ -251,8 +264,8 @@ export function apply(ctx) {
           fileName: 'cut-' + name,
         }
       })
-      .finally(() => running.delete(nodeId))
-    running.set(nodeId, promise)
+      .finally(() => running.delete(taskKey))
+    running.set(taskKey, promise)
     try {
       const result = await promise
       return c.json(result, result.ok ? 200 : 500)

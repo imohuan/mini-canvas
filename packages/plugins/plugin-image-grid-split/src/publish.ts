@@ -53,6 +53,8 @@ export interface PublishDeps {
   createGroup(ids: string[]): string | null
   /** 建任意类型节点（分镜组用）；失败返回 null */
   createNode(type: string, position: { x: number; y: number }, data?: Record<string, unknown>): string | null
+  /** 删除节点（发布失败时清理刚建的空分镜组）；宿主不提供时跳过 */
+  removeNodes?(ids: string[]): void
   /** 写节点尺寸（uniformGridPositions 的行/列宽高要与实际卡片一致） */
   setNodeSize(id: string, size: { w: number; h: number }): void
   /**
@@ -94,6 +96,7 @@ export function publishDepsOf(ctx: Context): PublishDeps | null {
     getNode(id: string): { data?: Record<string, unknown> } | undefined
     transaction<T>(reason: string, fn: (tx: { createNode(type: string, p: { x: number; y: number }, d?: Record<string, unknown>): string }) => T): T
     updateNode?(id: string, patch: Record<string, unknown>): unknown
+    removeNodes?(ids: string[]): number
     connectEdge?(input: { source: string; target: string; sourceHandle?: string; targetHandle?: string }): { status?: string } | undefined
   } | undefined>('doc')
   const layout = ctx.tryGet<{ getNodeRect?(id: string): { x: number; y: number; w: number; h: number } | undefined; absolutePosition?(id: string): { x: number; y: number } } | undefined>('view')
@@ -182,6 +185,13 @@ export function publishDepsOf(ctx: Context): PublishDeps | null {
         return doc.transaction('grid-split-create-node', (tx) => tx.createNode(type, position, data)) || null
       } catch {
         return null
+      }
+    },
+    removeNodes: (ids) => {
+      try {
+        doc.removeNodes?.(ids)
+      } catch {
+        // 清理失败不掩盖原始失败原因
       }
     },
     setNodeSize: (id, size) => {
@@ -456,6 +466,7 @@ export async function publishCells(
   const cellIds = new Map<number, string>()
   let boardId = ''
   let placed = false
+  let cellsEmpty = false
   deps.transaction('grid-split-publish-storyboard', () => {
     boardId = deps.createNode('storyboard', boardAt, { rows, cols, slots: emptySlots }) || ''
     if (!boardId) return
@@ -474,12 +485,19 @@ export async function publishCells(
         deps.connectEdge(nodeId, id)
       }
     }
-    if (cellIds.size === 0) return
+    if (cellIds.size === 0) {
+      // 一张图都没建出来：把刚建的分镜组一并清理掉，别在画布上留个空壳
+      deps.removeNodes?.([boardId])
+      boardId = ''
+      cellsEmpty = true
+      return
+    }
     // 2) 吸附进槽位（与手动拖拽同一条计算：parentId + 槽位坐标 + 等比缩放）
     placed = snapIntoBoard(deps.ctx, boardId, cellIds, rows, cols)
   })
-  if (!boardId) return fail(deps, '建分镜组失败（插件未装或宿主不支持）')
-  if (cellIds.size === 0) return fail(deps, '建图片节点失败（图片插件不可用）')
+  if (!boardId) {
+    return fail(deps, cellsEmpty ? '建图片节点失败（图片插件不可用）' : '建分镜组失败（插件未装或宿主不支持）')
+  }
   if (!placed) return fail(deps, '分镜组吸附失败')
   return { ok: true, count: cellIds.size, containerId: boardId }
 }
@@ -488,7 +506,7 @@ export async function publishCells(
  * 把一批图片节点按格子索引吸附进分镜组。
  * 复用 storyboardDrag 的 fitInsideSlot / centerInsideSlot，保证"自动创建"和"手动拖入"看起来一致。
  */
-function snapIntoBoard(
+export function snapIntoBoard(
   ctx: Context,
   boardId: string,
   cellIds: Map<number, string>,
@@ -499,6 +517,7 @@ function snapIntoBoard(
     getNode(id: string): { position?: { x: number; y: number }; size?: { w: number; h: number }; data?: Record<string, unknown>; type?: string } | undefined
     updateNode(id: string, patch: Record<string, unknown>): unknown
     updateNodes?(entries: Array<{ id: string; patch: Record<string, unknown> }>): unknown
+    transaction?<T>(reason: string, fn: () => T): T
   } | undefined>('doc')
   if (!doc) return false
   const boardNode = doc.getNode(boardId)
@@ -507,23 +526,36 @@ function snapIntoBoard(
   const rects = slotRects(size.w, size.h, rows, cols, readStoryboardLayout(ctx))
   if (rects.length === 0) return false
 
-  const slots: Array<string | null> = new Array(rows * cols).fill(null)
-  for (const [index, id] of cellIds) {
-    const slot = rects[index]
-    if (!slot) continue
-    slots[index] = id
-    const node = doc.getNode(id)
-    if (!node) continue
-    const aspect = aspectOfNode(node)
-    const fitted = fitInsideSlot({ w: slot.w, h: slot.h }, aspect, fitImageLimits(ctx))
-    const inside = centerInsideSlot({ w: slot.w, h: slot.h }, fitted)
-    doc.updateNode(id, {
-      parentId: boardId,
-      position: { x: slot.x + inside.dx, y: slot.y + inside.dy },
-      size: { w: fitted.w, h: fitted.h },
-      data: { _storyboardSize: { w: 320, h: 240 }, _storyboardSlot: index },
-    })
+  const write = (): boolean => {
+    const slots: Array<string | null> = new Array(rows * cols).fill(null)
+    let updated = false
+    for (const [index, id] of cellIds) {
+      const slot = rects[index]
+      if (!slot) continue
+      const node = doc.getNode(id)
+      if (!node) continue
+      slots[index] = id
+      const aspect = aspectOfNode(node)
+      const fitted = fitInsideSlot({ w: slot.w, h: slot.h }, aspect, fitImageLimits(ctx))
+      const inside = centerInsideSlot({ w: slot.w, h: slot.h }, fitted)
+      // 脱离时还原成进组前的尺寸：已有记录优先，其次取节点当前实际尺寸（不再写死 320×240）
+      const prev = node.data?._storyboardSize as { w: number; h: number } | undefined
+      const restore = prev && prev.w > 0 && prev.h > 0
+        ? prev
+        : { w: node.size?.w ?? 320, h: node.size?.h ?? 240 }
+      doc.updateNode(id, {
+        parentId: boardId,
+        position: { x: slot.x + inside.dx, y: slot.y + inside.dy },
+        size: { w: fitted.w, h: fitted.h },
+        data: { _storyboardSize: restore, _storyboardSlot: index },
+      })
+      updated = true
+    }
+    if (!updated) return false
+    doc.updateNode(boardId, { data: { slots } })
+    return true
   }
-  doc.updateNode(boardId, { data: { slots } })
-  return true
+  return typeof doc.transaction === 'function'
+    ? doc.transaction('storyboard-publish-snap', write)
+    : write()
 }

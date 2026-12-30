@@ -34,23 +34,42 @@ function exit(): void {
   ctx.tryGet<{ exit?(nodeId: string): void } | undefined>('nodeToolbar')?.exit?.(props.id)
 }
 
+function notify(message: string): void {
+  try {
+    ctx.tryGet<{ notify?(m: string, o?: object): unknown } | undefined>('canvas')
+      ?.notify?.(message, { source: 'image-grid-split/publish' })
+  } catch {
+    /* 没有提示服务也不能让发布流程抛错 */
+  }
+}
+
 async function publish(kind: 'canvas' | 'storyboard'): Promise<void> {
   const s = state.value
   if (!s || publishing.value) return
   // 用户口径 2026-11-06：发布会新增节点，必须先确认（与删除一样走统一 Dialog）。
+  // 反馈服务缺失时直接继续（不能返回 undefined 把点击静默吞掉）。
   const feedback = ctx.tryGet<FeedbackService>('feedback')
-  const ok = await feedback?.confirm(publishConfirmText(kind, s.selected.size))
+  let ok = true
+  if (feedback) {
+    try {
+      ok = (await feedback.confirm(publishConfirmText(kind, s.selected.size))) === true
+    } catch {
+      ok = false
+    }
+  }
   if (!ok) return
   // 防双击：真正置 publishing 锁（以前只读 state.publishing，却没人写它）。
   if (!beginPublish(props.id)) return
   const deps = publishDepsOf(ctx)
   if (!deps) {
     endPublish(props.id)
+    notify('发布服务不可用（画布数据服务未就绪），无法发布')
     return
   }
   const ids = [...s.selected].sort((a, b) => a - b)
   if (ids.length === 0) {
     endPublish(props.id)
+    notify('先勾选要发布的格子')
     return
   }
   let result: Awaited<ReturnType<typeof publishCells>>

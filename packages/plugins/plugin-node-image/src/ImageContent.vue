@@ -247,10 +247,11 @@ function thumbResources(): ThumbResourcePort | undefined {
   return port && typeof port.put === 'function' && typeof port.resolve === 'function' ? port : undefined
 }
 
-/** 图片地址一变：旧源的小图全部作废（释放 objectURL），失败标记也清掉 */
+/** 图片地址一变：旧源的小图全部作废（释放 objectURL），失败标记也清掉；旧变体地址立即丢弃 */
 watch(imageUrl, (prev) => {
   if (prev) thumbCache.clearSource(prev)
   tierImage.value = null
+  loadedVariant.value = ''
   variantFailed.value = false
   clearImageBroken(props.id)
 })

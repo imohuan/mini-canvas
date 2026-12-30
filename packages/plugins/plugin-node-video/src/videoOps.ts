@@ -31,6 +31,16 @@ import { mediaCapabilityOf, placeAdjacent, toPixelRect, type Rect } from '@plume
 import type { Services } from '@plume-canvas/plugin-sdk'
 import { uploadRunState, failedRunState } from '@plume-canvas/canvas-data'
 
+/** 释放本函数创建的临时 objectURL（只处理 blob:，环境不支持时忽略） */
+function revokeObjectUrl(url: string | undefined): void {
+  if (!url || !url.startsWith('blob:')) return
+  try {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url)
+  } catch {
+    /* 环境不支持 → 忽略 */
+  }
+}
+
 /** 操作所需的读/写句柄（组件与命令各备一份，实现只写一遍） */
 export interface VideoOpsContext {
   /** 读节点当前 data；节点不存在返回 undefined */
@@ -603,12 +613,15 @@ export async function uploadVideo(
     // 字节先进资源库、拿回可用地址（createVideoOps.persistVideo 装配）；拿不到才回落 objectURL
     persisted = await ctx.persistVideo?.(picked, fileName)
   } catch (err) {
+    revokeObjectUrl(localUrl)
     ctx.writeRuntime?.(nodeId, {
       runState: failedRunState('上传失败：' + (err instanceof Error ? err.message : String(err)), '可以重新选择文件再试'),
     })
     return false
   }
-  const url = persisted?.url || transform.objectUrl(picked)
+  // 资源库地址替换本地预览地址后释放本地 objectURL；回落路径复用同一个 localUrl，不重复创建
+  if (persisted?.url && localUrl && persisted.url !== localUrl) revokeObjectUrl(localUrl)
+  const url = persisted?.url || localUrl || transform.objectUrl(picked)
   if (!url) return false
   ctx.writeRuntime?.(nodeId, {
     runState: uploadRunState('loading', fileName),
@@ -743,17 +756,24 @@ function writeWithSize(
  * 这里只在后台不可用时兜底 —— 文件没换，靠播放区间取景，恢复整段随时可逆。
  * @returns 是否写成功（节点不存在 / 没有视频 → false）
  */
-export function clipVideo(
+export async function clipVideo(
   ctx: VideoOpsContext,
   nodeId: string,
   start: number,
   end: number,
   minDuration = MIN_CLIP_DURATION,
-): boolean {
+): Promise<boolean> {
   const current = ctx.read(nodeId)
+  if (!current) return false
   const data = asVideoData(current)
-  if (!current || !data.url) return false
-  const range = clampClipRange({ start, end, duration: data.videoDuration ?? 0, minDuration })
+  // 与截图/下载同一条解析：只有 resourceId 的节点也要能剪辑（不能只看 data.url）
+  const url = (await ctx.resolveSrc?.(current)) || data.url || ''
+  if (!url) return false
+  // 时长未知时不能按 0 收敛成 0–0.1 秒的坏范围写进节点：直接拒绝，等元数据就绪再试
+  if (typeof data.videoDuration !== 'number' || !Number.isFinite(data.videoDuration) || data.videoDuration <= 0) {
+    return false
+  }
+  const range = clampClipRange({ start, end, duration: data.videoDuration, minDuration })
   ctx.write(nodeId, { ...current, clipStart: range.start, clipEnd: range.end })
   return true
 }
