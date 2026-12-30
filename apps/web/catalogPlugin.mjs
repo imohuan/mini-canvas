@@ -18,11 +18,20 @@
  */
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-/** 产物运行时可能需要的 window 全局（与 apps/web/src/sharedGlobals.ts 对应） */
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+/**
+ * 自带归属的唯一事实源：cloud-server 的 `src/plugins/builtinPlugins.ts`（BUILTIN_PLUGINS）。
+ * dev 清单直接读它，不依赖插件 package.json 的 plume.builtin（与 server catalog.ts 同口径）。
+ * 读不到（比如脱离仓库单独发布 web 包）时回退到 package.json 元数据。
+ */
+const SERVER_BUILTIN_FILE = path.resolve(HERE, '../server/src/plugins/builtinPlugins.ts')
+
+/** 产物运行时可能需要的 window 全局（与 apps/web/src/sharedGlobals.ts 及 cloud-server catalog.ts 对齐） */
 const KNOWN_GLOBALS = [
   'Vue', 'VueFlow', 'PlumeKernel', 'PlumeBase', 'PlumeCore', 'PlumeRender',
-  'ProseMirrorEditorBundle', 'THREE',
+  'ProseMirrorEditorBundle', 'PlumeUiKit',
 ]
 
 const ASSET_EXTS = new Set([
@@ -53,24 +62,60 @@ const parseRequires = (text) => {
   return KNOWN_GLOBALS.filter((g) => new RegExp('[,(]\\s*[a-zA-Z_$][\\w$]*\\.' + g + '\\b').test(head))
 }
 
+/** 读 package.json（缺失 / 坏掉 → {}，不致命） */
+async function readPkgJson(pkgDir) {
+  try { return JSON.parse(await fs.readFile(path.join(pkgDir, 'package.json'), 'utf8')) } catch { return {} }
+}
+
+/** 读项目自带插件目录集合（BUILTIN_PLUGINS 里的 dir）；读不到返回 undefined */
+async function readServerBuiltinDirs() {
+  try {
+    const text = await fs.readFile(SERVER_BUILTIN_FILE, 'utf8')
+    const dirs = [...text.matchAll(/\bdir:\s*['"]([^'"]+)['"]/g)].map((m) => m[1])
+    return dirs.length ? new Set(dirs) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** NPM 安装副本目录名 plume-canvas__<dir> → 仓库目录名 <dir>（与 server catalog 同口径） */
+const bareDir = (name) => name.replace(/^[a-z0-9-]+__/, '')
+
+/** 取 package.json 的 plume.web.entry（相对插件目录；去 ./ 前缀），没有声明 → undefined */
+function declaredWebEntry(pkg) {
+  const entry = pkg?.plume?.web?.entry
+  return typeof entry === 'string' && entry.trim() ? entry.trim().replace(/^\.\//, '') : undefined
+}
+
+/** 相对路径 → URL 路径（Windows 反斜杠转正斜杠） */
+const toUrlPath = (rel) => rel.split(path.sep).join('/')
+
 /** 扫插件目录，生成清单（与 cloud-server 的 buildPluginCatalog 同口径） */
-async function buildCatalog(pluginsDir) {
+export async function buildCatalog(pluginsDir) {
   const plugins = []
   const skipped = []
   let names = []
   try { names = await fs.readdir(pluginsDir) } catch { return { ok: true, version: 0, plugins, skipped } }
+  const builtinDirs = await readServerBuiltinDirs()
   for (const pkgName of names.sort()) {
     if (pkgName.startsWith('_') || pkgName.startsWith('.')) continue
     const pkgDir = path.join(pluginsDir, pkgName)
     let st
     try { st = await fs.stat(pkgDir) } catch { continue }
     if (!st.isDirectory()) continue
-    let pkg = {}
-    try { pkg = JSON.parse(await fs.readFile(path.join(pkgDir, 'package.json'), 'utf8')) } catch {}
+    const pkg = await readPkgJson(pkgDir)
     const mc = pkg.plume ?? {}
-    const isInstallable = mc.installable === true
-    const isBuiltin = mc.builtin === true
-    if (!isInstallable && !isBuiltin) { skipped.push({ file: pkgName, reason: '未声明 plume.installable / builtin' }); continue }
+    // 自带与否只看项目清单（与 server catalog.ts 一致），读不到清单才退回 package.json 元数据。
+    const isBuiltin = builtinDirs
+      ? builtinDirs.has(pkgName) || builtinDirs.has(bareDir(pkgName))
+      : mc.builtin === true
+    const entry = declaredWebEntry(pkg)
+    // 收录条件与 server 的 catalog.ts 一致：非自带件必须有 plume.web.entry。
+    // 自带件即使尚未构建也列出来（只读展示，url 留空；dev 下由 dev-plugins.ts 直接 import 源码）。
+    if (!isBuiltin && !entry) {
+      skipped.push({ file: pkgName, reason: '缺少 plume.web.entry（要在 package.json 的 plume 段声明前端入口）' })
+      continue
+    }
     const base = {
       id: pkgName,
       name: mc.pluginName ?? String(pkg.name ?? pkgName).replace(/^@[^/]+\//, ''),
@@ -80,35 +125,46 @@ async function buildCatalog(pluginsDir) {
       ...(mc.description ? { description: mc.description } : {}),
       ...(pkg.version ? { version: pkg.version } : {}),
     }
-    // 自带插件：只要 package.json 声明即可列出（不必构建 UMD，它由应用冷启动装配）
+    // 自带插件：只要项目清单声明即可列出（不必构建 UMD，它由应用冷启动装配）
     if (isBuiltin) {
-      plugins.push({ ...base, url: '', globalName: '', requiresGlobals: [], defaultInstalled: true, builtin: true })
+      plugins.push({
+        ...base,
+        url: '',
+        globalName: '',
+        requiresGlobals: [],
+        defaultInstalled: mc.defaultInstalled === true,
+        builtin: true,
+      })
       continue
     }
     // 可装卸插件：产物得能被面板装进内核 —— UMD（script + 全局）或自包含 ESM（import）都行。
     // 两条路必须明确区分（format 字段）：混着猜就会"列出来了却装不上"。
-    const distDir = path.join(pkgDir, 'dist')
-    let files = []
-    try { files = (await fs.readdir(distDir)).filter((f) => f.endsWith('.js') && !f.endsWith('.min.js')) } catch {
-      skipped.push({ file: pkgName, reason: '没有 dist（先构建该插件）' }); continue
+    // **按 plume.web.entry 取前端入口**：不能按 dist 文件名排序瞎挑 —— plugin-hot-reload 的
+    // dist 里同时有 web.js 与 server.js，排序第一的是后台半 server.js（ESM），会被误当 esm 前端。
+    const entryAbs = path.resolve(pkgDir, entry)
+    const root = pkgDir.endsWith(path.sep) ? pkgDir : pkgDir + path.sep
+    if (!entryAbs.startsWith(root)) {
+      skipped.push({ file: pkgName, reason: 'plume.web.entry 越出插件目录：' + entry })
+      continue
     }
-    let file = ''
-    let text = ''
-    let format
-    for (const candidate of files.sort()) {
-      const candidateText = await readTextSafe(path.join(distDir, candidate))
-      if (!candidateText) continue
-      const declared = mc.web?.format
-      const isEsm = declared === 'esm' || (declared === undefined && isSelfContainedEsm(candidateText))
-      if (isEsm) { file = candidate; text = candidateText; format = 'esm'; break }
-      if (parseGlobal(candidateText)) { file = candidate; text = candidateText; format = 'umd'; break }
+    const text = await readTextSafe(entryAbs)
+    if (!text) {
+      skipped.push({ file: pkgName, reason: '声明的 plume.web.entry 不存在：' + entry })
+      continue
     }
-    if (!file) {
-      skipped.push({ file: pkgName, reason: '产物既不是可脚本加载的 UMD、也不是自包含 ESM' }); continue
+    const declared = mc.web?.format
+    const format = declared === 'esm' || (declared === undefined && isSelfContainedEsm(text))
+      ? 'esm'
+      : parseGlobal(text)
+        ? 'umd'
+        : undefined
+    if (!format) {
+      skipped.push({ file: pkgName, reason: '产物既不是可脚本加载的 UMD、也不是自包含 ESM' })
+      continue
     }
     plugins.push({
       ...base,
-      url: '/plugins/' + pkgName + '/' + file,
+      url: '/plugins/' + pkgName + '/' + toUrlPath(entry),
       format,
       globalName: format === 'umd' ? parseGlobal(text) : '',
       requiresGlobals: format === 'umd' ? parseRequires(text) : [],
@@ -119,8 +175,14 @@ async function buildCatalog(pluginsDir) {
   return { ok: true, version: plugins.length, plugins, skipped }
 }
 
-/** 解析 /plugins/<pkg>/<相对路径>（嵌套）或 /plugins/<file>（扁平）；挡穿越 + 扩展名白名单 */
-function resolveAsset(pluginsDir, urlPath) {
+/**
+ * 解析 /plugins/<pkg>/<相对路径>（嵌套）或 /plugins/<file>（扁平）；挡穿越 + 扩展名白名单。
+ *
+ * 与 server static.ts 的 resolvePluginAsset 同口径：先按插件目录下原路径找，找不到再回退到
+ * dist/ 下的同名文件 —— 既认清单里的 `/plugins/<pkg>/dist/web.js`，也认旧的
+ * `/plugins/<pkg>/web.js`（demo-kit e2e 等手写地址仍可用）。
+ */
+async function resolveAsset(pluginsDir, urlPath) {
   const clean = decodeURIComponent(urlPath.split('?')[0] ?? '')
   const m = clean.match(/^\/plugins\/(.+)$/)
   if (!m) return null
@@ -128,10 +190,20 @@ function resolveAsset(pluginsDir, urlPath) {
   for (const seg of segs) if (!seg || seg === '.' || seg === '..' || !SEG_RE.test(seg)) return null
   const ext = (segs[segs.length - 1].split('.').pop() ?? '').toLowerCase()
   if (!ASSET_EXTS.has(ext)) return null
-  const rel = segs.length === 1 ? segs[0] : [segs[0], 'dist', ...segs.slice(1)].join('/')
-  const target = path.resolve(pluginsDir, rel)
   const root = pluginsDir.endsWith(path.sep) ? pluginsDir : pluginsDir + path.sep
-  return target.startsWith(root) ? target : null
+  const candidates = segs.length === 1
+    ? [segs[0]]
+    : [[segs[0], ...segs.slice(1)].join('/'), [segs[0], 'dist', ...segs.slice(1)].join('/')]
+  for (const rel of candidates) {
+    const target = path.resolve(pluginsDir, rel)
+    if (!target.startsWith(root)) continue
+    try {
+      if ((await fs.stat(target)).isFile()) return target
+    } catch { /* 试下一个候选 */ }
+  }
+  // 都不存在时返回第一个合法候选，交给调用方按 404 处理（保持原有错误语义）
+  const fallback = path.resolve(pluginsDir, candidates[0])
+  return fallback.startsWith(root) ? fallback : null
 }
 
 /**
@@ -249,14 +321,36 @@ export async function buildManifest(pluginsDir) {
     // 冷启动自带件不进外部清单（见函数注释第 1 条）
     if (await isBuiltinPlugin(full)) continue
 
-    // 形态二：<包名>/dist/<产物>.js
+    // 形态二：优先按 package.json 的 plume.web.entry 取前端产物。
+    // 不能按 dist 文件名排序瞎挑：plugin-hot-reload 的 dist 里同时有 web.js 与 server.js，
+    // 排序第一的是后台半 server.js（ESM）—— 会被当成前端入口列进 manifest，加载必错。
+    const pkg = await readPkgJson(full)
+    const declared = declaredWebEntry(pkg)
+    let entryAbs
+    if (declared) {
+      const abs = path.resolve(full, declared)
+      const root = full.endsWith(path.sep) ? full : full + path.sep
+      if (!abs.startsWith(root)) continue
+      entryAbs = abs
+    } else {
+      const distDir = path.join(full, 'dist')
+      let files = []
+      try {
+        files = (await fs.readdir(distDir))
+          .filter((f) => f.endsWith('.js') && !f.endsWith('.min.js') && f !== 'server.js' && f !== 'plugin-server.js')
+      } catch { continue }
+      const file = files.sort()[0]
+      if (!file) continue
+      entryAbs = path.join(distDir, file)
+    }
+    if (!hasTopLevelExport(await readTextSafe(entryAbs))) continue
+    // 入口在 dist 下 → URL 用 dist 内相对路径（/plugins/<dir>/<file>，与 server buildManifest 同形）；
+    // 入口在 dist 外 → 保留相对插件目录的路径（resolveAsset 会先按原路径找）。
     const distDir = path.join(full, 'dist')
-    let files = []
-    try { files = (await fs.readdir(distDir)).filter((f) => f.endsWith('.js') && !f.endsWith('.min.js')) } catch { continue }
-    const file = files.sort()[0]
-    if (!file) continue
-    if (!hasTopLevelExport(await readTextSafe(path.join(distDir, file)))) continue
-    out.push({ id: await readPluginId(full, name), url: '/plugins/' + name + '/' + file })
+    const relToDist = path.relative(distDir, entryAbs)
+    const inDist = !!relToDist && !relToDist.startsWith('..') && !path.isAbsolute(relToDist)
+    const urlRel = toUrlPath(inDist ? relToDist : path.relative(full, entryAbs))
+    out.push({ id: await readPluginId(full, name), url: '/plugins/' + name + '/' + urlRel })
   }
   return out
 }
@@ -289,13 +383,14 @@ export function catalogPlugin(options = {}) {
           return
         }
         if (url.startsWith('/plugins/')) {
-          const target = resolveAsset(pluginsDir, url)
-          if (!target) { res.statusCode = 400; res.end('bad plugin path'); return }
-          fs.readFile(target).then((bytes) => {
-            res.setHeader('content-type', mimeFor(target))
-            res.setHeader('cache-control', 'no-cache')
-            res.end(bytes)
-          }).catch(() => { res.statusCode = 404; res.end('plugin file not found') })
+          resolveAsset(pluginsDir, url).then((target) => {
+            if (!target) { res.statusCode = 400; res.end('bad plugin path'); return }
+            return fs.readFile(target).then((bytes) => {
+              res.setHeader('content-type', mimeFor(target))
+              res.setHeader('cache-control', 'no-cache')
+              res.end(bytes)
+            }).catch(() => { res.statusCode = 404; res.end('plugin file not found') })
+          }).catch(next)
           return
         }
         next()

@@ -54,6 +54,13 @@ const s = ui.state
 let shellCommandDisposers: Array<{ dispose(): void }> = []
 /** 「收藏到资产库 / 导出节点包 / 资源库 ▸ 节点包·节点组」三条接缝的注册句柄 */
 let assetCommandDisposers: Array<{ dispose?: () => void }> = []
+/**
+ * 「去更新」通知打开设置面板的订阅句柄。
+ *
+ * RouterView 按 route.fullPath 重挂 App（切画布 / 进出画布），不回收的话每次导航都会在
+ * 根级 ctx 上多挂一条 settings:ui-open 监听。
+ */
+let disposeSettingsUiOpen: (() => void) | undefined
 
 // 根级应用底座：由 Root.vue 的 AppProvider 提供。画布会话在 onMounted 里挂上。
 const shell = inject(APP_SHELL_KEY) as AppShell
@@ -163,9 +170,9 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   ui.applyTheme(s.theme)
   // 更新通知「去更新」：打开设置面板（nav 由面板挂载时消费 pendingNav 选中）。
-  shell.ctx.on('settings:ui-open', () => {
+  disposeSettingsUiOpen = shell.ctx.on('settings:ui-open', () => {
     s.settingsOpen = true
-  })
+  }).dispose
 })
 watch(() => s.theme, (v) => ui.applyTheme(v))
 onBeforeUnmount(() => {
@@ -175,6 +182,8 @@ onBeforeUnmount(() => {
   shellCommandDisposers = []
   for (const d of assetCommandDisposers) d.dispose?.()
   assetCommandDisposers = []
+  disposeSettingsUiOpen?.()
+  disposeSettingsUiOpen = undefined
   // 撤掉 settings:ui-close 订阅：面板关闭广播的唯一落点，宿主销毁时不该继续持有 ctx 回调。
   ui.unbindSettingsClose()
   // 撤掉画布开关的设置订阅（edgeVisible / snapToGrid / nodesDraggable 的镜像同步）。

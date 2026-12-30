@@ -9,8 +9,10 @@
  * 1. **应用本体**：`CanvasApp`（= `CanvasAppRoot.vue`）是"已组装好的画布应用"，含根级 Provider、
  *    顶部工具条与设置弹窗。
  *    装进任意 Vue 3 应用用 `<CanvasApp/>`，或整体挂载用 `mountCanvasApp(root)`。
- * 2. **装配决定**：`APP_PLUGINS` / `resolveAppPlugins` / `createDefaultStorageAdapter` / `seedDefaultCanvas` 是这一版
+ * 2. **装配决定**：`resolveAppPlugins` / `createDefaultStorageAdapter` / `seedDefaultCanvas` 是这一版
  *    装了哪些插件、用哪个存储、空画布塞什么。换一套组合不用改组件，改这里（或 `./assembly`）即可。
+ *    `APP_PLUGINS` / `builtinPluginsForUiHost` 是历史兼容导出（恒为空：build 从 cloud-server
+ *    清单装载，dev 由 `dev-plugins.ts` 动态装载），新代码请用 `resolveAppPlugins()`。
  *
  * 有意不从这里导出：`CanvasHost` / `SettingsHost` 等渲染层原语。想要"自己组装一套"的调用方
  * 应当直接依赖 `@plume-canvas/canvas-render` + 自己挑插件 —— 那是另一条路，不是本包的成品出口。

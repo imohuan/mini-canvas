@@ -1,24 +1,26 @@
 /**
- * 唯一静态注册表：DEV_PLUGIN_REGISTRY。
+ * dev 静态注册表：DEV_PLUGIN_REGISTRY。
  *
- * 验收要求（docs/问题整理/18-…）：用 packages/plugins/*\/package.json 反向核对，
- * builtin 不遗漏、installable 不混进静态注册表。
+ * 验收要求（docs/问题整理/18-…）：
+ * - 自带归属的唯一事实源是 server 的 BUILTIN_PLUGINS，dev 清单不能漏装（含托管附加）；
+ * - installable 不混进静态注册表（除显式登记的 DEV_STATIC_INSTALLABLE）；
+ * - packages/plugins/*\/package.json 的 builtin / installable 元数据与事实源一致。
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { DEV_APP_PLUGINS, DEV_CANVAS_PLUGINS, DEV_PLUGIN_REGISTRY } from '../dev-plugins'
+import { DEV_APP_PLUGINS, DEV_CANVAS_PLUGINS, DEV_PLUGIN_REGISTRY, devHostedExtras } from '../dev-plugins'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLUGINS_DIR = path.resolve(HERE, '../../../../packages/plugins')
+const SERVER_BUILTIN_FILE = path.resolve(HERE, '../../../../apps/server/src/plugins/builtinPlugins.ts')
 
 /**
  * 同时具备两种身份的插件：既能从市场安装，又要在 dev 里静态装配。
  *
  * - hot-reload：发布版从市场装；仓库 dev 直接装源码，改一行就热更，省一次构建安装。
- * - mini-map：状态栏「切换小地图」依赖它注册的槽与设置项，发行版里没装按钮就是空操作
- *   （见 dev-plugins.ts 里的说明），所以 dev 静态装配保留。
+ * - seed-audio-tools：发布版从市场装；dev 静态装配方便改完立刻热更。
  * - align-arrange：发布版从市场装；dev 静态装配是为了改完立刻热更、
  *   能在 Chrome 里实测 Ctrl+方向键的紧凑排列（2026-12-12 用户报「快捷键没反应」时，
  *   插件没进 dev 清单就根本没法在本地复现和验证）。
@@ -26,7 +28,13 @@ const PLUGINS_DIR = path.resolve(HERE, '../../../../packages/plugins')
  * 两者都不进 build 产物（build 只走 cloud-server 清单），所以不会双份加载。
  * 新增名单项必须在这里写清「为什么两边都要」，否则守卫就形同虚设。
  */
-const DEV_STATIC_INSTALLABLE = new Set(['hot-reload', 'mini-map', 'seed-audio-tools', 'align-arrange'])
+const DEV_STATIC_INSTALLABLE = new Set(['hot-reload', 'seed-audio-tools', 'align-arrange'])
+
+/** 自带归属的唯一事实源是 server 的 BUILTIN_PLUGINS；这里只读它核对 dev 侧是否漏装。 */
+function readServerBuiltinDirs(): string[] {
+  const text = readFileSync(SERVER_BUILTIN_FILE, 'utf-8')
+  return [...text.matchAll(/\bdir:\s*['"]([^'"]+)['"]/g)].map((m) => m[1]!)
+}
 
 interface Pkg {
   name?: string
@@ -86,6 +94,40 @@ describe('DEV_PLUGIN_REGISTRY（dev 静态清单）', () => {
         if (DEV_STATIC_INSTALLABLE.has(pluginName)) continue
         expect(registered.has(pluginName), dir + ' 是 installable，不该进静态注册表').toBe(false)
       }
+    }
+  })
+
+  it('server BUILTIN_PLUGINS 里的插件都在 dev 清单（静态注册表或托管附加）里', () => {
+    const dirs = readServerBuiltinDirs()
+    expect(dirs.length, '没有读到 server BUILTIN_PLUGINS，判据可能写错了').toBeGreaterThan(10)
+    const byDir = new Map(readPackages().map(({ dir, pkg }) => [dir, pkg]))
+    const staticNames = new Set(
+      DEV_PLUGIN_REGISTRY.map((e) => (e.plugin as { name?: string }).name),
+    )
+    const hostedNames = new Set(
+      devHostedExtras().map((p) => (p as { name?: string }).name),
+    )
+    for (const dir of dirs) {
+      const pkg = byDir.get(dir)
+      expect(pkg, 'BUILTIN_PLUGINS 里的目录找不到包：' + dir).toBeTruthy()
+      const pluginName = pkg?.plume?.pluginName
+      expect(pluginName, dir + ' 缺 plume.pluginName').toBeTruthy()
+      expect(
+        staticNames.has(pluginName!) || hostedNames.has(pluginName!),
+        dir + '（' + pluginName + '）不在 dev 静态清单 / 托管附加里',
+      ).toBe(true)
+    }
+  })
+
+  it('server BUILTIN_PLUGINS 与包元数据一致（cloud-client 例外：dev manifest 仍按 installable 收它）', () => {
+    const byDir = new Map(readPackages().map(({ dir, pkg }) => [dir, pkg]))
+    for (const dir of readServerBuiltinDirs()) {
+      // cloud-client 在 server 清单里是自带件，但 dev 的 /plugin-manifest.json 契约仍要求它
+      // 作为可加载 ESM 出现（见 devPluginRoutes.test.ts），所以 package.json 保留 installable。
+      if (dir === 'plugin-cloud-client') continue
+      const mc = byDir.get(dir)?.plume ?? {}
+      expect(mc.builtin, dir + ' 应声明 plume.builtin: true').toBe(true)
+      expect(mc.installable, dir + ' 不该再声明 plume.installable').toBeUndefined()
     }
   })
 

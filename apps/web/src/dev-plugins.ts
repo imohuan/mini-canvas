@@ -36,6 +36,7 @@ import { projectsApiPlugin } from './projectsApiPlugin'
 import { pluginManagerPlugin } from '@plume-canvas/plugin-manager'
 import { nodeUiPlugin } from '@plume-canvas/plugin-node-ui'
 import { cloudClientPlugin } from '@plume-canvas/plugin-cloud-client'
+import { cursorEffectPlugin } from '@plume-canvas/plugin-cursor-effect'
 import { shortcutSettingsPlugin } from '@plume-canvas/plugin-shortcut-manager'
 
 /** 一条静态装配记录：插件 + 它属于哪一层 + 为什么在这里（维护者与测试共读）。 */
@@ -84,6 +85,9 @@ export const DEV_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [
   // 开发期静态装配：发布版里它是可以从市场安装的可装卸件；dev 下直接读源码，
   // 改完立刻热更，也方便在 Chrome 里实测 Ctrl+方向键的紧凑排列。
   { plugin: alignArrangePlugin, kind: 'canvas', reason: '对齐 / 等距 / Ctrl+方向键紧凑排列' },
+  // 发布版在 server 的 BUILTIN_PLUGINS 里是自带件；dev 也要装上，否则本地看不到
+  // 「设置 → 画布 → 工具 → 光标」配置页与画布光标特效。
+  { plugin: cursorEffectPlugin, kind: 'canvas', reason: '画布光标特效与设置页（设置 → 画布 → 工具 → 光标）' },
 ] as const
 
 /** 应用级插件（dev） */

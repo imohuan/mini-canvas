@@ -28,41 +28,45 @@ import "@plume-canvas/editor/style.css";
 // 为什么不写 document.title：早先会在下次打开页面时把上一轮统计写进标题（PERF 前缀），
 // 用户看到的是「PERF lt=12 ms=4300 wall=95s」这种调试串而不是画布标题（2026-10-30 扫描）。
 // 取证要的数据 localStorage 里都有。
-(function perfProbe() {
-  try {
-    const KEY = 'plume-perf-probe';
-    const state = { tasks: [] as Array<{ t: number; d: number; who: string }>, win0: performance.now() };
-    const po = new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) {
-        const anyE = e as unknown as { attribution?: Array<{ containerName?: string; containerSrc?: string }> };
-        const a = anyE.attribution?.[0];
-        state.tasks.push({ t: Math.round(e.startTime), d: Math.round(e.duration), who: a?.containerName || a?.containerSrc || '?' });
-      }
-      if (state.tasks.length > 400) state.tasks = state.tasks.slice(-200);
-    });
-    po.observe({ entryTypes: ['longtask'] });
-    (window as unknown as Record<string, unknown>).__readPerfProbe = () => {
-      const now = performance.now();
-      const total = state.tasks.reduce((s2, t) => s2 + t.d, 0);
-      const byWho: Record<string, { count: number; ms: number }> = {};
-      for (const t of state.tasks) {
-        const k = byWho[t.who] ?? (byWho[t.who] = { count: 0, ms: 0 });
-        k.count++; k.ms += t.d;
-      }
-      const top = Object.entries(byWho).sort((x, y) => y[1].ms - x[1].ms).slice(0, 8);
-      return JSON.stringify({ wallSec: Math.round(now / 1000), longTasks: state.tasks.length, longMs: Math.round(total), top });
-    };
-    setInterval(() => {
-      try {
+//
+// 只在 dev 构建启用：生产版不跑 5 秒定时器、不装 PerformanceObserver、不写 localStorage。
+if (import.meta.env.DEV) {
+  (function perfProbe() {
+    try {
+      const KEY = 'plume-perf-probe';
+      const state = { tasks: [] as Array<{ t: number; d: number; who: string }>, win0: performance.now() };
+      const po = new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) {
+          const anyE = e as unknown as { attribution?: Array<{ containerName?: string; containerSrc?: string }> };
+          const a = anyE.attribution?.[0];
+          state.tasks.push({ t: Math.round(e.startTime), d: Math.round(e.duration), who: a?.containerName || a?.containerSrc || '?' });
+        }
+        if (state.tasks.length > 400) state.tasks = state.tasks.slice(-200);
+      });
+      po.observe({ entryTypes: ['longtask'] });
+      (window as unknown as Record<string, unknown>).__readPerfProbe = () => {
         const now = performance.now();
         const total = state.tasks.reduce((s2, t) => s2 + t.d, 0);
-        const snapshot = 'lt=' + state.tasks.length + ' ms=' + Math.round(total) + ' wall=' + Math.round(now / 1000) + 's';
-        localStorage.setItem(KEY, snapshot);
-        localStorage.setItem('plume-perf-probe-last', snapshot);
-      } catch { /* 忽略 */ }
-    }, 5000);
-  } catch { /* 探针失败不影响应用 */ }
-})();
+        const byWho: Record<string, { count: number; ms: number }> = {};
+        for (const t of state.tasks) {
+          const k = byWho[t.who] ?? (byWho[t.who] = { count: 0, ms: 0 });
+          k.count++; k.ms += t.d;
+        }
+        const top = Object.entries(byWho).sort((x, y) => y[1].ms - x[1].ms).slice(0, 8);
+        return JSON.stringify({ wallSec: Math.round(now / 1000), longTasks: state.tasks.length, longMs: Math.round(total), top });
+      };
+      setInterval(() => {
+        try {
+          const now = performance.now();
+          const total = state.tasks.reduce((s2, t) => s2 + t.d, 0);
+          const snapshot = 'lt=' + state.tasks.length + ' ms=' + Math.round(total) + ' wall=' + Math.round(now / 1000) + 's';
+          localStorage.setItem(KEY, snapshot);
+          localStorage.setItem('plume-perf-probe-last', snapshot);
+        } catch { /* 忽略 */ }
+      }, 5000);
+    } catch { /* 探针失败不影响应用 */ }
+  })();
+}
 // ===== 探针结束 =====
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
@@ -91,15 +95,21 @@ exposeSharedKvEvents();
 // 开发便利：把"重装插件"挂成 window 函数（改完插件产物后一句 window.PlumePlugin.reload('style-library') 生效）。
 // 函数内部调用时才去取 window.PlumeUI，所以这里宿主还没起也没关系。
 //
+// 注意：本模块在 build 里也会被打包（发布版安装 plugin-hot-reload 时，它的「重装」按钮
+// 转发到 window.PlumePlugin.reload，见 packages/plugins/plugin-hot-reload/src/data/hotReload.ts）。
+//
 // 想"自动监听、产物一变就重装"：去 设置 → 热重载 里登记链接（见 @plume-canvas/plugin-hot-reload）——
 // 那边支持**多条、跨源**的链接，比在这里写死一条同源地址更通用。
 exposePluginReloader();
 
 createApp(Root).use(router).mount("#app");
 
-window.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && e.shiftKey && e.key === "D") {
-    debugger;
-  }
-});
+// 调试快捷键只在 dev 构建启用（生产版不挂监听，也不含 debugger 语句）。
+if (import.meta.env.DEV) {
+  window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key === "D") {
+      debugger;
+    }
+  });
+}
 

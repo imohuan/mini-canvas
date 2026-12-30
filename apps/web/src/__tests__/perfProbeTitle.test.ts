@@ -21,4 +21,14 @@ describe('性能探针', () => {
     expect(src).toMatch(/plume-perf-probe-last/)
     expect(src).toMatch(/__readPerfProbe/)
   })
+
+  it('只在 dev 构建启用（生产版不跑 5 秒定时器）', () => {
+    const block = src.slice(src.indexOf('// ===== 性能探针'), src.indexOf('// ===== 探针结束'))
+    expect(block).toMatch(/^if \(import\.meta\.env\.DEV\) \{$/m)
+  })
+
+  it('Ctrl+Shift+D 调试快捷键只在 dev 构建挂监听', () => {
+    const after = src.slice(src.indexOf('exposePluginReloader()'))
+    expect(after).toMatch(/if \(import\.meta\.env\.DEV\) \{\s*window\.addEventListener\("keydown"/)
+  })
 })

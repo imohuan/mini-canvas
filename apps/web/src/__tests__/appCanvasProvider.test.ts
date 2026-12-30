@@ -91,6 +91,12 @@ describe('应用装配层级', () => {
     expect(root).toContain('<AppProvider')
   })
 
+  it('settings:ui-open 订阅随 App 卸载回收（RouterView 按 fullPath 重挂不泄漏监听）', () => {
+    expect(app).toMatch(/disposeSettingsUiOpen\s*=\s*shell\.ctx\.on\('settings:ui-open'/)
+    const unmount = app.slice(app.indexOf('onBeforeUnmount(() =>'))
+    expect(unmount).toContain('disposeSettingsUiOpen?.()')
+  })
+
   /**
    * 插件管理的安装句柄要在**宿主就绪**时接上，而不是等「设置 → 插件」页挂载。
    * 否则启动阶段按安装名单补装（小地图 / 自动布局…）全部报「宿主没有提供 host.manager」，

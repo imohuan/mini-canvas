@@ -14,12 +14,21 @@ import { describe, it, expect } from 'vitest'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // @ts-expect-error -- 本包 vite 插件是 .mjs（无类型声明）；这里按它的真实运行时口径断言
-import { buildManifest, catalogPlugin } from '../../catalogPlugin.mjs'
+import { buildCatalog, buildManifest, catalogPlugin } from '../../catalogPlugin.mjs'
 
 /** catalogPlugin.mjs 的清单条目（无类型声明，这里按实际形状收口） */
 interface ManifestEntry {
   id: string
   url: string
+}
+
+interface CatalogEntry {
+  id: string
+  name: string
+  url: string
+  format?: string
+  globalName?: string
+  builtin?: boolean
 }
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -68,6 +77,9 @@ describe('dev 插件路由（apps/web 的 catalogPlugin）', () => {
     // 样例用**仍是可装卸**的插件（align-guide 未改自带）—— 早前这里是 multi-select，
     // 它 2026-10-12 改成自带件后，这条断言即便成立也不再是"UMD 被拒"的证据了。
     expect(ids).not.toContain('plugin-align-guide')
+    // hot-reload 的 dist 里同时有 web.js（UMD 前端）与 server.js（ESM 后台半）：
+    // 按 plume.web.entry 取前端入口后，manifest（只收 ESM）不该把它列进来。
+    expect(ids).not.toContain('plugin-hot-reload')
 
     // 每条都得带一个同源产物地址，宿主才能 fetch 到
     for (const e of entries) {
@@ -97,5 +109,56 @@ describe('dev 插件路由（apps/web 的 catalogPlugin）', () => {
     const request = probe(PLUGINS_DIR)
     expect((await request('/src/main.ts')).fellThrough).toBe(true)
     expect((await request('/api/kv/config')).fellThrough).toBe(true)
+  })
+})
+
+describe('dev 插件管理清单（buildCatalog，与 server catalog.ts 同口径）', () => {
+  it('按 plume.web.entry 取前端入口：hot-reload 取 web.js，而不是排序第一的 server.js', async () => {
+    const c = (await buildCatalog(PLUGINS_DIR)) as { plugins: CatalogEntry[]; skipped: Array<{ file: string }> }
+    const hot = c.plugins.find((p) => p.id === 'plugin-hot-reload')
+    expect(hot, 'plugin-hot-reload 不在 dev 清单里').toBeTruthy()
+    expect(hot!.url).toBe('/plugins/plugin-hot-reload/dist/web.js')
+    expect(hot!.format).toBe('umd')
+    expect(hot!.globalName).toBe('PlumePluginHotReload')
+  })
+
+  it('自带归属跟随 server BUILTIN_PLUGINS：shortcut-manager / cursor-effect / cloud-client 都是 builtin', async () => {
+    const c = (await buildCatalog(PLUGINS_DIR)) as { plugins: CatalogEntry[] }
+    const byId = new Map(c.plugins.map((p) => [p.id, p]))
+    expect(byId.get('plugin-shortcut-manager')?.builtin).toBe(true)
+    expect(byId.get('plugin-cursor-effect')?.builtin).toBe(true)
+    expect(byId.get('plugin-cloud-client')?.builtin).toBe(true)
+    // 自带件只读展示，不给可装卸 url
+    expect(byId.get('plugin-cursor-effect')?.url).toBe('')
+    // 可装卸件仍带按 web.entry 拼出的产物地址
+    const ext = byId.get('plugin-align-guide')
+    expect(ext?.builtin).toBeUndefined()
+    expect(ext?.url).toBe('/plugins/plugin-align-guide/dist/plugin-align-guide.js')
+  })
+
+  it('没有 plume.web.entry 的包被跳过并给出原因（死包 auto-save / history）', async () => {
+    const c = (await buildCatalog(PLUGINS_DIR)) as { skipped: Array<{ file: string; reason: string }> }
+    const skipped = new Map(c.skipped.map((s) => [s.file, s.reason]))
+    expect(skipped.get('plugin-auto-save')).toContain('plume.web.entry')
+    expect(skipped.get('plugin-history')).toContain('plume.web.entry')
+  })
+
+  it('GET /plugin-catalog.json 直接回清单 JSON', async () => {
+    const request = probe(PLUGINS_DIR)
+    const res = await request('/plugin-catalog.json')
+    expect(res.fellThrough, '这条请求必须被本插件接管').toBe(false)
+    expect(res.type).toContain('application/json')
+    const parsed = JSON.parse(res.body) as { plugins: CatalogEntry[] }
+    expect(parsed.plugins.some((p) => p.id === 'plugin-cursor-effect' && p.builtin === true)).toBe(true)
+  })
+
+  it('产物路由同时认 /plugins/<pkg>/dist/<file> 与旧的扁平 /plugins/<pkg>/<file>', async () => {
+    const request = probe(PLUGINS_DIR)
+    const a = await request('/plugins/plugin-hot-reload/dist/web.js')
+    expect(a.status).toBe(200)
+    expect(a.body.length).toBeGreaterThan(0)
+    const b = await request('/plugins/plugin-hot-reload/web.js')
+    expect(b.status).toBe(200)
+    expect(b.body).toBe(a.body)
   })
 })

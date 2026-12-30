@@ -425,6 +425,7 @@ export function exposePluginReloader(
   const reloader = createPluginReloader(deps)
   const w = globalThis as Record<string, unknown>
   if (w[key] === undefined) w[key] = reloader
-  // 未构建（vite build）不含本模块；dev 下自动挂上 watch 便捷入口（真正连不连由使用者决定）
+  // 本模块在 dev 与 build 里都会被打包（main.ts 静态 import 它）：发布版安装 plugin-hot-reload 时，
+  // 它的「重装」按钮要转发到 window.PlumePlugin.reload，所以两种构建都挂这个全局。
   return reloader
 }

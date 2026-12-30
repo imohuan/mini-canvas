@@ -45,6 +45,7 @@
     "@plume-canvas/plugin-clipboard": "workspace:*",
     "@plume-canvas/plugin-cloud-client": "workspace:*",
     "@plume-canvas/plugin-context-menu": "workspace:*",
+    "@plume-canvas/plugin-cursor-effect": "workspace:*",
     "@plume-canvas/plugin-edge-cutting": "workspace:*",
     "@plume-canvas/plugin-file-drop": "workspace:*",
     "@plume-canvas/plugin-group": "workspace:*",

@@ -5,10 +5,10 @@
  * ④ 多选 ⑤ 连线切割」（「文件拖入分组」对应「文件拖入」与「分组」两个插件，故共 6 个）。
  *
  * 「自带」是**两个地方同时声明**才成立的，任何一处漏了都会静默出错：
- * 1. 插件的 package.json 写 plume.builtin: true —— 服务端清单据此把它列进「设置 → 插件」
- *    的「自带」页（只读展示、不给装卸按钮）；若还是 installable，它就会同时出现在「本地清单」
- *    页并带上安装/卸载按钮（同一插件两个身份）。
- * 2. ui 的 APP_PLUGINS 冷启动装配它 —— 光声明 builtin 而不装配，面板里显示「已装」但画布上
+ * 1. 插件的 package.json 写 plume.builtin: true（与 server 的 BUILTIN_PLUGINS 保持一致；
+ *    服务端清单的 builtin 归属以 BUILTIN_PLUGINS 目录为准，元数据供 dev 清单与工具核对）；
+ *    若还声明 installable，它就会同时出现在「本地清单」页并带上安装/卸载按钮（同一插件两个身份）。
+ * 2. dev 的 DEV_CANVAS_PLUGINS 静态装配它 —— 光声明 builtin 而不装配，面板里显示「已装」但画布上
  *    其实没有这个能力（复制粘贴按了没反应），属于最难查的一类假绿灯。
  *
  * 所以要两边一起核，且两边必须**互相印证**（包声明 builtin 的就得在清单里，反之亦然）。
@@ -58,8 +58,8 @@ describe('6 个基础交互插件 = 自带件', () => {
     }
   })
 
-  it('每个包都在冷启动清单里（应用级或画布级；声明 builtin 却不装配 = 假绿灯）', () => {
-    // 分层后清单拆成两份：应用级常驻（APP_PLUGINS）与进入画布才装的（CANVAS_PLUGINS）。
+  it('每个包都在 dev 冷启动清单里（应用级或画布级；声明 builtin 却不装配 = 假绿灯）', () => {
+    // 分层后清单拆成两份：应用级常驻（DEV_APP_PLUGINS）与进入画布才装的（DEV_CANVAS_PLUGINS）。
     // 这两份合起来才是"自带件全都在"。
     const names = new Set(
       [...DEV_APP_PLUGINS, ...DEV_CANVAS_PLUGINS].map((p) => (p as { name?: string }).name),

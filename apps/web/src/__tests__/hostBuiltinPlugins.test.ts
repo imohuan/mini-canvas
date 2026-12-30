@@ -34,13 +34,13 @@ describe('云端连接是否作为自带件开机启动', () => {
     expect(builtinPluginsForUiHost()).toEqual([])
   })
 
-  it('cloud-server 托管（有宿主标记）→ 识别为托管，清单由 cloud-server 接管', async () => {
+  it('cloud-server 托管（有宿主标记）→ 识别为托管；兼容导出恒为空，追加由 resolveAppPlugins 处理', async () => {
     stubDocument('cloud-server')
     expect(isCloudServerHosted()).toBe(true)
-    const extra = builtinPluginsForUiHost()
-    expect(Array.isArray(extra)).toBe(true)
-    // build 分支下清单为空（插件由 cloud-server 装载）；dev 分支才有静态清单。
-    // 这里不断言 dev 清单内容：测试环境走的是 build 语义，避免触发 dev-plugins 的整包加载。
+    // builtinPluginsForUiHost 是历史兼容导出，恒返回空数组：
+    // dev 托管时 cloud-client 由 resolveAppPlugins() → devHostedExtras() 追加；
+    // build 时自带件由 cloud-server 清单的 builtinInstallIds 装载。
+    expect(builtinPluginsForUiHost()).toEqual([])
   })
 
   it('标记内容不是 cloud-server（别的宿主自己插的）→ 不认，不追加', () => {
@@ -49,7 +49,7 @@ describe('云端连接是否作为自带件开机启动', () => {
     expect(builtinPluginsForUiHost()).toEqual([])
   })
 
-  it('静态清单本身不含 cloud-client（它只经运行期判断进来）', () => {
+  it('静态清单兼容导出不含 cloud-client（它只经运行期判断进来）', () => {
     const names = APP_PLUGINS.map((p) => (p as { name?: string }).name)
     expect(names).not.toContain('cloud-client')
   })

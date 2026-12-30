@@ -15,22 +15,15 @@ import type { CanvasNode, StorageAdapter } from '@plume-canvas/canvas-data'
 import type { PluginModule } from '@plume-canvas/kernel'
 import { LocalStorageAdapter } from '@plume-canvas/canvas-data'
 
-export interface AppPluginEntry {
-  plugin: PluginModule
-  /** app = 应用级常驻；canvas = 进入画布才装 */
-  kind: 'app' | 'canvas'
-  /** 一句话理由，维护者与测试共读 */
-  reason: string
-}
-
-/** dev 下的静态清单（build 下为空）。真实内容在 `dev-plugins.ts`。 */
-export const APP_PLUGIN_REGISTRY: readonly AppPluginEntry[] = [] as const
-
-/** 应用级插件（dev 由 resolveAppPlugins 填充；build 为空） */
+/**
+ * 兼容导出：这一版成品应用**没有静态插件清单**。
+ * - dev：插件源码清单在 `dev-plugins.ts`，由 `resolveAppPlugins()` / `resolveCanvasPlugins()` 动态 import；
+ * - build：界面包不含任何插件，启动时从 cloud-server 的 `/plugin-catalog.json` 装载（`remote-plugins.ts`）。
+ *
+ * 所以这里恒为空数组。新代码请用 `resolveAppPlugins()` / `resolveCanvasPlugins()`；
+ * 保留该导出只为不破坏已发布的 `@plume-canvas/web` 调用方。
+ */
 export const APP_PLUGINS: PluginModule[] = []
-
-/** 画布级插件（dev 由 resolveAppPlugins 填充；build 为空） */
-export const CANVAS_PLUGINS: PluginModule[] = []
 
 /**
  * 判断「这一版界面是不是被 cloud-server 托管的」。
@@ -48,7 +41,13 @@ export function isCloudServerHosted(): boolean {
   return meta?.getAttribute('content') === 'cloud-server'
 }
 
-/** dev 下按运行环境追加的自带件（目前只有 cloud-client） */
+/**
+ * 兼容导出：恒返回空数组。
+ *
+ * 「cloud-server 托管时把 cloud-client 当自带件」的真实逻辑在 `resolveAppPlugins()`：
+ * dev 下经 `dev-plugins.ts` 的 `devHostedExtras()` 追加；build 下自带件由 cloud-server
+ * 清单的 `builtinInstallIds` 装载（见 `remote-plugins.ts`）。
+ */
 export function builtinPluginsForUiHost(): PluginModule[] {
   return []
 }

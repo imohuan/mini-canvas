@@ -6,7 +6,10 @@
     "title": "多选",
     "description": "Shift+拖框选 / Ctrl+A 全选 / Escape 清除",
     "pluginName": "multi-select",
-    "builtin": true
+    "builtin": true,
+    "web": {
+      "entry": "dist/plugin-multi-select.js"
+    }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
