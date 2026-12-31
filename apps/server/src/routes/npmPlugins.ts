@@ -26,6 +26,8 @@ import { resolveDeps } from '../updater/depsResolver.js'
 import { resolveArtifact } from '../updater/artifactResolver.js'
 import { withAudit, type AuditBase } from '../auditPair.js'
 import type { AuditAppendInput } from '../audit.js'
+import { changelogOf, plumeDescriptionOf, plumeTitleOf } from '../npm/pluginMeta.js'
+import { createInstallRecordStore, type InstallRecord } from '../npm/recordStore.js'
 
 /** 读 JSON body；坏 JSON 返回 undefined（由调用方回 400）。原从 plugin-agent 跨包取，现就地内联 —— 该包 exports 打包后指 dist/web.js，Node 端 import 不到 server 子路径（2026-11-22 实测）。 */
 async function safeJson(c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown> | undefined> {
@@ -98,18 +100,6 @@ export interface NpmPluginsRoutesOptions extends NpmClientOptions {
   audit?: (e: AuditAppendInput) => Promise<void>
 }
 
-interface InstallRecord {
-  pkg: string
-  version: string
-  installedAt: string
-  serverSha256?: string
-  /**
-   * 插件自己的 package.json 里的 `plume.title`（安装时落盘后读一次记下）。
-   * 界面用它显示中文名，不显示 npm 包名（用户 2026-12-03）。
-   */
-  title?: string
-}
-
 export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
   const app = new Hono()
   const client = createNpmClient(opts)
@@ -117,18 +107,8 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
   const installingDeps = new Set<string>()
   const prefixes = opts.scopeAllowlist ?? DEFAULT_PREFIXES
   const recordFile = opts.recordFile ?? path.join(opts.pluginsDir, '.npm-installed.json')
-
-  const readRecords = async (): Promise<Record<string, InstallRecord>> => {
-    try {
-      return JSON.parse(await fs.readFile(recordFile, 'utf8')) as Record<string, InstallRecord>
-    } catch {
-      return {}
-    }
-  }
-  const writeRecords = async (recs: Record<string, InstallRecord>): Promise<void> => {
-    await fs.mkdir(path.dirname(recordFile), { recursive: true })
-    await fs.writeFile(recordFile, JSON.stringify(recs, null, 2), 'utf8')
-  }
+  /** 并发 install / update 会同时读改写来源记录：用队列串行，避免后写覆盖先写 */
+  const records = createInstallRecordStore(recordFile)
 
   const prefixAllowed = (pkg: string): boolean => prefixes.some((s) => pkg.startsWith(s))
 
@@ -215,6 +195,7 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
     date: string
     hasServer: boolean
     title: string
+    changelog?: string
   }>> {
     const list = [...names].filter((n) => prefixAllowed(n))
     const out = await Promise.all(
@@ -230,14 +211,16 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
           // npm 包的顶层 description 是 npm 从 README 首段自动抽的（实测抽成了 README 的
           // 引用块「> `@plume-canvas/xxx` - vX.Y.Z」，用户 2026-11-21 反馈卡片显示这个没意义），
           // plume.description 没写才回落 npm description。
-          const plumeDesc = typeof m.description === 'string' && m.description.trim() ? m.description.trim() : ''
+          const description = plumeDescriptionOf(m, pk.description) ?? ''
+          const changelog = changelogOf(m, latest)
           return {
             pkg: name,
-            description: plumeDesc || pk.description || '',
+            description,
             version: latest,
             date: pk.time?.[latest] ?? '',
             hasServer: m.server !== undefined,
-            title: typeof m.title === 'string' ? m.title : name,
+            title: plumeTitleOf(m) ?? name,
+            ...(changelog ? { changelog } : {}),
           }
         } catch {
           return null
@@ -555,6 +538,7 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
       // catalog 同名插件去重时据此优先保留副本（卸载只删副本、不动源码），
       // 比猜"id 里有没有 scope__"可靠（包名去 scope 后那个判据会失效）。
       const pkgObj = JSON.parse(await fs.readFile(pkgJsonPath, 'utf8')) as {
+        description?: unknown
         plume?: Record<string, unknown>
       }
       pkgObj.plume = {
@@ -586,21 +570,23 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
         }
       }
 
-      // ⑧ 记来源
-      const recs = await readRecords()
-      // 记下插件自己的名字（package.json 的 plume.title），列表/通知都用它，不显示包名
-      const installedTitle =
-        typeof pkgObj.plume?.title === 'string' && (pkgObj.plume.title as string).trim()
-          ? (pkgObj.plume.title as string).trim()
-          : undefined
-      recs[pkg] = {
+      // ⑧ 记来源（走队列的读改写：并发更新时不会互相覆盖记录）
+      // 记下插件自己的名字与描述（package.json 的 plume.title / plume.description），
+      // 列表/通知/更新页都用它，不显示 npm 包名。
+      const installedTitle = plumeTitleOf(pkgObj.plume)
+      const installedDescription = plumeDescriptionOf(pkgObj.plume, pkgObj.description)
+      const installedChangelog = changelogOf(pkgObj.plume, version)
+      const rec: InstallRecord = {
         pkg,
         version,
         installedAt: new Date().toISOString(),
         ...(serverSha ? { serverSha256: serverSha } : {}),
         ...(installedTitle ? { title: installedTitle } : {}),
+        ...(installedDescription ? { description: installedDescription } : {}),
       }
-      await writeRecords(recs)
+      await records.mutate((recs) => {
+        recs[pkg] = rec
+      })
 
       return {
         status: 200,
@@ -609,6 +595,8 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
           pkg,
           version,
           hasServer: typeof resolvedServer === 'string',
+          ...(installedDescription ? { description: installedDescription } : {}),
+          ...(installedChangelog ? { changelog: installedChangelog } : {}),
           note: '已安装；前端半刷新即可见' + (typeof resolvedServer === 'string' ? '，后台半' + hotMsg : ''),
         },
       }
@@ -655,7 +643,7 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
         return c.json({ ok: false, error: '需要 confirm: true（更新 NPM 插件等于替换服务端运行的代码）' }, 400)
       }
       const pkg = typeof body.package === 'string' ? body.package : ''
-      const recs = await readRecords()
+      const recs = await records.read()
       const rec = recs[pkg]
       if (!rec) {
         settle({ result: 'rejected', reason: 'not-installed' })
@@ -678,7 +666,15 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
           return c.json(r.body, r.status as 200)
         }
         settle({ result: 'ok' })
-        return c.json({ ok: true, pkg, from: rec.version, to: latest, updated: true })
+        return c.json({
+          ok: true,
+          pkg,
+          from: rec.version,
+          to: latest,
+          updated: true,
+          ...(typeof r.body.description === 'string' ? { description: r.body.description } : {}),
+          ...(typeof r.body.changelog === 'string' ? { changelog: r.body.changelog } : {}),
+        })
       } catch (err) {
         settle({
           result: 'rejected',
@@ -690,17 +686,22 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
   })
 
   app.get('/api/npm-plugins/installed', async (c) => {
-    const recs = await readRecords()
-    // 老记录的 title 可能是空的（记录里没存）：现读落盘 package.json 的 plume.title 补上，
-    // 让界面始终有中文名可用，而不是把 npm 包名甩给用户（用户 2026-12-03）。
+    const recs = await records.read()
+    // 老记录可能没存 title / description：现读落盘 package.json 的 plume.title / description 补上，
+    // 让界面始终有中文名与插件描述可用，而不是把 npm 包名甩给用户（用户 2026-12-03）。
     const plugins = await Promise.all(
       Object.values(recs).map(async (rec) => {
-        if (rec.title) return rec
+        if (rec.title && rec.description) return rec
         try {
           const raw = await fs.readFile(path.join(opts.pluginsDir, dirNameOf(rec.pkg), 'package.json'), 'utf8')
-          const pj = JSON.parse(raw) as { plume?: { title?: unknown } }
-          const title = typeof pj.plume?.title === 'string' ? pj.plume.title.trim() : ''
-          return title ? { ...rec, title } : rec
+          const pj = JSON.parse(raw) as { description?: unknown; plume?: Record<string, unknown> }
+          const title = rec.title ?? plumeTitleOf(pj.plume)
+          const description = rec.description ?? plumeDescriptionOf(pj.plume, pj.description)
+          return {
+            ...rec,
+            ...(title ? { title } : {}),
+            ...(description ? { description } : {}),
+          }
         } catch {
           return rec
         }
@@ -716,7 +717,7 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
     const pkg = typeof body.package === 'string' ? body.package : ''
     const base: AuditBase = { action: 'npm-plugin/uninstall', method: 'POST', path: c.req.path, id: pkg, token: 'ok' }
     return withAudit(opts.audit, base, async (settle) => {
-      const recs = await readRecords()
+      const recs = await records.read()
       if (!recs[pkg]) {
         settle({ result: 'rejected', reason: 'not-installed' })
         return c.json({ ok: false, error: '这个包不是从 NPM 装的' }, 404)
@@ -750,8 +751,9 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
         settle({ result: 'rejected', reason: 'has-dependents' })
         return c.json({ ok: false, error: '不能卸载：以下插件依赖它提供的能力：' + dependents.join(', ') }, 409)
       }
-      delete recs[pkg]
-      await writeRecords(recs)
+      await records.mutate((current) => {
+        delete current[pkg]
+      })
       const pkgDirName = dirNameOf(pkg)
       // 只删"NPM 安装副本"目录。护栏：目录名必须与**我们落盘时用的名字**一致（dirNameOf(pkg)），
       // 且位于插件目录下 —— 绝不会误删作者的仓库源码包（它的目录名是 plugin-showcase 这种，

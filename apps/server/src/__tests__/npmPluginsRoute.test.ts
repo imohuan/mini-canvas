@@ -25,9 +25,9 @@ afterEach(async () => {
 
 interface FakeRegistry { url: string; close(): void }
 
-/** 假 registry：按 url 精确匹配 tarball；其余路径回 packument JSON */
+/** 假 registry：按 url 精确匹配 tarball；其余路径回 packument JSON（可按 URL 动态返回） */
 async function startFakeRegistry(
-  packument: unknown,
+  packument: object | ((url: string) => unknown),
   tarballs: Record<string, string>,
 ): Promise<FakeRegistry> {
   const server = http.createServer((req, res) => {
@@ -40,7 +40,7 @@ async function startFakeRegistry(
       return
     }
     res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify(packument))
+    res.end(JSON.stringify(typeof packument === 'function' ? packument(req.url ?? '') : packument))
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const addr = server.address() as { port: number }
@@ -57,6 +57,10 @@ async function makePkg(
     /** 自定义入口（第三方不按我们的命名规范时用），缺省 dist/plugin-demo.js */
     webEntry?: string
     serverEntry?: string
+    name?: string
+    title?: string
+    description?: string
+    changelog?: Record<string, string>
   },
 ): Promise<string> {
   const webRel = opts.webEntry ?? 'dist/plugin-demo.js'
@@ -75,12 +79,22 @@ async function makePkg(
     await fs.mkdir(path.dirname(serverFile), { recursive: true })
     await fs.writeFile(serverFile, serverCode, 'utf8')
   }
-  const mini: Record<string, unknown> = { title: 'Demo', pluginName: 'demo' }
+  const mini: Record<string, unknown> = {
+    title: opts.title ?? 'Demo',
+    pluginName: 'demo',
+    ...(opts.description ? { description: opts.description } : {}),
+    ...(opts.changelog ? { changelog: opts.changelog } : {}),
+  }
   if (opts.installable) mini.installable = true
   // 结构上"是个插件"：有 pluginName + web 入口（现在的判定看结构，不看 installable）
   mini.web = { entry: webRel }
   if (opts.withServer) mini.server = { entry: serverRel }
-  const pkgJson = { name: '@plume-canvas/plugin-demo', version: opts.version, plume: mini }
+  const pkgJson = {
+    name: opts.name ?? '@plume-canvas/plugin-demo',
+    version: opts.version,
+    ...(opts.description ? { description: opts.description } : {}),
+    plume: mini,
+  }
   await fs.writeFile(path.join(workDir, 'payload', 'package.json'), JSON.stringify(pkgJson), 'utf8')
   const stage = path.join(workDir, 'stage')
   await fs.rm(stage, { recursive: true, force: true })
@@ -427,6 +441,146 @@ describe('NPM 插件路由（假 registry 全流程）', () => {
     }
     expect(pj.plume.web.entry).toBe('dist/plugin-demo.js')
     expect(pj.plume.server?.entry).toBe('dist/server.js')
+    host.stop()
+  })
+
+  it('安装 / 更新返回并记录插件描述与目标版本的更新说明', async () => {
+    const dirV1 = path.join(dir, 'meta-v1')
+    const dirV2 = path.join(dir, 'meta-v2')
+    const tgzV1 = await makePkg(dirV1, {
+      installable: true,
+      withServer: false,
+      version: '1.0.0',
+      title: '底部状态栏',
+      description: '底部状态栏的插件说明',
+      changelog: { '1.0.0': '首个版本' },
+    })
+    const tgzV2 = await makePkg(dirV2, {
+      installable: true,
+      withServer: false,
+      version: '1.1.0',
+      title: '底部状态栏',
+      description: '底部状态栏的插件说明',
+      changelog: { '1.1.0': '新增快捷入口\n修复通知角标' },
+    })
+    const packument = { name: '@plume-canvas/plugin-demo', 'dist-tags': { latest: '1.0.0' }, versions: {} }
+    registry = await startFakeRegistry(packument, { '/v1.tgz': tgzV1, '/v2.tgz': tgzV2 })
+    ;(packument.versions as Record<string, unknown>)['1.0.0'] = {
+      version: '1.0.0',
+      dist: { tarball: registry.url + '/v1.tgz' },
+      plume: {
+        pluginName: 'demo',
+        title: '底部状态栏',
+        description: '底部状态栏的插件说明',
+        web: { entry: 'dist/plugin-demo.js' },
+        changelog: { '1.0.0': '首个版本' },
+      },
+    }
+    ;(packument.versions as Record<string, unknown>)['1.1.0'] = {
+      version: '1.1.0',
+      dist: { tarball: registry.url + '/v2.tgz' },
+      plume: {
+        pluginName: 'demo',
+        title: '底部状态栏',
+        description: '底部状态栏的插件说明',
+        web: { entry: 'dist/plugin-demo.js' },
+        changelog: { '1.1.0': '新增快捷入口\n修复通知角标' },
+      },
+    }
+
+    const host = await boot(registry.url)
+    const inst = await j(await call(host, '/api/npm-plugins/install', 'POST', { package: '@plume-canvas/plugin-demo', version: '1.0.0', confirm: true }))
+    expect(inst.description).toBe('底部状态栏的插件说明')
+    expect(inst.changelog).toBe('首个版本')
+
+    const list1 = await j(await call(host, '/api/npm-plugins/installed'))
+    expect((list1.plugins as Array<{ title?: string; description?: string }>)[0]).toMatchObject({
+      title: '底部状态栏',
+      description: '底部状态栏的插件说明',
+    })
+
+    packument['dist-tags'].latest = '1.1.0'
+    const upd = await j(await call(host, '/api/npm-plugins/update', 'POST', { package: '@plume-canvas/plugin-demo', confirm: true }))
+    expect(upd.updated).toBe(true)
+    expect(upd.to).toBe('1.1.0')
+    expect(upd.changelog).toBe('新增快捷入口\n修复通知角标')
+    expect(upd.description).toBe('底部状态栏的插件说明')
+    host.stop()
+  })
+
+  it('并发安装 / 更新多个包：来源记录不会互相覆盖', async () => {
+    const pkgA = '@plume-canvas/plugin-demo-a'
+    const pkgB = '@plume-canvas/plugin-demo-b'
+    const mk = (workDir: string, name: string, version: string, title: string, desc: string, changelog: Record<string, string>) =>
+      makePkg(workDir, {
+        installable: true,
+        withServer: false,
+        version,
+        name,
+        title,
+        description: desc,
+        changelog,
+      })
+    const aV1 = await mk(path.join(dir, 'a-v1'), pkgA, '1.0.0', '演示 A', 'A 的说明', { '1.0.0': 'A v1' })
+    const bV1 = await mk(path.join(dir, 'b-v1'), pkgB, '1.0.0', '演示 B', 'B 的说明', { '1.0.0': 'B v1' })
+    const aV2 = await mk(path.join(dir, 'a-v2'), pkgA, '1.1.0', '演示 A', 'A 的说明', { '1.1.0': 'A v2' })
+    const bV2 = await mk(path.join(dir, 'b-v2'), pkgB, '1.1.0', '演示 B', 'B 的说明', { '1.1.0': 'B v2' })
+
+    const packs: Record<string, Record<string, unknown>> = {}
+    const makePack = (name: string, latest: string, tarball: string, title: string, desc: string) => ({
+      name,
+      'dist-tags': { latest },
+      versions: {
+        [latest]: {
+          version: latest,
+          dist: { tarball },
+          plume: {
+            pluginName: name.replace(/^@[^/]+\/plugin-/, ''),
+            title,
+            description: desc,
+            web: { entry: 'dist/plugin-demo.js' },
+            changelog: { [latest]: title + ' ' + latest },
+          },
+        },
+      },
+      time: {},
+    })
+    const tarballs: Record<string, string> = {
+      '/a-v1.tgz': aV1,
+      '/b-v1.tgz': bV1,
+      '/a-v2.tgz': aV2,
+      '/b-v2.tgz': bV2,
+    }
+    registry = await startFakeRegistry((url) => packs[decodeURIComponent(url.replace(/^\//, ''))] ?? {}, tarballs)
+    packs[pkgA] = makePack(pkgA, '1.0.0', registry.url + '/a-v1.tgz', '演示 A', 'A 的说明')
+    packs[pkgB] = makePack(pkgB, '1.0.0', registry.url + '/b-v1.tgz', '演示 B', 'B 的说明')
+    // 让 update 也能下载到 v2 的 tarball（此时 packument 最新版仍是 v1，稍后切换）
+    const v2Tarballs = { '/a-v2.tgz': aV2, '/b-v2.tgz': bV2 }
+    Object.assign(tarballs, v2Tarballs)
+
+    const host = await boot(registry.url)
+    const [ia, ib] = await Promise.all([
+      call(host, '/api/npm-plugins/install', 'POST', { package: pkgA, confirm: true }),
+      call(host, '/api/npm-plugins/install', 'POST', { package: pkgB, confirm: true }),
+    ])
+    expect(ia.status).toBe(200)
+    expect(ib.status).toBe(200)
+    const list1 = await j(await call(host, '/api/npm-plugins/installed'))
+    expect((list1.plugins as Array<{ pkg: string }>).map((p) => p.pkg).sort()).toEqual([pkgA, pkgB])
+
+    packs[pkgA] = makePack(pkgA, '1.1.0', registry.url + '/a-v2.tgz', '演示 A', 'A 的说明')
+    packs[pkgB] = makePack(pkgB, '1.1.0', registry.url + '/b-v2.tgz', '演示 B', 'B 的说明')
+    const [ua, ub] = await Promise.all([
+      call(host, '/api/npm-plugins/update', 'POST', { package: pkgA, confirm: true }),
+      call(host, '/api/npm-plugins/update', 'POST', { package: pkgB, confirm: true }),
+    ])
+    expect(ua.status).toBe(200)
+    expect(ub.status).toBe(200)
+    const list2 = await j(await call(host, '/api/npm-plugins/installed'))
+    const versions = Object.fromEntries(
+      (list2.plugins as Array<{ pkg: string; version: string }>).map((p) => [p.pkg, p.version]),
+    )
+    expect(versions).toEqual({ [pkgA]: '1.1.0', [pkgB]: '1.1.0' })
     host.stop()
   })
 })

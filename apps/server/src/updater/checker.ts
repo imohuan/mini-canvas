@@ -11,6 +11,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { changelogOf, plumeDescriptionOf, plumeTitleOf } from '../npm/pluginMeta.js'
 
 /** 已装记录（与 npmPlugins.ts 的 InstallRecord 对齐） */
 interface InstalledRecord {
@@ -26,7 +27,17 @@ export interface UpdateReport {
   /** server 自身有新版时才有 */
   server?: { current: string; latest: string }
   /** 有新版的已装插件 */
-  plugins: Array<{ pkg: string; local: string; latest: string; builtin: boolean; title?: string }>
+  plugins: Array<{
+    pkg: string
+    local: string
+    latest: string
+    builtin: boolean
+    title?: string
+    /** 最新版的插件描述（优先 plume.description） */
+    description?: string
+    /** 最新版的更新说明（plume.changelog[latest]） */
+    changelog?: string
+  }>
   /** 本次检查时间 */
   checkedAt: string
 }
@@ -35,7 +46,7 @@ interface NpmClientLike {
   packument(name: string): Promise<{
     name: string
     "dist-tags": { latest?: string }
-    versions: Record<string, { version: string; tarball: string }>
+    versions: Record<string, { version: string; tarball: string; plume?: Record<string, unknown> }>
     time: Record<string, string>
   }>
 }
@@ -109,16 +120,23 @@ async function readInstalled(file: string): Promise<Record<string, InstalledReco
   }
 }
 
-/** 读插件落盘 package.json 里的 `plume.title`（没有就 undefined，绝不猜） */
-async function readPluginTitle(pluginsDir: string | undefined, pkg: string): Promise<string | undefined> {
-  if (!pluginsDir) return undefined
+/**
+ * 读插件落盘 package.json 里的 `plume.title` 与描述（没有就 undefined，绝不猜）。
+ * 描述优先 plume.description，没写才回落顶层 description。
+ */
+async function readPluginMeta(
+  pluginsDir: string | undefined,
+  pkg: string,
+): Promise<{ title?: string; description?: string }> {
+  if (!pluginsDir) return {}
   try {
     const raw = await readFile(path.join(pluginsDir, dirNameOf(pkg), 'package.json'), 'utf8')
-    const pj = JSON.parse(raw) as { plume?: { title?: unknown } }
-    const title = typeof pj.plume?.title === 'string' ? pj.plume.title.trim() : ''
-    return title || undefined
+    const pj = JSON.parse(raw) as { description?: unknown; plume?: Record<string, unknown> }
+    const title = plumeTitleOf(pj.plume)
+    const description = plumeDescriptionOf(pj.plume, pj.description)
+    return { ...(title ? { title } : {}), ...(description ? { description } : {}) }
   } catch {
-    return undefined
+    return {}
   }
 }
 
@@ -136,14 +154,15 @@ export function createUpdateChecker(opts: UpdateCheckerOptions): UpdateChecker {
     )
 
     // 并发查所有已装插件 + server 自身；单个失败跳过（网络抖动不该炸整个检查）
-    const targets: Array<{ name: string; local: string; builtin: boolean; title?: string }> = [
+    const targets: Array<{
+      name: string
+      local: string
+      builtin: boolean
+      title?: string
+      description?: string
+    }> = [
       ...(await Promise.all(
-        Object.values(installed).map(async (r) => ({
-          name: r.pkg,
-          local: r.version,
-          builtin: builtinSet.has(r.pkg),
-          title: await readPluginTitle(opts.pluginsDir, r.pkg),
-        })),
+        Object.values(installed).map(async (r) => ({ name: r.pkg, local: r.version, builtin: builtinSet.has(r.pkg), ...(await readPluginMeta(opts.pluginsDir, r.pkg)) })),
       )),
       { name: opts.serverPkgName, local: opts.currentServerVersion, builtin: false },
     ]
@@ -157,13 +176,20 @@ export function createUpdateChecker(opts: UpdateCheckerOptions): UpdateChecker {
             if (t.name === opts.serverPkgName) {
               report.server = { current: t.local, latest }
             } else {
-              const title = t.title
+              // 标题 / 描述 / 更新说明都以**目标版本**的 package.json 为准；
+              // 最新版元数据缺字段才回落本地已装包。
+              const latestPlume = pk.versions[latest]?.plume
+              const title = plumeTitleOf(latestPlume) ?? t.title
+              const description = plumeDescriptionOf(latestPlume) ?? t.description
+              const changelog = changelogOf(latestPlume, latest)
               report.plugins.push({
                 pkg: t.name,
                 local: t.local,
                 latest,
                 builtin: t.builtin,
                 ...(title ? { title } : {}),
+                ...(description ? { description } : {}),
+                ...(changelog ? { changelog } : {}),
               })
             }
           }
