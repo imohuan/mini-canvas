@@ -77,6 +77,8 @@ export const S = {
   /** 单轮对话用的「按需加载 SDK」函数（server.ts 里注入 loadSdk） */
   agentLoadSdk: 'agentLoadSdk',
   pluginsDir: 'pluginsDir',
+  /** NPM 镜像配置存储（设置页增删改查 + 当前选中；npmPlugins 路由用） */
+  npmMirrors: 'npmMirrors',
   selfOrigin: 'selfOrigin',
   pluginRoots: 'pluginRoots',
 } as const
@@ -364,12 +366,13 @@ export const pluginWatchPlugin: PluginModule = {
  */
 export const npmPluginsPlugin: PluginModule = {
   name: 'npm-plugins',
-  inject: [S.pluginsDir],
+  inject: [S.pluginsDir, S.npmMirrors],
   apply(ctx) {
     registerAdoptedRoutes(
       ctx,
       createNpmPluginsRoutes({
         pluginsDir: need<string>(ctx, S.pluginsDir),
+        mirrors: need<import('../../npm/mirrorStore.js').NpmMirrorStore>(ctx, S.npmMirrors),
         // scope 白名单：环境变量 PLUME_NPM_SCOPES 可覆盖（逗号分隔，如 "@imohuan/,@acme/"）
         ...(process.env.PLUME_NPM_SCOPES
           ? {

@@ -28,6 +28,13 @@ import { withAudit, type AuditBase } from '../auditPair.js'
 import type { AuditAppendInput } from '../audit.js'
 import { changelogOf, plumeDescriptionOf, plumeTitleOf } from '../npm/pluginMeta.js'
 import { createInstallRecordStore, type InstallRecord } from '../npm/recordStore.js'
+import {
+  createNpmMirrorStore,
+  NpmMirrorError,
+  OFFICIAL_NPM_REGISTRY,
+  type NpmMirror,
+  type NpmMirrorStore,
+} from '../npm/mirrorStore.js'
 
 /** 读 JSON body；坏 JSON 返回 undefined（由调用方回 400）。原从 plugin-agent 跨包取，现就地内联 —— 该包 exports 打包后指 dist/web.js，Node 端 import 不到 server 子路径（2026-11-22 实测）。 */
 async function safeJson(c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown> | undefined> {
@@ -98,11 +105,25 @@ export interface NpmPluginsRoutesOptions extends NpmClientOptions {
   hotUninstall?: (id: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string }
   /** 审计日志（可选）。装/卸/更新各记一条 attempt + 结果。 */
   audit?: (e: AuditAppendInput) => Promise<void>
+  /**
+   * NPM 镜像配置存储。缺省时落在插件目录的上一级（即数据目录）下的 npm-mirrors.json。
+   * 设置页切换镜像后，搜索 / 浏览 / 安装 / 更新都立刻走新镜像，不需要重启。
+   */
+  mirrors?: NpmMirrorStore
 }
 
 export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
   const app = new Hono()
-  const client = createNpmClient(opts)
+  const mirrors = opts.mirrors ?? createNpmMirrorStore(path.join(path.dirname(opts.pluginsDir), 'npm-mirrors.json'))
+  // 静态 registry（测试 / PLUME_REGISTRY）优先；否则每次请求按镜像配置动态解析
+  const client = createNpmClient(
+    opts.registry !== undefined
+      ? opts
+      : {
+          ...opts,
+          resolveRegistry: () => process.env.PLUME_REGISTRY?.trim() || mirrors.activeUrl(),
+        },
+  )
   /** 递归装依赖时的重入守卫（doInstall 开头检查；防止 A→B→A 无限递归） */
   const installingDeps = new Set<string>()
   const prefixes = opts.scopeAllowlist ?? DEFAULT_PREFIXES
@@ -608,6 +629,93 @@ export function createNpmPluginsRoutes(opts: NpmPluginsRoutesOptions): Hono {
       await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
     }
   }
+
+  // ------------------------------------------------------------------
+  // NPM 下载镜像：列表 + 当前选择（增删改查落盘到数据目录）
+  // ------------------------------------------------------------------
+  async function mirrorPayload(): Promise<{
+    mirrors: NpmMirror[]
+    activeId: string
+    activeUrl: string
+    envOverride: boolean
+  }> {
+    const cfg = await mirrors.read()
+    const active = cfg.mirrors.find((m) => m.id === cfg.activeId) ?? cfg.mirrors[0]
+    const envOverride = Boolean(process.env.PLUME_REGISTRY?.trim())
+    return {
+      mirrors: cfg.mirrors,
+      activeId: active?.id ?? cfg.activeId,
+      activeUrl: active?.url ?? OFFICIAL_NPM_REGISTRY,
+      envOverride,
+    }
+  }
+
+  function mirrorError(c: { json: (body: unknown, status: number) => Response }, err: unknown): Response {
+    if (err instanceof NpmMirrorError) return c.json({ ok: false, error: err.message }, err.status)
+    return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502)
+  }
+
+  app.get('/api/npm-plugins/mirrors', async (c) => {
+    return c.json({ ok: true, ...(await mirrorPayload()) })
+  })
+
+  app.post('/api/npm-plugins/mirrors', async (c) => {
+    const body = await safeJson(c)
+    if (!body) return c.json({ ok: false, error: 'body 不是合法 JSON' }, 400)
+    try {
+      const mirror = await mirrors.add({
+        ...(typeof body.name === 'string' ? { name: body.name } : {}),
+        url: typeof body.url === 'string' ? body.url : '',
+      })
+      return c.json({ ok: true, mirror, ...(await mirrorPayload()) })
+    } catch (err) {
+      return mirrorError(c, err)
+    }
+  })
+
+  app.put('/api/npm-plugins/mirrors/:id', async (c) => {
+    const body = await safeJson(c)
+    if (!body) return c.json({ ok: false, error: 'body 不是合法 JSON' }, 400)
+    try {
+      const mirror = await mirrors.update(c.req.param('id'), {
+        ...(typeof body.name === 'string' ? { name: body.name } : {}),
+        ...(typeof body.url === 'string' ? { url: body.url } : {}),
+      })
+      return c.json({ ok: true, mirror, ...(await mirrorPayload()) })
+    } catch (err) {
+      return mirrorError(c, err)
+    }
+  })
+
+  app.delete('/api/npm-plugins/mirrors/:id', async (c) => {
+    try {
+      await mirrors.remove(c.req.param('id'))
+      return c.json({ ok: true, ...(await mirrorPayload()) })
+    } catch (err) {
+      return mirrorError(c, err)
+    }
+  })
+
+  app.post('/api/npm-plugins/mirrors/active', async (c) => {
+    const body = await safeJson(c)
+    if (!body) return c.json({ ok: false, error: 'body 不是合法 JSON' }, 400)
+    const id = typeof body.id === 'string' ? body.id : ''
+    try {
+      const mirror = await mirrors.select(id)
+      return c.json({ ok: true, mirror, ...(await mirrorPayload()) })
+    } catch (err) {
+      return mirrorError(c, err)
+    }
+  })
+
+  app.post('/api/npm-plugins/mirrors/reset', async (c) => {
+    try {
+      await mirrors.reset()
+      return c.json({ ok: true, ...(await mirrorPayload()) })
+    } catch (err) {
+      return mirrorError(c, err)
+    }
+  })
 
   app.post('/api/npm-plugins/install', async (c) => {
     const body = await safeJson(c)

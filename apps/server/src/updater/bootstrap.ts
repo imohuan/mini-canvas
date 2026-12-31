@@ -11,6 +11,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { createNpmClient, extractTarball } from '../npm/npmClient.js'
+import { createNpmMirrorStore } from '../npm/mirrorStore.js'
 import { readBuiltinManifest } from './builtinManifest.js'
 import { resolveArtifact } from './artifactResolver.js'
 
@@ -45,7 +46,12 @@ export async function runBootstrap(opts: BootstrapOptions): Promise<BootstrapRes
   const result: BootstrapResult = { installed: [], skipped: [], failed: [] }
   if (opts.offline) return result
 
-  const client = createNpmClient({ ...(opts.registry ? { registry: opts.registry } : {}) })
+  const mirrors = createNpmMirrorStore(path.join(opts.dataDir, 'npm-mirrors.json'))
+  const client = createNpmClient(
+    opts.registry
+      ? { registry: opts.registry }
+      : { resolveRegistry: () => mirrors.activeUrl() },
+  )
   // manifestPath 允许直接指文件（bootstrap 调用方拿到的就是文件路径）；readBuiltinManifest 要目录
   const manifest = await readBuiltinManifest(path.dirname(opts.manifestPath))
   const pluginsDir = path.join(opts.dataDir, "plugins")

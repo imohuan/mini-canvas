@@ -29,6 +29,7 @@ export type AuditAction =
   | 'npm-plugin/install'
   | 'npm-plugin/update'
   | 'npm-plugin/uninstall'
+  | 'npm-mirror/update'
   | 'agent/mcp-add'
   | 'agent/mcp-remove'
   | 'mcp/call'

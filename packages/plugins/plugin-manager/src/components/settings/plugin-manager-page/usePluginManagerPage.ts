@@ -59,6 +59,12 @@ export function usePluginManagerPage() {
     void loadMarket(true, true)
   }
 
+  /** 切换 / 修改 NPM 镜像后：市场列表与更新表按新镜像重新拉一次 */
+  function onMirrorChanged(): void {
+    clearMarketCache()
+    void loadMarket(true, true)
+  }
+
   /** 带后台的插件必须先确认：后台代码以服务端权限运行。 */
   async function onInstall(row: Row): Promise<void> {
     const hasServer = row.entry.server !== undefined
@@ -988,6 +994,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     svc,
     s,
     onRefresh,
+    onMirrorChanged,
     installedCount,
     pluginTabs,
     activeTabId,

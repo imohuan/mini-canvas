@@ -154,6 +154,7 @@ Agent 打开时（默认开），Agent 服务组由 `plugin-agent` 自己的后�
 - `GET` / `POST /api/auth/*` — 登录、会话、改密码，源文件 `routes/auth.ts`
 - `GET /api/plugin-presence`、`POST /api/plugin-presence/heartbeat` / `leave`、`GET /api/plugin-events` — 调试在场记录 / 心跳 / 离开与插件产物变更事件，源文件 `routes/pluginPresenceRoute.ts`、`plugins/pluginWatch.ts`
 - `GET /api/npm-plugins/browse`、`GET /api/npm-plugins/search`、`GET /api/npm-plugins/readme`、`GET /api/npm-plugins/installed` — NPM 插件市场查询与已装记录，源文件 `routes/npmPlugins.ts`
+- `GET /api/npm-plugins/mirrors`、`POST/PUT/DELETE /api/npm-plugins/mirrors*`（含 `POST .../mirrors/active`、`POST .../mirrors/reset`）— NPM 下载镜像的列表、增删改、切换当前镜像与恢复默认，源文件 `routes/npmPlugins.ts`（配置落盘 `npm-mirrors.json`）
 - `POST /api/npm-plugins/install`、`POST /api/npm-plugins/update`、`POST /api/npm-plugins/uninstall` — NPM 插件安装 / 更新 / 卸载，源文件 `routes/npmPlugins.ts`
 - `GET /plugin-manifest.json`、`GET /plugin-catalog.json`、`GET /plugins/*` — 前端插件清单 / 插件管理清单 / 插件产物静态托管，源文件 `static.ts`、`plugins/catalog.ts`
 - `ALL /mcp` — MCP 接口（AI 客户端连这里），源文件 `routes/mcp.ts`（直挂，非插件）

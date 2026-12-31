@@ -239,6 +239,28 @@ export interface PluginManagerService {
    * @param opts.dryRun true = 只打包不推
    */
   publishPkg(dir: string, opts?: { dryRun?: boolean }): Promise<{ ok: boolean; error?: string; pkg?: string; note?: string }>
+  /** NPM 下载镜像：列表与当前选择 */
+  listNpmMirrors(): Promise<NpmMirrorConfig>
+  addNpmMirror(name: string, url: string): Promise<NpmMirrorConfig>
+  updateNpmMirror(id: string, patch: { name?: string; url?: string }): Promise<NpmMirrorConfig>
+  removeNpmMirror(id: string): Promise<NpmMirrorConfig>
+  selectNpmMirror(id: string): Promise<NpmMirrorConfig>
+  resetNpmMirrors(): Promise<NpmMirrorConfig>
+}
+
+/** NPM 下载镜像配置（/api/npm-plugins/mirrors 返回） */
+export interface NpmMirror {
+  id: string
+  name: string
+  url: string
+}
+
+export interface NpmMirrorConfig {
+  mirrors: NpmMirror[]
+  activeId: string
+  activeUrl: string
+  /** 服务端是否用环境变量 PLUME_REGISTRY 强制覆盖了镜像选择 */
+  envOverride?: boolean
 }
 
 /** NPM 搜索结果的一条（cloud-server /api/npm-plugins/search 的 results 元素） */
@@ -1332,6 +1354,74 @@ export function createPluginManagerService(
     }
   }
 
+  // ============================================================================
+  // NPM 下载镜像（/api/npm-plugins/mirrors）：服务端落盘，跨浏览器一致
+  // ============================================================================
+  function readMirrorConfig(json: {
+    ok?: boolean
+    error?: string
+    mirrors?: NpmMirror[]
+    activeId?: string
+    activeUrl?: string
+    envOverride?: boolean
+  }): NpmMirrorConfig {
+    return {
+      mirrors: Array.isArray(json.mirrors)
+        ? json.mirrors.filter((m) => m && typeof m.id === 'string' && typeof m.url === 'string')
+        : [],
+      activeId: typeof json.activeId === 'string' ? json.activeId : '',
+      activeUrl: typeof json.activeUrl === 'string' ? json.activeUrl : '',
+      ...(json.envOverride === true ? { envOverride: true } : {}),
+    }
+  }
+
+  async function requestNpmMirrors(
+    path: string,
+    init?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: Record<string, unknown> },
+  ): Promise<NpmMirrorConfig> {
+    const origin = baseOfCatalogUrl(state.catalogUrl)
+    const method = init?.method ?? 'GET'
+    const headers = method === 'GET'
+      ? { accept: 'application/json' }
+      : withAdminToken({ accept: 'application/json', 'content-type': 'application/json' })
+    const res = await doFetch(origin + '/api/npm-plugins/mirrors' + path, {
+      method,
+      headers,
+      ...(init?.body ? { body: JSON.stringify(init.body) } : {}),
+    })
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      error?: string
+      mirrors?: NpmMirror[]
+      activeId?: string
+      activeUrl?: string
+      envOverride?: boolean
+    }
+    if (!res.ok || json.ok !== true) {
+      throw new Error(readableServerError(json.error ?? '镜像配置失败：' + res.status, res.status))
+    }
+    return readMirrorConfig(json)
+  }
+
+  async function listNpmMirrors(): Promise<NpmMirrorConfig> {
+    return requestNpmMirrors('')
+  }
+  async function addNpmMirror(name: string, url: string): Promise<NpmMirrorConfig> {
+    return requestNpmMirrors('', { method: 'POST', body: { name, url } })
+  }
+  async function updateNpmMirror(id: string, patch: { name?: string; url?: string }): Promise<NpmMirrorConfig> {
+    return requestNpmMirrors('/' + encodeURIComponent(id), { method: 'PUT', body: patch })
+  }
+  async function removeNpmMirror(id: string): Promise<NpmMirrorConfig> {
+    return requestNpmMirrors('/' + encodeURIComponent(id), { method: 'DELETE' })
+  }
+  async function selectNpmMirror(id: string): Promise<NpmMirrorConfig> {
+    return requestNpmMirrors('/active', { method: 'POST', body: { id } })
+  }
+  async function resetNpmMirrors(): Promise<NpmMirrorConfig> {
+    return requestNpmMirrors('/reset', { method: 'POST', body: {} })
+  }
+
   function closeDetail(): void {
     state.detailPkg = null
     state.detailReadme = ''
@@ -1347,5 +1437,6 @@ export function createPluginManagerService(
     fetchBuiltinPkgs,
     openDetail, closeDetail,
     publishPkg,
+    listNpmMirrors, addNpmMirror, updateNpmMirror, removeNpmMirror, selectNpmMirror, resetNpmMirrors,
   }
 }

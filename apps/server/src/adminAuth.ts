@@ -71,6 +71,7 @@ export function adminActionFor(method: string, pathname: string): AuditAction {
   if (pathname.startsWith('/api/agent/canvases/')) return 'agent/session-write'
   if (pathname.startsWith('/api/agent/mcp')) return pathname.includes('/remove') ? 'agent/mcp-remove' : 'agent/mcp-add'
   if (pathname.startsWith('/api/npm-plugins/')) {
+    if (pathname.includes('/mirrors')) return 'npm-mirror/update'
     if (pathname.includes('/uninstall')) return 'npm-plugin/uninstall'
     if (pathname.includes('/update')) return 'npm-plugin/update'
     return 'npm-plugin/install'

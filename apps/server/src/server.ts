@@ -22,6 +22,7 @@ import { ProjectStore } from './store/projectStore.js'
 import { AssetStore } from './store/assetStore.js'
 import { resolveUiDist, uiRoutes } from './static.js'
 import { createNpmClient } from './npm/npmClient.js'
+import { createNpmMirrorStore } from './npm/mirrorStore.js'
 import { resolvePluginRoots } from './plugins/pluginRoots.js'
 import { fileURLToPath } from 'node:url'
 import { mcpRoutes } from './routes/mcp.js'
@@ -145,6 +146,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     ? { global: path.resolve(opts.pluginsDir) }
     : await resolvePluginRoots(dataDir, path.join(PACKAGE_ROOT, 'assets/plugins'))
   const pluginsDir = pluginRoots.global
+  /** NPM 下载镜像配置（设置页可增删改查与切换；更新检查 / 插件安装共用） */
+  const npmMirrors = createNpmMirrorStore(path.join(dataDir, 'npm-mirrors.json'))
 
   // ---- 管理面安全：令牌 / 审计 / 来源边界（方案 commit 2/4/5）----
   // 三条都在建 app 之前准备好：中间件要在装配阶段（host.start 之前）挂上。
@@ -924,8 +927,10 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
     const refreshReport = async (): Promise<unknown> => {
       const { createUpdateChecker } = await import('./updater/checker.js')
       const { readBuiltinManifest } = await import('./updater/builtinManifest.js')
-      // registry 可用 PLUME_REGISTRY 指到本地假 registry（自验证 / 离线环境）
-      const client = createNpmClient({ ...(process.env.PLUME_REGISTRY ? { registry: process.env.PLUME_REGISTRY } : {}) })
+      // registry 优先级：PLUME_REGISTRY（自验证 / 离线环境）> 设置页选中的 NPM 镜像 > npmjs 默认
+      const client = createNpmClient({
+        resolveRegistry: () => process.env.PLUME_REGISTRY?.trim() || npmMirrors.activeUrl(),
+      })
       const manifest = await readBuiltinManifest(PACKAGE_ROOT)
       // 当前 server 版本：读本包 package.json（与 cli 的 readVersion 同源）
       let currentVersion = '0.0.0'
@@ -1073,6 +1078,8 @@ export async function createCloudServer(opts: CloudServerOptions = {}): Promise<
    */
   host.ctx.inject('resourceProbe', makeResourceProbe({ fetchBytes: (url) => fetchSelfBytes(url) }))
   host.ctx.inject('pluginsDir', pluginsDir)
+  // NPM 镜像配置：npmPluginsPlugin 用它提供镜像 CRUD 接口与动态下载地址
+  host.ctx.inject('npmMirrors', npmMirrors)
   // 清单/资源层要按「全局优先 + 随包兜底」解析插件，故把两个根一起上架。
   host.ctx.inject('pluginRoots', pluginRoots)
   // 调试监听的「在场表」：只存内存（心跳不落盘）。

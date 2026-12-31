@@ -31,6 +31,7 @@ const {
   onUpdateAll,
   installedCount,
   onRefresh,
+  onMirrorChanged,
   onCardAction,
   openDetail,
   closeDetail,
@@ -50,6 +51,7 @@ const {
       v-model:npm-query="npmQuery"
       @npm-search="onNpmSearch"
       @refresh="onRefresh"
+      @mirror-changed="onMirrorChanged"
     />
 
     <!--
