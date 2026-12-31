@@ -222,7 +222,7 @@ async function installServerPluginFile(
   file: string,
 ): Promise<HotLoadResult> {
   const text = await fs.readFile(file, 'utf8')
-  const mod = (await importPluginModule(file, text)) as Record<string, unknown>
+  const mod = (await importPluginModule(file, text, { fresh: true })) as Record<string, unknown>
   const candidate = (mod.default ?? mod) as unknown
   if (!isValidServerPlugin(candidate)) return { ok: false, error: "不是合法后台插件（需导出 name 与 apply）" }
 

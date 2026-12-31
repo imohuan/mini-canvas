@@ -113,6 +113,10 @@ export async function loadServerPluginsFromPluginDirs(
  * 用 `/\bt=\d{13}\b/` 识别并剥掉该查询参数，从而复用已转换的模块。之前加了非数字后缀，
  * Vite 不再识别、每个 server 实例都重新转换巨大的 plugin-agent，整套测试从 ~2.5 分钟拖到 10 分钟。
  * 递增保证同一毫秒内连续导入也不撞 URL。
+ *
+ * 注意：Vite 8.4+ 在模块运行器里也会剥掉这个参数再查缓存，导致「同一路径换了内容再 import」
+ * 拿到旧模块（热替换测试实测）。所以**热重载**不能再用 `?t=`，改用不会被剥掉的
+ * `?plume_reload=`（见 importPluginModule 的 fresh 选项）；启动扫描仍用 `?t=` 保留测试去重收益。
  */
 let lastImportStamp = 0
 function nextImportStamp(): number {
@@ -129,11 +133,18 @@ function nextImportStamp(): number {
  * （Agent 的 SDK 就这么用）。data: URL 留给退化路径：某些打包/测试运行器会拦路径 import。
  *
  * 导出给运行期热装（hotLoad.ts）复用，保证启动装载与热装载的模块语义一致。
+ * `fresh: true` 用于运行期热重载：查询参数不能被 Vite 的时间戳规则剥掉，否则会命中旧模块缓存。
  */
-export async function importPluginModule(file: string, text: string): Promise<unknown> {
+export async function importPluginModule(
+  file: string,
+  text: string,
+  options?: { fresh?: boolean },
+): Promise<unknown> {
+  const stamp = nextImportStamp()
+  const query = options?.fresh ? '?plume_reload=' + stamp : '?t=' + stamp
   try {
     // 破缓存：同一路径换了内容时要重新加载（开发期常见）
-    return await import(/* @vite-ignore */ pathToFileURL(file).href + '?t=' + nextImportStamp())
+    return await import(/* @vite-ignore */ pathToFileURL(file).href + query)
   } catch (err) {
     try {
       return await import(/* @vite-ignore */ 'data:text/javascript,' + encodeURIComponent(text))
