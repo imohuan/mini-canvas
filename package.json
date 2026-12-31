@@ -15,6 +15,6 @@
     "verify:publish": "node scripts/verify-publish.mjs"
   },
   "dependencies": {
-    "@plume-canvas/server": "^0.1.20"
+    "@plume-canvas/server": "^0.1.54"
   }
 }

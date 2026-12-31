@@ -37,8 +37,8 @@
     "@plume-canvas/kernel": "workspace:*"
   },
   "devDependencies": {
-    "typescript": "~6.0.2",
-    "vite": "^8.0.12",
-    "vitest": "^3.0.0"
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "^3.2.7"
   }
 }

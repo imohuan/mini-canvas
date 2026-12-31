@@ -35,20 +35,20 @@
     "vue": "^3.5.34"
   },
   "devDependencies": {
-    "@plume-canvas/plugin-sdk": "workspace:*",
     "@plume-canvas/canvas-data": "workspace:*",
-    "@plume-canvas/media-thumb": "workspace:*",
     "@plume-canvas/canvas-render": "workspace:*",
     "@plume-canvas/kernel": "workspace:*",
-    "lucide-vue-next": "^1.0.0",
+    "@plume-canvas/media-thumb": "workspace:*",
+    "@plume-canvas/plugin-sdk": "workspace:*",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vue/server-renderer": "3.5.48",
     "esbuild": "^0.28.2",
-    "@vitejs/plugin-vue": "^6.0.6",
-    "@vue/server-renderer": "3.5.38",
-    "typescript": "~6.0.2",
-    "vite": "^8.0.12",
+    "lucide-vue-next": "^1.0.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6",
     "vite-plugin-css-injected-by-js": "^3.5.2",
-    "vitest": "^3.0.0",
-    "vue": "^3.5.34"
+    "vitest": "^3.2.7",
+    "vue": "^3.5.48"
   },
   "publishConfig": {
     "access": "public"
