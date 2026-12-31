@@ -28,6 +28,8 @@ export interface PluginManagerCardView {
   meta?: string
   /** 有更新时的递进版本行（渲染成样式化的 旧版本 → 新版本）；与 meta 二选一，versionDiff 优先 */
   versionDiff?: { from: string; to: string }
+  /** 目标版本的更新说明（package.json 的 plume.changelog）；有 versionDiff 时展示在单独一行 */
+  updateNotes?: string
   status: string
   tone: PluginCardTone
   busy?: boolean

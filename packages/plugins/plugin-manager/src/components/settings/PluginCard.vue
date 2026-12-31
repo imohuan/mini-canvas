@@ -36,7 +36,6 @@ const Badge = useUiComponent('Badge')
 const Button = useUiComponent('Button')
 const Card = useUiComponent('Card')
 const CardDescription = useUiComponent('CardDescription')
-const CardTitle = useUiComponent('CardTitle')
 
 const clickable = computed(() => Boolean(props.card.primaryAction) && props.card.busy !== true)
 
@@ -128,15 +127,12 @@ function onAction(key: string): void {
     :title="clickable ? card.clickHint : '点击查看插件详情'"
     @click="onCardClick"
   >
-    <div class="pm-card-head">
+    <div class="pm-card-row">
       <div class="pm-card-icon" aria-hidden="true">{{ initial }}</div>
 
       <div class="pm-card-body">
         <div class="pm-card-heading">
           <div class="pm-card-title" :title="card.title">{{ card.title }}</div>
-        </div>
-
-        <div class="pm-card-subline">
           <span v-if="showStatus" class="pm-status" :class="'pm-status--' + card.tone">
             <component
               :is="statusIcon()"
@@ -161,6 +157,20 @@ function onAction(key: string): void {
             {{ card.server.text }}
           </Badge>
         </div>
+
+        <!-- 描述独占一行：用插件自己的 plume.description，不放 npm 包名 -->
+        <CardDescription class="pm-card-desc">{{ card.description }}</CardDescription>
+
+        <!-- 更新说明独占一行：目标版本的 plume.changelog；没写时明确显示暂无 -->
+        <p v-if="card.versionDiff" class="pm-card-notes">
+          <span class="pm-card-notes-label">更新内容</span>
+          <span class="pm-card-notes-text">{{ card.updateNotes || '暂无更新说明' }}</span>
+        </p>
+
+        <p v-if="card.error" class="pm-card-msg is-error" role="alert">{{ card.error }}</p>
+        <p v-else-if="card.warning" class="pm-card-msg is-warn">{{ card.warning }}</p>
+        <p v-if="card.note" class="pm-card-msg">{{ card.note }}</p>
+        <p v-if="card.footerNote" class="pm-card-msg is-ok">{{ card.footerNote }}</p>
       </div>
 
       <div v-if="headActions.length" class="pm-card-head-actions">
@@ -190,24 +200,15 @@ function onAction(key: string): void {
         </Button>
       </div>
     </div>
-
-    <div class="pm-card-content">
-      <CardDescription class="pm-card-desc">{{ card.description }}</CardDescription>
-
-      <p v-if="card.error" class="pm-card-msg is-error" role="alert">{{ card.error }}</p>
-      <p v-else-if="card.warning" class="pm-card-msg is-warn">{{ card.warning }}</p>
-      <p v-if="card.note" class="pm-card-msg">{{ card.note }}</p>
-      <p v-if="card.footerNote" class="pm-card-msg is-ok">{{ card.footerNote }}</p>
-    </div>
   </Card>
 </template>
 
 <style scoped>
+/* 列表行（用户口径 2026-12-31）：整页统一列表形式，不再做宫格。
+   行内依次是：图标 / 标题与版本 / 描述（独占一行）/ 更新内容（独占一行）/ 操作按钮。 */
 .pm-card {
   position: relative;
-  height: 100%;
   min-width: 0;
-  gap: 0;
   padding: 0;
   overflow: hidden;
   border-radius: calc(var(--radius, 0.625rem) + 2px);
@@ -219,14 +220,14 @@ function onAction(key: string): void {
   transition:
     border-color 0.18s ease,
     box-shadow 0.18s ease,
-    transform 0.18s ease;
+    background 0.18s ease;
 }
 
 .pm-card.is-clickable { cursor: pointer; }
 .pm-card.is-clickable:hover {
-  transform: translateY(-1px);
   border-color: var(--ui-line-strong, rgb(0 0 0 / 0.14));
-  box-shadow: var(--ui-shadow-e2, 0 20px 40px rgb(0 0 0 / 0.08));
+  background: color-mix(in srgb, var(--ui-panel, #fff) 89%, var(--ui-ink, #000) 11%);
+  box-shadow: var(--ui-shadow-e2, 0 12px 28px rgb(0 0 0 / 0.07));
 }
 .pm-card.is-busy { cursor: progress; }
 
@@ -237,18 +238,16 @@ function onAction(key: string): void {
   border-color: var(--ui-warn, #b45309);
 }
 
-.pm-card-head {
+.pm-card-row {
   display: grid;
-  grid-template-areas: 'icon body actions';
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  padding: 14px 14px 0;
+  padding: 12px 14px;
 }
 
 .pm-card-icon {
-  grid-area: icon;
   display: grid;
   flex: none;
   place-items: center;
@@ -282,34 +281,25 @@ function onAction(key: string): void {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 1px;
-  grid-area: body;
+  gap: 4px;
 }
 
 .pm-card-heading {
+  display: flex;
+  flex-wrap: wrap;
   min-width: 0;
+  align-items: center;
+  gap: 8px;
 }
 
 .pm-card-title {
+  min-width: 0;
   overflow: hidden;
   font-size: 13px;
   font-weight: 650;
-  line-height: 1.25;
+  line-height: 1.35;
   color: var(--ui-ink, #18202b);
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pm-card-subline {
-  grid-area: meta;
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  overflow: hidden;
-  font-size: 11px;
-  line-height: 1.2;
   white-space: nowrap;
 }
 
@@ -318,7 +308,9 @@ function onAction(key: string): void {
   flex: none;
   align-items: center;
   gap: 4px;
+  font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .pm-status--on { color: var(--ui-accent-hover, #0e7490); }
@@ -330,11 +322,12 @@ function onAction(key: string): void {
 .pm-card-meta {
   display: inline-flex;
   min-width: 0;
-  flex: 1;
+  flex: none;
   align-items: center;
   gap: 4px;
   margin: 0;
   overflow: hidden;
+  font-size: 11px;
   color: var(--ui-ink-mute, #8c95a3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -369,7 +362,6 @@ function onAction(key: string): void {
 }
 
 .pm-card-head-actions {
-  grid-area: actions;
   display: flex;
   flex: none;
   align-items: center;
@@ -396,26 +388,47 @@ function onAction(key: string): void {
   line-height: 1;
 }
 
-.pm-card-content {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px 14px 14px;
-}
-
+/* 描述：独立一行，最多两行；不显示 npm 包名 */
 .pm-card-desc {
   display: -webkit-box;
   overflow: hidden;
   margin: 0;
-  min-height: calc(1.6em * 2);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.55;
   color: var(--ui-ink-dim, #6b7280);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+/* 更新内容：位于描述下方，独占一行；多行说明保留换行 */
+.pm-card-notes {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 1px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ui-ink-dim, #6b7280);
+}
+
+.pm-card-notes-label {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--ui-accent-soft, rgb(8 145 178 / 0.1));
+  color: var(--ui-accent-hover, #0e7490);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.55;
+}
+
+.pm-card-notes-text {
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .pm-badge--server.is-on {
@@ -437,6 +450,7 @@ function onAction(key: string): void {
 
 .pm-card-msg.is-error { color: var(--ui-danger, #ef4444); }
 .pm-card-msg.is-warn { color: var(--ui-warn, #b45309); }
+.pm-card-msg.is-ok { color: var(--ui-accent-hover, #0e7490); }
 
 .pm-spin { animation: pm-spin 0.9s linear infinite; }
 @keyframes pm-spin { to { transform: rotate(360deg); } }

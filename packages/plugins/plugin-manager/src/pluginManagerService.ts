@@ -38,17 +38,62 @@ export const INSTALLED_KEY = 'plugin-manager:installed'
 export const INSTALLED_BACKUP_STORAGE_KEY = 'config:' + INSTALLED_KEY
 
 /**
+ * 比较两个版本号（a > b 返回正数，相等 0，a < b 负数）。
+ * 只用于「有没有更新的版本」判断，不引第三方 semver：
+ * 按 . 切数字逐段比；预发布后缀（1.0.0-beta）比同号正式版小，点分段再逐段比。
+ */
+export function comparePluginVersions(a: string, b: string): number {
+  const parse = (value: string) => {
+    const [core, ...suffix] = String(value).split('-')
+    const nums = core.split('.').map((part) => {
+      const n = parseInt(part, 10)
+      return Number.isNaN(n) ? 0 : n
+    })
+    const pre = suffix.length === 0
+      ? []
+      : suffix.join('-').split('.').map((part) => {
+          const n = parseInt(part, 10)
+          return Number.isNaN(n) ? part : n
+        })
+    return { nums, pre }
+  }
+  const pa = parse(a)
+  const pb = parse(b)
+  const len = Math.max(pa.nums.length, pb.nums.length)
+  for (let i = 0; i < len; i++) {
+    const na = pa.nums[i] ?? 0
+    const nb = pb.nums[i] ?? 0
+    if (na !== nb) return na < nb ? -1 : 1
+  }
+  if (pa.pre.length !== pb.pre.length) return pa.pre.length > pb.pre.length ? -1 : 1
+  for (let i = 0; i < pa.pre.length; i++) {
+    const xa = pa.pre[i]
+    const xb = pb.pre[i]
+    if (xa === xb) continue
+    const numA = typeof xa === 'number'
+    const numB = typeof xb === 'number'
+    if (numA !== numB) return numA ? -1 : 1
+    return (xa as number) < (xb as number) ? -1 : 1
+  }
+  return 0
+}
+
+/**
  * 从「市场/搜索拿到的最新版」和「服务端更新报告」里挑出真正的目标版本。
  *
  * 市场/搜索结果是 npm 的实时数据，优先；更新报告可能还是 30 分钟前的快照，
- * 只作兜底。候选都等于已装版本时返回 undefined（没有更新）。
+ * 只作兜底。候选必须**比已装版本新**（否则缓存里的旧版本会被当成"可更新"，
+ * 刚更新完就可能出现指向旧版的假更新按钮）；都不比已装版新时返回 undefined。
  */
 export function resolveUpdateVersion(
   installedVersion: string | undefined,
   latestCandidates: Array<string | undefined>,
 ): string | undefined {
   if (!installedVersion) return undefined
-  return latestCandidates.find((version) => Boolean(version) && version !== installedVersion)
+  return latestCandidates.find(
+    (version): version is string =>
+      typeof version === 'string' && version.length > 0 && comparePluginVersions(version, installedVersion) > 0,
+  )
 }
 
 /** 一行清单 + 它此刻的运行态 */
@@ -178,9 +223,10 @@ export interface PluginManagerService {
   /**
    * 拉服务端缓存的更新报告（GET /api/updates）。
    * 服务端在启动初始化与定时里算好；这里只读。
+   * 每项除了最新版本号，还带最新版的描述与更新说明（plume.description / plume.changelog）。
    * 失败返回 null（调用方 fallback 到 checkNpmUpdates 的 browse 路径）。
    */
-  fetchUpdateReport(): Promise<Record<string, string> | null>
+  fetchUpdateReport(): Promise<Record<string, NpmUpdateInfo> | null>
   /** 报告里 builtin 标记的包集合（自带插件不给卸载按钮） */
   fetchBuiltinPkgs(): Promise<Set<string>>
   /** 打开插件详情面板：拉 README（npm registry 的 readme 字段） */
@@ -203,6 +249,18 @@ export interface NpmSearchResult {
   version: string
   date: string
   hasServer: boolean
+  /** 最新版的更新说明（插件 package.json 的 plume.changelog[version]） */
+  changelog?: string
+}
+
+/** 更新报告里的一个包（GET /api/updates 的 report.plugins 元素） */
+export interface NpmUpdateInfo {
+  latest: string
+  title?: string
+  description?: string
+  /** 最新版的更新说明（plume.changelog[latest]） */
+  changelog?: string
+  builtin?: boolean
 }
 
 /** NPM 来源已装记录（/api/npm-plugins/installed 的元素） */
@@ -213,6 +271,8 @@ export interface NpmInstalledEntry {
   serverSha256?: string
   /** 插件 package.json 里的 `plume.title`（安装时后台记下）；缺省时界面退回短包名 */
   title?: string
+  /** 插件 package.json 里的 `plume.description`；缺省时界面从市场/清单补齐 */
+  description?: string
 }
 
 /**
@@ -1161,7 +1221,7 @@ export function createPluginManagerService(
     return out
   }
 
-  async function fetchUpdateReport(): Promise<Record<string, string> | null> {
+  async function fetchUpdateReport(): Promise<Record<string, NpmUpdateInfo> | null> {
     try {
       const origin = baseOfCatalogUrl(state.catalogUrl)
       const res = await doFetch(origin + '/api/updates', { headers: { accept: 'application/json' } })
@@ -1170,17 +1230,32 @@ export function createPluginManagerService(
         ok?: boolean
         report?: {
           checkedAt?: string | null
-          plugins?: Array<{ pkg: string; latest: string }>
+          plugins?: Array<{
+            pkg: string
+            latest: string
+            title?: string
+            description?: string
+            changelog?: string
+            builtin?: boolean
+          }>
           server?: { current: string; latest: string }
         }
       }
       // 服务端从没算过报告（checkedAt null）→ 视为「没有数据」，让调用方走 browse 回退
       if (!json.report?.checkedAt) return null
       const list = json.report?.plugins ?? []
-      const out: Record<string, string> = {}
-      for (const p of list) out[p.pkg] = p.latest
+      const out: Record<string, NpmUpdateInfo> = {}
+      for (const p of list) {
+        out[p.pkg] = {
+          latest: p.latest,
+          ...(typeof p.title === 'string' && p.title ? { title: p.title } : {}),
+          ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}),
+          ...(typeof p.changelog === 'string' && p.changelog ? { changelog: p.changelog } : {}),
+          ...(p.builtin === true ? { builtin: true } : {}),
+        }
+      }
       // server 自身有新版也放进 map：前端「有新版本」通知覆盖服务本体（键 = 包名）
-      if (json.report?.server?.latest) out['@plume-canvas/server'] = json.report.server.latest
+      if (json.report?.server?.latest) out['@plume-canvas/server'] = { latest: json.report.server.latest }
       return out
     } catch {
       return null

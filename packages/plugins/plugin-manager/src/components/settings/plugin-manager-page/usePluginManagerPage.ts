@@ -9,8 +9,14 @@ import { useCanvasContextOrRender } from '@plume-canvas/canvas-render'
 import type { FeedbackService } from '@plume-canvas/canvas-render'
 import type { NotifyContract } from '@plume-canvas/plugin-sdk'
 import { usePluginManager } from '../../../usePluginManager'
-import { baseOfCatalogUrl, resolveUpdateVersion, type PluginRow } from '../../../pluginManagerService'
+import {
+  baseOfCatalogUrl,
+  comparePluginVersions,
+  resolveUpdateVersion,
+  type PluginRow,
+} from '../../../pluginManagerService'
 import { pluginPackageName, pluginShortName, pluginTitleOf } from '../../../pluginTitles'
+import { runConcurrentUpdates, withInstalledVersion } from '../../../updateBatch'
 import type {
   PluginCardAction,
   PluginCardTone,
@@ -91,6 +97,9 @@ export function usePluginManagerPage() {
 
 /** 每个包的最新版本（来自 /api/updates 报告，pkg → latest）。builtin 卡的「已更新」标示也用它。 */
 const npmUpdates = ref<Record<string, string>>({})
+/** 更新报告里的最新版元数据（标题 / 描述 / 更新说明），与 npmUpdates 同步维护。 */
+type UpdateMeta = { title?: string; description?: string; changelog?: string }
+const updateMeta = ref<Record<string, UpdateMeta>>({})
 /** 本会话里刚更新成功的自带插件（pkg → 版本）：更新完成后徽章显示「已更新」。
  *  刷新页面后消失（报告里它也不再是"有更新"，回落「自带」即可，不持久化）。 */
 const justUpdatedVersion = ref(new Map<string, string>())
@@ -151,7 +160,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     // 报告是 30 分钟快照，可能落后于真实状态（用户实测 2026-11-23）。
     // 这里用「当前实际在跑的版本」(row.entry.version) 判断，不读 npmInstalled —— 后者可能来自
     // 30 分钟的市场缓存，缓存里的旧版本会把「可更新」判掉（用户实测踩过）。
-    if (row.entry.version && row.entry.version >= latest) return undefined
+    if (row.entry.version && comparePluginVersions(latest, row.entry.version) <= 0) return undefined
     return latest
   }
 
@@ -201,38 +210,43 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
 
   /** 自带卡片：只读，不提供装卸按钮。 */
   const builtinCards = computed<PluginManagerCardView[]>(() =>
-    builtinRows.value.map((row) => ({
-      id: row.entry.id,
-      title: row.entry.title || row.entry.id,
-      description: row.entry.description || '随应用启动的插件。',
-      versionDiff: builtinUpdateOf(row) && row.entry.version
-        ? { from: 'v' + row.entry.version, to: 'v' + builtinUpdateOf(row)! }
-        : undefined,
-      meta: builtinVersionMetaOf(row),
-      status: cardStatusOf(row),
-      tone: row.busy ? 'warn' : badgeOf(row).tone,
-      busy: row.busy,
-      builtin: true,
-      server: row.hasServer ? serverBadgeOf(row) : undefined,
-      error: row.serverError,
-      // 有更新时给一个「更新」动作（走 /api/npm-plugins/update，与 NPM 卡同款）。
-      // 卸载按钮始终不给（自带件不能卸）；点卡片即进详情，不放详情按钮。
-      actions: builtinUpdateOf(row)
-        ? [
-            {
-              // key 用**真实 npm 包名**（package.json 的 name）—— /api/npm-plugins/update 按它查来源记录;
-              // 目录名不等于包名，拼 @plume-canvas/ 只适用于本仓库自带件（第三方会 404「无来源记录」）。
-              key: 'npm-update:' + pluginPackageName(row.entry),
-              label: '更新',
-              variant: 'default',
-              disabled: row.busy,
-            },
-          ]
-        : [],
-      footerNote: justUpdated.value.has(pluginPackageName(row.entry))
-        ? '已更新到 v' + (justUpdatedVersion.value.get(pluginPackageName(row.entry)) ?? '')
-        : undefined,
-    })),
+    builtinRows.value.map((row) => {
+      const update = builtinUpdateOf(row)
+      const pkgForRow = pluginPackageName(row.entry)
+      return {
+        id: row.entry.id,
+        title: row.entry.title || row.entry.id,
+        description: row.entry.description || '随应用启动的插件。',
+        versionDiff: update && row.entry.version
+          ? { from: 'v' + row.entry.version, to: 'v' + update }
+          : undefined,
+        updateNotes: update ? updateNotesOf(pkgForRow, update) : undefined,
+        meta: builtinVersionMetaOf(row),
+        status: cardStatusOf(row),
+        tone: row.busy ? 'warn' : badgeOf(row).tone,
+        busy: row.busy,
+        builtin: true,
+        server: row.hasServer ? serverBadgeOf(row) : undefined,
+        error: row.serverError,
+        // 有更新时给一个「更新」动作（走 /api/npm-plugins/update，与 NPM 卡同款）。
+        // 卸载按钮始终不给（自带件不能卸）；点卡片即进详情，不放详情按钮。
+        actions: update
+          ? [
+              {
+                // key 用**真实 npm 包名**（package.json 的 name）—— /api/npm-plugins/update 按它查来源记录;
+                // 目录名不等于包名，拼 @plume-canvas/ 只适用于本仓库自带件（第三方会 404「无来源记录」）。
+                key: 'npm-update:' + pkgForRow,
+                label: '更新',
+                variant: 'default',
+                disabled: row.busy,
+              },
+            ]
+          : [],
+        footerNote: justUpdated.value.has(pkgForRow)
+          ? '已更新到 v' + (justUpdatedVersion.value.get(pkgForRow) ?? '')
+          : undefined,
+      }
+    }),
   )
 
   // ============================================================================
@@ -424,6 +438,7 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         versionDiff: installedVersion && update && installedVersion !== update
           ? { from: 'v' + installedVersion, to: 'v' + update }
           : undefined,
+        updateNotes: installedVersion && update ? updateNotesOf(item.pkg, update) : undefined,
         meta: meta.join(' · '),
         status: busy ? '处理中' : installedVersion ? '已安装' : '未安装',
         busyAction: busy ? busyAction : undefined,
@@ -467,10 +482,12 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
         // 标题也从插件自己的 package.json 来（清单行 / 市场条目的 title），不显示 npm 包名
         title: titleOfPkg(entry.pkg),
         busyAction: busy ? busyAction : undefined,
-        description: hit?.description || '已从 NPM 安装的插件。',
+        // 描述用插件自己的 plume.description（已装记录 / 市场 / 清单行），不显示 npm 包名
+        description: descriptionOfPkg(entry.pkg),
         versionDiff: update && entry.version !== update
           ? { from: 'v' + entry.version, to: 'v' + update }
           : undefined,
+        updateNotes: update ? updateNotesOf(entry.pkg, update) : undefined,
         meta: 'v' + entry.version,
         status: busy ? '处理中' : '已安装',
         tone: busy ? 'warn' : 'on',
@@ -502,11 +519,75 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
    */
   function titleOfPkg(pkg: string): string {
     const short = pluginShortName(pkg)
-    const row = s.rows.find((r) => pluginShortName(r.entry.id) === short || pluginShortName(r.entry.name) === short)
+    const row = s.rows.find(
+      (r) =>
+        pluginShortName(r.entry.id) === short ||
+        pluginShortName(r.entry.name) === short ||
+        (typeof r.entry.pkg === 'string' && pluginShortName(r.entry.pkg) === short),
+    )
     const market = marketList.value.find((item) => item.pkg === pkg)
     // 已装记录里存着安装时从 package.json 读到的 title，是这条链路最可靠的一份
     const installed = npmInstalled.value.find((entry) => entry.pkg === pkg)
-    return pluginTitleOf(pkg, row?.entry, market, installed)
+    const meta = updateMeta.value[pkg]
+    return pluginTitleOf(
+      pkg,
+      row?.entry,
+      market,
+      installed,
+      meta?.title ? { pkg, title: meta.title } : undefined,
+    )
+  }
+
+  /**
+   * 插件说明：只用插件自己的 `plume.description`（市场最新版 / 更新报告 / 已装记录 / 清单行），
+   * 绝不回落到 npm 包名。四处都没有时给一句中性占位。
+   */
+  function descriptionOfPkg(pkg: string): string {
+    const short = pluginShortName(pkg)
+    const row = s.rows.find(
+      (r) =>
+        pluginShortName(r.entry.id) === short ||
+        pluginShortName(r.entry.name) === short ||
+        (typeof r.entry.pkg === 'string' && pluginShortName(r.entry.pkg) === short),
+    )
+    const installed = npmInstalled.value.find((entry) => entry.pkg === pkg)
+    const market = marketList.value.find((item) => item.pkg === pkg)
+    const meta = updateMeta.value[pkg]
+    const description = [
+      market?.description,
+      meta?.description,
+      installed?.description,
+      row?.entry.description,
+    ]
+      .map((value) => (typeof value === 'string' ? value.trim() : ''))
+      .find(Boolean)
+    return description || '这个插件没有写说明。'
+  }
+
+  /**
+   * 目标版本的更新说明：优先更新报告里最新版的 `plume.changelog`，
+   * 报告还没刷新时回落到市场条目（版本一致才用，避免张冠李戴）。
+   */
+  function updateNotesOf(pkg: string, targetVersion?: string): string | undefined {
+    const target = targetVersion?.replace(/^v/, '')
+    const meta = updateMeta.value[pkg]
+    const reportLatest = npmUpdates.value[pkg]
+    if (meta?.changelog && (!target || !reportLatest || reportLatest === target)) return meta.changelog
+    const item = marketList.value.find((entry) => entry.pkg === pkg)
+    if (item?.changelog && item.version === target) return item.changelog
+    return undefined
+  }
+
+  /**
+   * 单个包更新成功后**立刻**写回本地列表：把已装版本改成新版，
+   * 这样「可更新」页的这张卡片会立即消失，不必等其它并发任务或整页刷新。
+   */
+  function markNpmUpdated(pkg: string, version: string): void {
+    npmInstalled.value = withInstalledVersion(npmInstalled.value, pkg, version)
+    justUpdatedVersion.value.set(pkg, version)
+    // 本地已知最新：摘掉更新报告项，避免「已更新」徽章旁边还挂着旧更新按钮
+    delete npmUpdates.value[pkg]
+    delete updateMeta.value[pkg]
   }
 
   // 已装 tab = NPM 已装 + 本地清单 + 自带（非 NPM 形态的内置件），统一一个列表（用户口径 2026-11-23）
@@ -678,7 +759,34 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     try {
       // 用户主动搜索/刷新时必须实时比对，不能继续用服务端 30 分钟前的快照。
       const report = forceLive ? null : await svc.fetchUpdateReport()
-      npmUpdates.value = report ?? await svc.checkNpmUpdates()
+      if (report) {
+        const versions: Record<string, string> = {}
+        const meta: Record<string, UpdateMeta> = {}
+        for (const [pkg, info] of Object.entries(report)) {
+          versions[pkg] = info.latest
+          meta[pkg] = {
+            ...(info.title ? { title: info.title } : {}),
+            ...(info.description ? { description: info.description } : {}),
+            ...(info.changelog ? { changelog: info.changelog } : {}),
+          }
+        }
+        npmUpdates.value = versions
+        updateMeta.value = meta
+      } else {
+        const live = await svc.checkNpmUpdates()
+        npmUpdates.value = live
+        // 回退路径只有版本号：描述 / 更新说明从市场条目里按版本补齐
+        const meta: Record<string, UpdateMeta> = {}
+        for (const [pkg, latest] of Object.entries(live)) {
+          const item = marketList.value.find((entry) => entry.pkg === pkg)
+          meta[pkg] = {
+            ...(item?.title ? { title: item.title } : {}),
+            ...(item?.description ? { description: item.description } : {}),
+            ...(item?.version === latest && item.changelog ? { changelog: item.changelog } : {}),
+          }
+        }
+        updateMeta.value = meta
+      }
       void svc.fetchBuiltinPkgs().then((set) => { reportBuiltinPkgs.value = set })
     } catch {
       /* 失败保留旧值：界面仍可用，刷新按钮可重试 */
@@ -716,65 +824,74 @@ const justUpdated = computed(() => new Set(justUpdatedVersion.value.keys()))
     }
   }
 
-  async function onNpmUpdate(pkg: string): Promise<void> {
+  /**
+   * 更新单个包并**立刻**把结果写回本地列表（不在这里做整页刷新）。
+   * 更新完成的那一刻，这张卡片就会从「可更新」列表消失，不必等其它并发任务。
+   */
+  async function performNpmUpdate(
+    pkg: string,
+    fallbackVersion?: string,
+  ): Promise<{ updated: boolean; to?: string }> {
     npmBusyPkgs.value.set(pkg, 'npm-update:' + pkg)
     npmError.value = ''
     try {
       const r = await svc.updateFromNpm(pkg)
-      npmInstalled.value = await svc.listNpmInstalled()
-      clearMarketCache()
-      await loadMarket(true)
       if (r.updated) {
-        justUpdatedVersion.value.set(pkg, r.to ?? '')
-        // 本地已知最新:把报告里的更新项摘掉,否则「已更新」徽章旁边还挂着更新按钮
-        // (报告是定时快照,刷新前仍带旧数据 —— 用户实测 2026-11-23)。
-        delete npmUpdates.value[pkg]
-        // 提示里用中文名（用户 2026-12-03：不能再显示 @plume-canvas/xxx 这种包名）。
-        notify?.success('「' + titleOfPkg(pkg) + '」已更新到 v' + (r.to ?? ''))
-      } else {
-        notify?.info('「' + titleOfPkg(pkg) + '」已是最新版本')
+        markNpmUpdated(pkg, r.to ?? fallbackVersion ?? '')
+        clearMarketCache()
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      npmError.value = msg
-      notify?.error('更新「' + titleOfPkg(pkg) + '」失败：' + msg)
-      logError(pkg, err)
-
+      return r
     } finally {
       npmBusyPkgs.value.delete(pkg)
     }
   }
 
-  /** 一键更新「可更新」页里的全部插件：逐个更新，最后只刷新一次列表。 */
+  async function onNpmUpdate(pkg: string): Promise<void> {
+    let r: { updated: boolean; to?: string }
+    try {
+      r = await performNpmUpdate(pkg, npmUpdates.value[pkg])
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      npmError.value = msg
+      notify?.error('更新「' + titleOfPkg(pkg) + '」失败：' + msg)
+      logError(pkg, err)
+      return
+    }
+    if (r.updated) {
+      // 提示里用中文名（用户 2026-12-03：不能再显示 @plume-canvas/xxx 这种包名）。
+      notify?.success('「' + titleOfPkg(pkg) + '」已更新到 v' + (r.to ?? ''))
+    } else {
+      notify?.info('「' + titleOfPkg(pkg) + '」已是最新版本')
+    }
+    // 列表已经即时更新；这里再把市场/更新报告刷新一次，保持后台数据同步
+    clearMarketCache()
+    await loadMarket(true)
+  }
+
+  /**
+   * 一键更新「可更新」页里的全部插件：**并发**更新所有目标，
+   * 每个包完成时立刻从列表移除（见 performNpmUpdate），全部结束再统一刷新一次数据源。
+   */
   async function onUpdateAll(): Promise<void> {
     if (updatingAll.value) return
     const targets = visibleUpdatableCards.value.filter((card) => card.versionDiff)
     if (!targets.length) return
     updatingAll.value = true
     npmError.value = ''
-    let updated = 0
-    let failed = 0
     try {
-      for (const card of targets) {
-        const pkg = card.id
-        if (npmBusyPkgs.value.has(pkg)) continue
-        npmBusyPkgs.value.set(pkg, 'npm-update:' + pkg)
-        try {
-          const r = await svc.updateFromNpm(pkg)
-          if (r.updated) {
-            justUpdatedVersion.value.set(pkg, r.to ?? '')
-            delete npmUpdates.value[pkg]
-            updated += 1
-          }
-        } catch (err) {
-          failed += 1
+      const { updated, failed } = await runConcurrentUpdates(
+        targets,
+        async (card) => {
+          const pkg = card.id
+          if (npmBusyPkgs.value.has(pkg)) return false
+          const r = await performNpmUpdate(pkg, card.versionDiff?.to.replace(/^v/, ''))
+          return r.updated
+        },
+        (card, err) => {
           npmError.value = err instanceof Error ? err.message : String(err)
-          logError(pkg, err)
-        } finally {
-          npmBusyPkgs.value.delete(pkg)
-        }
-      }
-      npmInstalled.value = await svc.listNpmInstalled()
+          logError(card.id, err)
+        },
+      )
       clearMarketCache()
       await loadMarket(true)
       if (updated) notify?.success('已更新 ' + updated + ' 个插件')

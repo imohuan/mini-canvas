@@ -26,7 +26,8 @@ packages/plugins/plugin-my-thing/
     "description": "一句话说明它装完多出什么",
     "pluginName": "my-thing",
     "installable": true,
-    "web": { "entry": "dist/web.js" }
+    "web": { "entry": "dist/web.js" },
+    "changelog": { "0.1.0": "首个版本：做了什么" }
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -45,6 +46,8 @@ packages/plugins/plugin-my-thing/
 - `plume.pluginName` = 内核里的插件名，**必须和 `index.ts` 的 `export const name` 一致**，
   重装与卸载都按它找。不一致的典型症状是「装了两次、界面出现两份」。
 - `installable: true` 表示能从清单 / 市场装卸。
+- `plume.changelog` 按版本号写「这个版本更新了什么」，更新页会在描述下面单独一行展示；
+  值可以是一段文字或字符串数组，按行拼起来。键写要发布的版本号。
 - 是不是「自带件」不在插件 `package.json` 里写 `plume.builtin`：由项目在
   `apps/server/src/plugins/builtinPlugins.ts` 里登记（同一个插件在不同发行版可以归属不同）。
   宿主启动时只认这份项目清单。

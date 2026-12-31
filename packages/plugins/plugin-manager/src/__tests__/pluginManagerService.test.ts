@@ -5,6 +5,7 @@ import {
   INSTALLED_KEY,
   absolutize,
   baseOfCatalogUrl,
+  comparePluginVersions,
   pluginCatalogUrlOf,
   resolveUpdateVersion,
   type CreateServiceOptions,
@@ -33,6 +34,13 @@ describe('NPM 插件更新版本判断', () => {
   it('没有已装版本或所有候选都相同 → 没有更新', () => {
     expect(resolveUpdateVersion(undefined, ['0.1.16'])).toBeUndefined()
     expect(resolveUpdateVersion('0.1.16', ['0.1.16', undefined])).toBeUndefined()
+  })
+
+  it('候选版本比已装版旧（市场缓存滞后）→ 不再判成可更新', () => {
+    expect(resolveUpdateVersion('0.1.24', ['0.1.23'])).toBeUndefined()
+    expect(comparePluginVersions('0.1.24', '0.1.23')).toBeGreaterThan(0)
+    expect(comparePluginVersions('0.1.24', '0.1.24')).toBe(0)
+    expect(comparePluginVersions('0.1.24', '0.2.0')).toBeLessThan(0)
   })
 })
 
@@ -512,6 +520,39 @@ describe('plugin-manager 服务：NPM 市场（Task 5）', () => {
     })
     return { svc }
   }
+
+  it('fetchUpdateReport 解析最新版的描述、标题与更新说明', async () => {
+    const { svc } = bootNpm({
+      '/api/updates': {
+        body: {
+          ok: true,
+          report: {
+            checkedAt: '2026-12-31T00:00:00.000Z',
+            plugins: [
+              {
+                pkg: '@plume-canvas/plugin-demo',
+                latest: '2.0.0',
+                title: '演示插件',
+                description: '插件自己的中文说明',
+                changelog: '修复 A\n新增 B',
+                builtin: true,
+              },
+            ],
+            server: { current: '1.0.0', latest: '2.0.0' },
+          },
+        },
+      },
+    })
+    const report = await svc.fetchUpdateReport()
+    expect(report?.['@plume-canvas/plugin-demo']).toEqual({
+      latest: '2.0.0',
+      title: '演示插件',
+      description: '插件自己的中文说明',
+      changelog: '修复 A\n新增 B',
+      builtin: true,
+    })
+    expect(report?.['@plume-canvas/server']).toEqual({ latest: '2.0.0' })
+  })
 
   it('searchNpmPlugins 走服务端搜索端点并返回结果', async () => {
     const results = [{ pkg: '@plume-canvas/plugin-demo', title: 'Demo', description: '', version: '1.0.0', date: '', hasServer: true }]

@@ -30,7 +30,6 @@ const props = defineProps<{
 
 const Badge = useUiComponent('Badge')
 const Button = useUiComponent('Button')
-const Input = useUiComponent('Input')
 const Tabs = useUiComponent('Tabs')
 const TabsList = useUiComponent('TabsList')
 const TabsTrigger = useUiComponent('TabsTrigger')
@@ -42,15 +41,6 @@ const TabsTrigger = useUiComponent('TabsTrigger')
  * 只会改本地副本，父组件不变、界面不刷新 —— 用户看到的就是「点了没反应」（2026-12-01）。
  */
 const emit = defineEmits<{ 'close-log': [] }>()
-
-function initialOf(title: string): string {
-  return (title.trim().replace(/^[@#\s]+/, '')[0] || '?').toUpperCase()
-}
-
-function updateCard(card: PluginManagerCardView): void {
-  const action = card.actions.find((item) => item.key.startsWith('npm-update:'))
-  if (action) void props.onCardAction(action.key)
-}
 </script>
 
 <template>
@@ -101,7 +91,7 @@ function updateCard(card: PluginManagerCardView): void {
           没有匹配的插件。
         </template>
       </div>
-      <div v-else class="pmp-grid">
+      <div v-else class="pmp-list">
         <PluginCard
           v-for="card in marketCards"
           :key="card.id"
@@ -118,7 +108,7 @@ function updateCard(card: PluginManagerCardView): void {
         <PackageSearch :size="20" aria-hidden="true" />
         '还没有从 NPM 装过插件。'
       </div>
-      <div v-else class="pmp-grid">
+      <div v-else class="pmp-list">
         <PluginCard
           v-for="card in visibleInstalledCards"
           :key="card.id"
@@ -154,48 +144,16 @@ function updateCard(card: PluginManagerCardView): void {
         <PackageSearch :size="20" aria-hidden="true" />
         所有插件都是最新版本。
       </div>
-      <div v-else class="pmp-update-table-wrap">
-        <table class="pmp-update-table">
-          <thead>
-            <tr>
-              <th>插件</th>
-              <th class="pmp-col-ver">当前版本</th>
-              <th class="pmp-col-ver">最新版本</th>
-              <th class="pmp-col-action">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="card in updatableCards" :key="card.id">
-              <td>
-                <button type="button" class="pmp-update-name" @click="openDetail(card.id)">
-                  <span class="pmp-update-icon" aria-hidden="true">{{ initialOf(card.title) }}</span>
-                  <span class="pmp-update-name-text">
-                    <span class="pmp-update-title" :title="card.title">{{ card.title }}</span>
-                    <span class="pmp-update-pkg" :title="card.id">{{ card.id }}</span>
-                  </span>
-                </button>
-              </td>
-              <td class="pmp-update-ver">{{ card.versionDiff?.from }}</td>
-              <td class="pmp-update-ver pmp-update-to">{{ card.versionDiff?.to }}</td>
-              <td class="pmp-col-action">
-                <Button
-                  type="button"
-                  size="xs"
-                  :disabled="card.busy"
-                  @click="updateCard(card)"
-                >
-                  <Loader2
-                    v-if="card.busyAction && card.busyAction.startsWith('npm-update:')"
-                    class="spin"
-                    :size="12"
-                    aria-hidden="true"
-                  />
-                  {{ card.busyAction && card.busyAction.startsWith('npm-update:') ? '更新中…' : '更新' }}
-                </Button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <!-- 更新列表同样是列表行：描述与更新内容各占一行，不再用表格/宫格 -->
+      <div v-else class="pmp-list" data-update-list>
+        <PluginCard
+          v-for="card in updatableCards"
+          :key="card.id"
+          :card="card"
+          :allow-uninstall="false"
+          @action="onCardAction"
+          @detail="openDetail"
+        />
       </div>
     </div>
   </Tabs>
@@ -365,123 +323,12 @@ function updateCard(card: PluginManagerCardView): void {
   white-space: nowrap;
 }
 
-.pmp-update-table-wrap {
-  overflow: hidden;
-  border: 1px solid var(--ui-line, rgb(0 0 0 / 0.1));
-  border-radius: calc(var(--radius, 0.625rem) + 2px);
-}
-
-.pmp-update-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: calc(var(--plume-size-control-font, 0.875rem) - 1px);
-}
-
-.pmp-update-table th {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--ui-line, rgb(0 0 0 / 0.1));
-  background: var(--ui-veil, rgb(127 127 127 / 0.06));
-  color: var(--ui-ink-mute, #8c95a3);
-  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
-  font-weight: 650;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.pmp-update-table td {
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--ui-line-soft, #eef0f4);
-  color: var(--ui-ink-dim, #6b7280);
-  vertical-align: middle;
-}
-
-.pmp-update-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.pmp-update-table tbody tr:hover td {
-  background: var(--ui-hover-soft, rgb(127 127 127 / 0.04));
-}
-
-.pmp-update-name {
+/* 所有插件页签统一列表形式（用户口径 2026-12-31）：不再做宫格。
+   列表行内的描述、更新内容各占一行，宽度由整行保证。 */
+.pmp-list {
   display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.pmp-update-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--ui-line-soft, rgb(0 0 0 / 0.06));
-  border-radius: 8px;
-  background: var(--ui-accent-soft, rgb(8 145 178 / 0.12));
-  color: var(--ui-accent-hover, #0e7490);
-  font-size: 11px;
-  font-weight: 750;
-}
-
-.pmp-update-name-text {
-  display: flex;
-  min-width: 0;
   flex-direction: column;
-  gap: 1px;
-}
-
-.pmp-update-title {
-  overflow: hidden;
-  color: var(--ui-ink, #18202b);
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pmp-update-pkg {
-  overflow: hidden;
-  color: var(--ui-ink-mute, #8c95a3);
-  font-size: calc(var(--plume-size-control-font, 0.875rem) - 3px);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pmp-col-ver {
-  width: 1%;
-  white-space: nowrap;
-}
-
-.pmp-update-ver {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.pmp-update-to {
-  color: var(--ui-accent-hover, #0e7490) !important;
-  font-weight: 700;
-}
-
-.pmp-col-action {
-  width: 1%;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.pmp-grid {
-  display: grid;
-  align-content: start;
-  /* 自适应列数：容器有多宽排多少列（用户 2026-11-21：大容器不要固定两列） */
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  align-items: stretch;
-  gap: 10px;
+  gap: 8px;
 }
 
 .pmp-loading,
